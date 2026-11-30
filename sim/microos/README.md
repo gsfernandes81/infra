@@ -231,12 +231,12 @@ The run then checks, each as PASS or FAIL, and any FAIL fails the job:
   run, through `snapperd`, found `snapperd_t` refused a directory on `container_file_t`);
   and no `security.selinux` item anywhere in the array's trees, read off the device after
   a container has written to it, where the same read of `/home` finds the first boot's
-  labels. Then, after the play again (`host/zero.sh`): `three`'s pull, from the
-  runner with the run's key in the line the play installed, lists the snapshots module
-  through the forced command, sudo's rule and `setpriv`, naming the newest timeline
-  snapshot, and the key gets the daemon whatever command it asks for. Then a late array: a
-  container under `restart: always` that exits without the array's marker, `zero` powered
-  off and booted with the SSD alone, the two hard disks plugged in inside the 180 s device
+  labels. Then, after the play again (`host/zero.sh`): `three`'s pull, from the runner
+  with the run's key in the line the play installed, lists the snapshots module through
+  the forced command, sudo's rule and `setpriv`, naming the newest timeline snapshot, and
+  the key gets the daemon whatever command it asks for. Then a late array: a container
+  under `restart: always` that exits without the array's marker, `zero` powered off and
+  booted with the SSD alone, the two hard disks plugged in inside the 180 s device
   timeout; the array must open and mount by itself and the container come back on it. The
   deploy stage restores `pearl-wallet`'s volume and plans Immich and Syncthing;
   `pearl-wallet` is not planned, as its image is built on the box and its preflight hook
@@ -288,16 +288,16 @@ subvolumes, a symlink, a file owned by 1000:1000 at 640) and `db/`, where a Post
 container keeps writing, and `.snapshots`, a subvolume, root's, 750. `zero` itself is an
 Alpine container of `zero`'s release (the digest in `sim/alpine/host/Dockerfile`),
 privileged, on the runner's network, with that mount at `/media/immich`. It is set up as
-`hosts/zero/system/README.md` § The backup has the owner set up `zero`: snapper 0.13.1 from
-edge/testing (x86_64 here; `alpine-sim.yml` checks the README's aarch64 SHA-256), util-linux's
-`setpriv`, Alpine's sudo and rsync, the `backup` user made with BusyBox's `adduser`, and
-`zero`'s tracked files at their headers' paths, sudoers through `visudo`. Its sshd answers on
-the runner's port 22, which the VM reaches at qemu's host address, the address `three`'s
-tracked ssh config is given in place of `zero`'s; the run's stand-ins replace `zero`'s host
-key, its restore key and the two `from=` addresses, in the copies the play installed. Its
-snapshots are the tracked hourly
-script's, run by hand. `three` makes its pull key as its README says, and its public half
-goes into the stand-in's key line.
+`hosts/zero/system/README.md` § The backup has the owner set up `zero`: snapper 0.13.1
+from edge/testing (x86_64 here; `alpine-sim.yml` checks the README's aarch64 SHA-256),
+util-linux's `setpriv`, Alpine's sudo and rsync, the `backup` user made with BusyBox's
+`adduser`, and `zero`'s tracked files at their headers' paths, sudoers through `visudo`.
+Its sshd answers on the runner's port 22, which the VM reaches at qemu's host address, the
+address `three`'s tracked ssh config is given in place of `zero`'s; the run's stand-ins
+replace `zero`'s host key, its restore key and the two `from=` addresses, in the copies
+the play installed. Its snapshots are the tracked hourly script's, run by hand. `three`
+makes its pull key as its README says, and its public half goes into the stand-in's key
+line.
 
 Each numbered point is the design's (`docs/decisions.md` § *The pull, as built*), with how
 it is shown:
@@ -370,8 +370,7 @@ Kept here for whoever changes a first boot or the harness next.
   wrote (`setfiles`), since SELinux's policy is not loaded yet.
 - The first boot leaves the wired port on DHCP, and the static profile comes in with the
   play, at its second reboot, so the box changes address mid-run. The runner reaches each
-  address at `127.0.0.<its last number>`, which lets the play's own reconnect rule follow
-  it.
+  address at `127.0.0.<its last number>`, so the play's own reconnect rule follows it.
 - The play clones from GitHub, and the system files play then requires the box on the
   control node's commit, which a branch under test is not on GitHub's main. gavin's git
   on the box is pointed at a copy of the commit under test instead.
@@ -417,9 +416,8 @@ which the bench boot covers (plans/pi-setup.md § The simulation).
 on any Linux machine with KVM, `qemu-system-x86_64`, `qemu-img`, `mke2fs` and an ssh
 client. `run-docker-store.sh` also needs Docker, btrfs-progs and sudo for one loop mount,
 and `run-host.sh` needs btrfs-progs, openssl and sudo for one loop mount, and
-`ansible-playbook` with `ansible/requirements.yml`'s collections for the setup play and the
-others; for `three`,
-Docker, a loop device and two mounts under sudo, and the runner's port 22, whose own sshd it
-stops if one holds it. Each writes only
-inside its work directory. Do not run them in the `infra` container: that container is on
-`zero`, has no KVM, and would compete with Immich.
+`ansible-playbook` with `ansible/requirements.yml`'s collections for the setup play and
+the others; for `three`, Docker, a loop device and two mounts under sudo, and the runner's
+port 22, whose own sshd it stops if one holds it. Each writes only inside its work
+directory. Do not run them in the `infra` container: that container is on `zero`, has no
+KVM, and would compete with Immich.

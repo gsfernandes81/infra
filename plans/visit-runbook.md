@@ -4,9 +4,8 @@ The runbook for [`microos-cutover.md`](microos-cutover.md). The visit ended on 2
 and its finished slices are deleted; what each did, and where its record now lives, is the
 first section. What stays is still open: slice 4, the clean-up it unlocks and the items
 for after the visit. The Pi image and card steps stay too, since the next Leap host's card
-reuses them. Once
-slice 4 and the clean-up are done, those steps need another home, with the workflow
-following them, before this file is deleted.
+reuses them. Once slice 4 and the clean-up are done, those steps need another home, with
+the workflow following them, before this file is deleted.
 
 Every block is fish, and its first line names where it runs: the phone, or a box, after
 `ssh <host>` (`ssh host 'sudo …'` hangs, CLAUDE.md § Privileged commands). Plays run from

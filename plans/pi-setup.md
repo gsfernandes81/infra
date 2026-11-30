@@ -1,6 +1,7 @@
 # Setting up a Leap Pi: stock image, small Combustion, one play
 
-Approved by the owner on 2026-11-25, and being built on `zero-leap`. The reasoning is in
+Approved by the owner on 2026-11-25, and built on `zero-leap`. What is left is the
+owner's: § The order, items 2 and 3. The reasoning is in
 `docs/decisions.md` § *Every Leap Pi: the stock image, an offline Combustion, one play*.
 This file goes once the work is done.
 
@@ -76,12 +77,12 @@ Combustion runs the host's script inside the initrd at first boot. It does only 
 no network, so the Pi 5's missing `rp1_pci` in the initrd (`plans/zero-leap.md` § *What
 `zero` has*) stops mattering. No `# combustion: network` line.
 
-- The hostname, root's password hash, `gavin` with his password hash, uid and gid, and his
-  `authorized_keys`, with bash as his shell until the play installs fish and makes it his
-  (sshd refuses a user whose shell does not exist); sshd enabled, with `sshd-infra.conf` and `sudoers-gavin`, so the play
-  starts in the fleet's usual sudo, `-K` with gavin's own password (stock Leap's sudo asks
-  for root's password, and a play that changed that partway through would fail its own
-  later steps).
+- The hostname, root's password hash, `gavin` with his password hash, uid and gid, and
+  his `authorized_keys`, with bash as his shell until the play installs fish and makes it
+  his (sshd refuses a user whose shell does not exist).
+- sshd enabled, with `sshd-infra.conf` and `sudoers-gavin`, so the play starts in the
+  fleet's usual sudo, `-K` with gavin's own password. Stock Leap's sudo asks for root's
+  password, and a play that changed that partway through would fail its own later steps.
 - The old host's ssh host keys, so every client's pinned key still matches.
 - The carried secrets: the array's key file, the Tailscale state, root's restore key, the
   tunnel credentials. Each deployment's `.env` and secrets directory and each volume's tar
@@ -105,16 +106,25 @@ Neither way in exists yet on a fresh Pi: cloudflared and Tailscale's packages co
 the play. So the play reaches the Pi over the LAN, through `one` or `two`:
 
 - The owner reads the Pi's DHCP address from its console or the router.
-- `ssh -o 'ProxyCommand=ssh one nc %h %p' -o HostKeyAlias=<host> gavin@<address>` checks
-  the carried host key against the pinned entry, so nothing is accepted on trust. Through
-  `nc` on `one` (`netcat-openbsd`, in the package list) or on `two` (BusyBox's), not `-J`:
-  every host's `PermitOpen` names the fleet's static addresses only and governs a jump,
-  not a session running `nc`.
+- This command checks the carried host key against the pinned entry, so nothing is
+  accepted on trust:
+
+  ```fish
+  ssh -o 'ProxyCommand=ssh one nc %h %p' -o HostKeyAlias=<host> gavin@<address>
+  ```
+
+  It goes through `nc` on `one` (`netcat-openbsd`, in the package list) or on `two`
+  (BusyBox's), not `-J`: every host's `PermitOpen` names the fleet's static addresses
+  only and governs a jump, not a session running `nc`.
 - The play runs the same way, with the address and the proxy given on the command line,
-  the second as JSON, since `-e key=value` splits at spaces. In fish:
-  `-e ansible_host=<address> -e '{"ansible_ssh_common_args": "-o ProxyCommand=\"ssh one nc
-  %h %p\" -o HostKeyAlias=<host>"}'`, on one line. The inventory and `~/.ssh/config` stay
-  as they are.
+  the second as JSON, since `-e key=value` splits at spaces. In fish, on one line; copy
+  it whole, since a newline inside the JSON breaks it:
+
+  ```fish
+  ansible-playbook playbooks/server-setup-leap.yml -e target=<host> -K -e ansible_host=<address> -e '{"ansible_ssh_common_args": "-o ProxyCommand=\"ssh one nc %h %p\" -o HostKeyAlias=<host>"}'
+  ```
+
+  The inventory and `~/.ssh/config` stay as they are.
 
 ## The play
 
@@ -122,18 +132,18 @@ One play, `ansible/playbooks/server-setup-leap.yml`, for every Leap host, safe t
 again. It runs as `ansible-playbook playbooks/server-setup-leap.yml -e target=<host> -K`,
 for the hosts in a new inventory group `leap`: `one` and `three`, and `zero` when it
 moves. The same run rebuilds a Pi, sets up a new one, and puts back anything that
-drifted. Plain Ansible: tasks in order, no roles, no
-custom modules, no layers of includes.
+drifted. Plain Ansible: tasks in order, no roles, no custom modules, no layers of
+includes.
 
 1. **Packages.** One list for every Leap Pi, `leap_packages` in
    `ansible/group_vars/leap.yml`, with no per-host extras (the owner's call, 2026-11-25).
    It is the common list in `leap/firstboot.sh` (`common_packages`) plus what `three` and
    `zero` add: `cryptsetup`, `wpa_supplicant`, `bcm43xx-firmware`, `snapper` and
-   `bcache-tools`. The play reads what is installed, installs only what is missing, in one
-   `transactional-update pkg install`, after Tailscale's repository and the existing
-   package locks. The standard package module cannot write the read-only
-   root, so this is a command, guarded by the comparison. The package locks are
-   `leap_package_locks` in the same file.
+   `bcache-tools`. The play reads what is installed, installs only what is missing, in
+   one `transactional-update pkg install`, after Tailscale's repository and the existing
+   package locks. The standard package module cannot write the read-only root, so this
+   is a command, guarded by the comparison. The package locks are `leap_package_locks`
+   in the same file.
    - **Why one list.** Every Pi is set up the same way, and no host is left with a package
      its neighbours lack, so nobody expects a tool a host does not have.
    - **The one cost found.** `bcache-tools` ships a udev rule that registers a bcache disk
@@ -203,24 +213,63 @@ costs a reboot.
 
 ## What goes
 
-- **The network half of the first boot**: `set_clock`, `install_packages`,
+- ~~**The network half of the first boot**: `set_clock`, `install_packages`,
   `install_binaries`, `enable_units`, `install_motd`, `clone_infra` and the per-host
-  installs of tracked files, from `leap/firstboot.sh` and each `combustion/script`.
-- **The Pi 5 initrd problem** and every workaround considered for it.
-- **The image pin**: `pi_image_url` and `pi_image_sha256` in `leap/pins`, the runbook
-  check in `leap-pins.yml`, and the pinned leg of `pi-image.yml`. Its `current` leg stays
-  as a report on openSUSE's newest build. The card steps in `plans/visit-runbook.md` take
-  the newest build and check it against openSUSE's file.
-- **The build items in `plans/zero-leap.md`** for `hosts/zero/leap/combustion/script`'s
-  packages and the simulation's first-boot checks, which this replaces.
+  installs of tracked files, from `leap/firstboot.sh` and each `combustion/script`.~~
+  Done on `zero-leap`: they are tasks in the play.
+- ~~**The Pi 5 initrd problem** and every workaround considered for it.~~ Done: the first
+  boot needs no network.
+- ~~**The image pin**: `pi_image_url` and `pi_image_sha256` in `leap/pins`, the runbook
+  check in `leap-pins.yml`, and the pinned leg of `pi-image.yml`.~~ Done in `f2c01ea`.
+  `pi-image.yml`'s `current` leg stays as a report on openSUSE's newest build. The card
+  steps in `plans/visit-runbook.md` take the newest build and check it against
+  openSUSE's file.
+- ~~**The build items in `plans/zero-leap.md`** for `hosts/zero/leap/combustion/script`'s
+  packages and the simulation's first-boot checks, which this replaces.~~ Done.
 
-The builder measures the lines removed and added; the owner wants a net loss in what sets
-up a Pi.
+### What it cost, measured
+
+Lines (`wc -l`, comments and blanks included) of what sets up a Pi, before the redesign
+(`f68e74e`) and now. A file absent at `f68e74e` counts 0.
+
+| File | Before | After |
+|---|---|---|
+| `leap/firstboot.sh` | 453 | 352 |
+| `leap/make-stick` | 561 | 576 |
+| `hosts/one/leap/combustion/script` | 71 | 55 |
+| `hosts/three/leap/combustion/script` | 112 | 81 |
+| `hosts/zero/leap/combustion/script` | 0 | 81 |
+| `ansible/playbooks/server-setup-leap.yml` | 0 | 501 |
+| `ansible/playbooks/_leap-pins-read.yml` | 0 | 55 |
+| `ansible/playbooks/_leap-pins.yml` | 0 | 144 |
+| `ansible/playbooks/_leap-prove.yml` | 0 | 44 |
+| `ansible/playbooks/_leap-reboot.yml` | 0 | 85 |
+| `ansible/group_vars/leap.yml` | 0 | 114 |
+| **Total** | **1197** | **2088** |
+
+The net is a gain of 891 lines, not the loss the owner asked for. Leaving out `zero`'s
+script, which has no counterpart at `f68e74e`, the table is 1197 before and 2007 after,
+a gain of 810. Lines that are neither blank nor a comment: 755
+before, 1343 after, a gain of 588.
+
+Two more places hold what used to be in that list, and are counted apart so the table
+stays the owner's list: `ansible/host_vars/{one,three,zero}.yml`, where each host's
+`leap_*` vars now live (21 lines before, 105 after), and
+`ansible/playbooks/server-update-leap.yml`, which gave tasks to the setup play (413
+before, 244 after). With both, 1631 before and 2437 after, a gain of 806.
+
+What the gain bought: one play for every Leap host where there were three scripts, the
+network half moved out of the initrd into a play that is safe to run again, a way to
+add a host or replace a dead card, and a script for `zero` that did not exist. The
+shell that runs once and cannot be rerun is smaller (`firstboot.sh` and the three
+scripts: 636 before, 569 after, with `zero`'s script counted). The code the owner
+reviews grew, so the aim of a smaller review is not met by the count.
 
 ## The order
 
-1. The play, built and run in the simulation against a stock x86 image booted with a
-   Combustion config made the new way.
+1. ~~The play, built and run in the simulation against a stock x86 image booted with a
+   Combustion config made the new way.~~ Done: `microos-sim` green on `one`, `three`
+   and `zero`.
 2. `one` and `three`, which already run Leap: the play in `--check`, then for real, on the
    owner's word. Nothing to install shows the list holds what they run; the extras report,
    read once by the owner and then empty, shows the list holds everything they need.
@@ -238,9 +287,9 @@ block reads the kernel modules the array needs.
 
 ## Left to the builder
 
-- How the play finds what is installed (`rpm -q` against the list, or package facts).
-- Whether the static address is a tracked NetworkManager profile, as on `one` today, or a
-  task.
+- ~~How the play finds what is installed.~~ `rpm -q --whatprovides` against the list.
+- ~~Whether the static address is a tracked NetworkManager profile or a task.~~ A
+  tracked profile, as on `one` today.
 
 ## Traps already known
 

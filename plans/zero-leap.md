@@ -98,8 +98,8 @@ below.
   `data/thumbs`, 283 `data/encoded-video` and 284 `.snapshots` nested under it; 279 and
   280 are the old Immich subvolumes phase 11 deletes. On `sda2`: 256 `var-lib-docker`.
 - **bcache:** `sda1` is the cache (`a3d7a86c…`), `sdb` (`589733f6…`) and `sdc`
-  (`f5ec31d1…`) the backing disks. Today `bcache0` is the plain btrfs member and `bcache1`
-  holds `data-luks-4`; nothing on Leap names either number.
+  (`f5ec31d1…`) the backing disks. Today `bcache0` is the plain btrfs member and
+  `bcache1` holds `data-luks-4`; nothing on Leap names either number.
 - **Tailnet address** `100.121.158.58`, as `three` expects.
 - **The Pi 5's EEPROM:** bootloader of 2025-05-08, `BOOT_ORDER=0xf41` (the SD card, then
   USB, then again), no `PSU_MAX_CURRENT`. Alpine's `config.txt` sets nothing Pi 5 specific
@@ -113,8 +113,8 @@ below.
     Alpine card only. Read `git -C ~/infra worktree list` and the branches in it, and
     account for each commit as CLAUDE.md asks of a diverged checkout, before the stick is
     made.
-  - An anonymous volume, `294c1145…`, that no compose file names. Phase 10's measure step
-    finds its owner before anything is removed.
+  - An anonymous volume, `294c1145…`, that no compose file names. Phase 10's measure
+    step finds its owner before anything is removed.
 
 ## The carry-over
 
@@ -189,16 +189,19 @@ against:
   owner is told, and the fallback is `--no-dbus` from an own timer.
 
 **What the simulation found, 2026-11-26.** `snapperd` is refused: the audit log reads
-`avc: denied { create } … comm="snapperd" scontext=…snapperd_t tcontext=…container_file_t
-tclass=dir`, no snapshot is made, and `snapper-timeline.service` fails, which fails the
-setup play's own check of failed units. So `zero` runs the fallback, as `three` does:
-`snapper-immich.service`, `snapper --no-dbus` create and both cleanups, skipped by a
-condition while `/media/immich` is not mounted, from `snapper-immich.timer` at the top of
-each hour. `immich` is in no `SNAPPER_CONFIGS`, Leap's root config is left as the image
-has it, and the first two consequences above no longer apply: the cleanup runs hourly, and
-a missing array skips the hour. Allowing `snapperd` with a policy module of our own was
-not taken, as new policy code to keep. The simulation checks the timer's snapshot, with no
-denial (`sim/microos/host/checks-zero.sh`).
+`avc: denied { create } … comm="snapperd" scontext=…snapperd_t
+tcontext=…container_file_t tclass=dir`, no snapshot is made, and
+`snapper-timeline.service` fails, which fails the setup play's own check of failed
+units. So `zero` runs the fallback, as `three` does: `snapper-immich.service`,
+`snapper --no-dbus` create and both cleanups, skipped by a condition while
+`/media/immich` is not mounted, from `snapper-immich.timer` at the top of each hour.
+`immich` is in no `SNAPPER_CONFIGS`, Leap's root config is left as the image has it, and
+the first two consequences above no longer apply: the cleanup runs hourly, and a missing
+array skips the hour. Allowing `snapperd` with a policy module of our own was not taken,
+as new policy code to keep. The simulation checks the timer's snapshot, with no denial
+(`sim/microos/host/checks-zero.sh`). This overturns the owner's call 13, native over
+D-Bus, and the owner has not yet confirmed it (phase 12's findings in
+`docs/management-plane.md`).
 
 Nothing runs `snapper create-config`: `.snapshots` exists on the array as subvolume 284,
 and its numbering continues.
@@ -403,20 +406,29 @@ carry-over.
    and the stick if there is one, power on.
 3. The first boot runs, offline. The owner reads `zero`'s DHCP address from the router or
    the console and reaches it through `nc` on `one`, checking the carried host key against
-   the pinned one: `ssh -o 'ProxyCommand=ssh one nc %h %p' -o HostKeyAlias=zero
-   gavin@<address>`. Not `-J`: `PermitOpen` names the static addresses only and governs a
-   jump, not a session running `nc`. The order matters: `one` has `nc` only once its own
-   play has run with `netcat-openbsd` in the list, so that run comes before the day, or
-   `two` stands in, whose BusyBox has `nc` (`ssh two nc %h %p`).
+   the pinned one, with the command below. Not `-J`: `PermitOpen` names the static
+   addresses only and governs a jump, not a session running `nc`. The order matters:
+   `one` has `nc` only once its own play has run with `netcat-openbsd` in the list, so
+   that run comes before the day, or `two` stands in, whose BusyBox has `nc`
+   (`ssh two nc %h %p`):
+
+   ```fish
+   ssh -o 'ProxyCommand=ssh one nc %h %p' -o HostKeyAlias=zero gavin@<address>
+   ```
+
 4. On the control node, one commit, pushed: `hosts/zero/leap/MOVED`, and `zero` in the
    inventory's `leap` group. The play refuses `zero` without both.
-5. The play, from the control node, in fish, on one line: `ansible-playbook
-   playbooks/server-setup-leap.yml -e target=zero -K -e ansible_host=<address> -e
-   '{"ansible_ssh_common_args": "-o ProxyCommand=\"ssh one nc %h %p\" -o
-   HostKeyAlias=zero"}'`. The proxy goes as JSON, since `-e key=value` splits at spaces.
-   It asks before each of its two reboots. After the second, `zero`
-   answers at `192.168.86.100` with the array open, and the play proves the tunnel and the
-   tailnet answer at the old address.
+5. The play, from the control node, in fish. It is one line, so copy it whole; a
+   newline inside the JSON breaks it. The proxy goes as JSON, since `-e key=value`
+   splits at spaces:
+
+   ```fish
+   ansible-playbook playbooks/server-setup-leap.yml -e target=zero -K -e ansible_host=<address> -e '{"ansible_ssh_common_args": "-o ProxyCommand=\"ssh one nc %h %p\" -o HostKeyAlias=zero"}'
+   ```
+
+   It asks before each of its two reboots. After the second, `zero` answers at
+   `192.168.86.100` with the array open, and the play proves the tunnel and the tailnet
+   answer at the old address.
 6. Checks: the array mounted with both devices, `data-4` open, gavin at 1001, the ssh host
    key unchanged.
 7. Restore pearl-wallet's volume (`leap/README.md` § *After the first boot: the named
@@ -491,8 +503,8 @@ then `server-setup-leap.yml`. `zero`'s part is built in that shape.
    in `microos-sim.yml`'s matrix, the checks in § *The simulation*.~~ Done 2026-11-26,
    run 45875926818.
 7. **The simulation's second run with the `combustion` partition on the boot disk**
-   (§ *One card*), and the failure boots (§ *The simulation*, not built). Open; the bench
-   boot covers the card route meanwhile.
+   (§ *One card*), and the failure boots (§ *The simulation*, not built). Open; the
+   bench boot covers the card route meanwhile.
 8. **Docs:** `hosts/zero/system/README.md`'s stale lines and a way-back note, the phase
    12 row.
 

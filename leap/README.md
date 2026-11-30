@@ -1,17 +1,52 @@
 # leap
 
-How a host moves to openSUSE Leap 16.1 Immutable
-([`docs/decisions.md`](../docs/decisions.md) § *Two OSes in the end state*): one USB stick,
-made on the host's old Alpine system, that the new system reads once at its first boot.
+How a Pi moves to, or is set up on, openSUSE Leap 16.1 Immutable
+([`docs/decisions.md`](../docs/decisions.md) § *Every Leap Pi: the stock image, an offline
+Combustion, one play*). Every Leap Pi takes the same routine: openSUSE's stock image on a
+card, a small offline Combustion config that holds the host's identity and secrets, and
+one play from the control node that does the rest.
+[`plans/pi-setup.md`](../plans/pi-setup.md) has the design.
+
+**Where it stands.** The routine is built and green in the simulation. The setup play has
+not yet run on `one` or `three`, and `zero` has not moved.
+
+## The routine
+
+The same for a planned move, a new host and a card that died.
+
+1. **Write the card.** The newest openSUSE Leap 16.1 Immutable Pi image, checked against
+   openSUSE's `.sha256`. The file is kept on `two`, so the bench boot and the day use the
+   same download ([`plans/visit-runbook.md`](../plans/visit-runbook.md) § *The Pi image*
+   and § *Writing a card, and erasing a stick*).
+2. **Make the config** with `leap/make-stick` (below): for a planned move, run on the
+   host's old system; for a new host or a dead card's, `--new`, on any other host.
+   `--card` puts it on the card itself, `--bench` makes the bench boot's.
+3. **Boot the Pi.** Combustion runs offline and sets the identity, `gavin`, sshd and the
+   carried secrets.
+4. **Run the play**, `ansible/playbooks/server-setup-leap.yml`, from the control node. It
+   installs the package list, the tracked files and the rest, and asks before each of the
+   two reboots a fresh Pi takes.
+5. **New disks only:** make the filesystems by hand once the first reboot has brought
+   `cryptsetup` and `bcache-tools`, then run the play again. Disks that already hold the
+   array need nothing.
+6. **A new host, or a dead card's:** its tunnel and its tailnet join.
+7. **Updates** stay by hand, with `server-update-leap.yml`.
 
 | File | What it is |
 |---|---|
-| `firstboot.sh` | The first-boot steps every Leap host shares. Sourced by each host's script. |
-| `pins` | The versions and SHA-256s of the binaries a package would get wrong (`cloudflared`, Compose): what `ansible/playbooks/server-setup-leap.yml` installs on a new host, and what `ansible/playbooks/server-update-leap.yml` moves a running host to. Also the Pi image's URL and SHA-256, which `plans/visit-runbook.md` must quote and no host reads. |
+| `firstboot.sh` | The offline first-boot steps every Leap host shares. Sourced by each host's script. |
+| `pins` | The versions and SHA-256s of the binaries a package would get wrong (`cloudflared`, Compose): what `ansible/playbooks/server-setup-leap.yml` installs on a new host, and what `ansible/playbooks/server-update-leap.yml` moves a running host to. The Pi image has no pin: a card is written from the newest build. |
 | `motd` | The update recipes every login shows, at `/etc/motd.d/50-infra-updates`: the normal update, and the locked boot firmware's. A plain file, with no `infra-` header for logins to show. |
-| `make-stick` | Builds a host's stick, or with `--card` writes the same onto the host's new SD card. Run as root on the host's old system, or with `--new` for a host that has none. With `--bench` it writes the bench boot's config instead. |
+| `make-stick` | Builds a host's config on a stick, or with `--card` onto the host's new SD card. Run as root on the host's old system, or with `--new` for a host that has none or whose card died. With `--bench` it writes the bench boot's config instead. |
 | `bench/` | The bench boot's whole config: a script that makes `gavin` with his keys, password and sudo, enables sshd and gives the wired port `192.168.86.100`, that port's profile and the sudo rule. |
 | `tailscale-repo.gpg` | Tailscale's repository signing key, fingerprint `2596 A99E AAB3 3821 893C 0A79 458C A832 957F 5868`. `server-setup-leap.yml` trusts the repository through this reviewed copy; the stick does not carry it. |
+
+The setup play is `ansible/playbooks/server-setup-leap.yml` with the includes beside it,
+`_leap-pins-read.yml`, `_leap-pins.yml`, `_leap-prove.yml` and `_leap-reboot.yml`. What
+every Leap Pi has is `ansible/group_vars/leap.yml`: `leap_packages`, one list for all,
+`leap_package_locks`, `leap_units_enabled` and `leap_units_masked`. What a host adds is in
+`ansible/host_vars/<host>.yml`: `leap_extra_units_enabled`, `leap_firewalld_services`,
+`leap_snapper_configs`, `leap_system_users` and `leap_groups`.
 
 Each host's own part is in `hosts/<host>/leap/`:
 
@@ -20,13 +55,16 @@ Each host's own part is in `hosts/<host>/leap/`:
 | `combustion/script` | The host's first-boot script: its values, then the shared steps in order. |
 | `system/` | Every `/etc` file the host gets, each with the `infra-` header that names where it installs ([`hosts/zero/system/README.md`](../hosts/zero/system/README.md)). When the host has moved, these replace `hosts/<host>/system/`, whose copies describe the Alpine system until then. |
 | `MOVED` | The record that the host runs Leap, committed on the day it moved. While it exists, `bin/install-system-file`, `bin/check-system-drift` and the plays read `leap/system/`; without it they read `hosts/<host>/system/`. A new host such as `three` has one from its first boot. Deleting it is the repo's half of going back to the Alpine card ([`docs/decisions.md`](../docs/decisions.md) § *A host's move to Leap is a file in the repo*). |
-| `fstab.append` | The data entries, appended to the image's own fstab by the play, not the stick. Each names its subvolume by `subvolid=`, never `subvol=`, so stock health-checker cannot strand the box ([`plans/microos-cutover.md`](../plans/microos-cutover.md)). Every entry on one filesystem carries the same `context=`, Docker's store included: the subvolumes share one superblock, and SELinux refuses a second mount of it whose options differ from the first, so mixed options would make which mounts fail depend on which mounted first. |
-| `volumes` | The named Docker volumes the stick carries as tar files. |
+| `fstab.append` | The data entries, appended to the image's own fstab by the play, not the config. Each names its subvolume by `subvolid=`, never `subvol=`, so stock health-checker cannot strand the box ([`plans/microos-cutover.md`](../plans/microos-cutover.md)). Every entry on one filesystem carries the same `context=`, Docker's store included: the subvolumes share one superblock, and SELinux refuses a second mount of it whose options differ from the first, so mixed options would make which mounts fail depend on which mounted first. |
+| `volumes` | The named Docker volumes the config carries as tar files. |
 
-## Making the stick
+## Making the config
 
-On the host's old system, from its checkout, with the stick plugged in, and with every
-deployment that uses a listed volume stopped (`make-stick` refuses otherwise):
+### A planned move
+
+For a host that moves from a working old system, `zero` first. On that system, from its
+checkout, with the stick plugged in, and with every deployment that uses a listed volume
+stopped (`make-stick` refuses otherwise):
 
 ```fish
 cd ~/infra; and git pull
@@ -76,15 +114,15 @@ cd ~/infra; and git pull
 sudo leap/make-stick --card zero /dev/sdX
 ```
 
-The card must be freshly flashed with the pinned image and read exactly as the image
-does: a DOS partition table with two partitions, `EFI` (vfat) and then `ROOT` (btrfs),
-root last, nothing after it. `make-stick` refuses anything else, and it never erases or
-formats either partition. The disk guard lets through this one btrfs: `ROOT` on the
-card's second partition, which the kernel has not mounted. `make-stick` moves the end of
-root's partition entry to the last MiB boundary at least 256 MiB before the card's end,
+The card must be freshly flashed with the newest image, as downloaded, and read exactly as
+the image does: a DOS partition table with two partitions, `EFI` (vfat) and then `ROOT`
+(btrfs), root last, nothing after it. `make-stick` refuses anything else, and it never
+erases or formats either partition. The disk guard lets through this one btrfs: `ROOT` on
+the card's second partition, which the kernel has not mounted. `make-stick` moves the end
+of root's partition entry to the last MiB boundary at least 256 MiB before the card's end,
 and makes a third partition in that space, ext4 labelled `combustion`, with the same
-contents a stick gets. It reads the table and both filesystems back to prove the first
-two partitions are as they were, and the new label to prove Combustion will find it.
+contents a stick gets. It reads the table and both filesystems back to prove the first two
+partitions are as they were, and the new label to prove Combustion will find it.
 
 The partition is fixed at 256 MiB, so `make-stick` estimates the payload first, the
 volumes' data included, and refuses a card whose payload is over 192 MiB, leaving room for
@@ -109,13 +147,13 @@ secret on a bench card, so the card is erased whole before it is flashed again, 
 stick is (below). It runs on any box of the fleet (`plans/zero-leap.md` § The bench
 boot).
 
-### A new host
+### A new host, or a dead card
 
-A host with no old system, `three` first, gets its stick from `make-stick --new <host>
-<device>`, run on any other host of the fleet. A host whose SD card died gets its config
-the same way: it comes back with a new identity, and nothing is lost
-([`docs/decisions.md`](../docs/decisions.md) § *Secrets wait*). `make-stick` refuses only
-the host it runs on.
+A host with no old system, `three` first, gets its config from `make-stick --new <host>
+<device>`, run on any other host of the fleet. `--card` works with it. A host whose SD
+card died gets its config the same way: it comes back with a new identity, and nothing is
+lost ([`docs/decisions.md`](../docs/decisions.md) § *Secrets wait*). `make-stick` refuses
+only the host it runs on.
 
 It makes the new host's ssh host key on the stick and prints its fingerprint, asks for the
 new host's root password, and takes gavin's password hash and `authorized_keys` from the
@@ -127,8 +165,9 @@ end it prints what you remake for that host:
   its config is installed, the host's `cloudflared` unit is skipped by a condition.
 - the tailnet join: remove the old node in the admin console and give its address to the
   new one.
-- if its `crypttab` names a key file: open the array with the passphrase and add a new key
-  file (`cryptsetup luksAddKey`) before you run the play, since the play installs `crypttab`.
+- if its `crypttab` names a key file: open the array with the passphrase and add a new
+  key file (`cryptsetup luksAddKey`) before you run the play, since the play installs
+  `crypttab`.
 - each deployment's secrets, from where `docs/decisions.md` § *Secrets wait* says.
 
 [`hosts/three/leap/README.md`](../hosts/three/leap/README.md) has `three`'s steps.
@@ -190,9 +229,9 @@ Combustion runs the script again at the next boot while its config is there, and
 meets the half-written state, or, after the relabel trap below, a finished snapshot. So
 each step checks what it would create and skips it when it is there: the groups, the
 users, the baseline file, the staged carry and Tailscale's state. A group or user of the
-same name but another id stops the script rather than being used. Everything the script prints is
-also kept in `/var/log/infra-firstboot.log`, which survives a failed run: with no screen
-to hand, a raw search of the card for `firstboot:` reads it.
+same name but another id stops the script rather than being used. Everything the script
+prints is also kept in `/var/log/infra-firstboot.log`, which survives a failed run: with
+no screen to hand, a raw search of the card for `firstboot:` reads it.
 
 **If the first boot never answers ssh** (it answers ping on its address, but port 22 is
 refused): the script stopped. Read its log off the card on `two`, through the card reader
@@ -206,17 +245,82 @@ sudo sh -c "setsid nohup sh -c 'dd if=/dev/sdX2 bs=4M count=1536 2>/dev/null | s
 
 `cat ~/firstboot-lines.txt` once its last line says `done`; the `STOPPED` line says why.
 
-**Then the play.** Once the box answers ssh, `ansible/playbooks/server-setup-leap.yml`
-does the rest from the control node, over the LAN through `one` (through `two` when the
-box is `one`); its header has the command. It asks before each of the two reboots a fresh
-Pi takes, and reconnects at the static address after the second.
+## Running the play
 
-## What it does not do
+Once the box answers ssh, `ansible/playbooks/server-setup-leap.yml` does the rest from the
+control node, for a host in the `leap` group with a `hosts/<host>/leap/MOVED`. Its header
+has the commands. It asks before each of the two reboots a fresh Pi takes, and
+reconnects at the static address after the second.
 
-It does not join the tailnet, which needs the owner's login (`sudo tailscale up
---advertise-tags=tag:fleet --accept-dns=false`), and it does not start a deployment: those
-are the visit's runbook, after the box answers. Packages, the checkout and the units are
-the play's, not this script's.
+**A running host**, already on its static address and reachable as usual:
+
+```fish
+cd ~/infra/ansible
+ansible-playbook playbooks/server-setup-leap.yml -e target=one -K --check
+ansible-playbook playbooks/server-setup-leap.yml -e target=one -K
+```
+
+`--check` changes nothing on a host that is already set up. The package list is
+`leap_packages`; a package that is installed and on no list is printed, never removed.
+
+**A fresh Pi** has no way in yet: cloudflared and Tailscale come from the play. Read its
+DHCP address from the console or the router and reach it over the LAN through another
+box's `nc`, not `-J`: every host's `PermitOpen` names only the fleet's static addresses,
+so a jump to a DHCP address is refused. Through `one`, which has `netcat-openbsd` once its
+own play has run, or through `two`, whose BusyBox has `nc` (`ssh two nc %h %p`), the
+carried host key is checked against the pinned entry with `HostKeyAlias`:
+
+```fish
+ssh -o 'ProxyCommand=ssh one nc %h %p' -o HostKeyAlias=<host> gavin@<address>
+```
+
+The play runs the same way. The vars go as JSON, since `-e key=value` splits at spaces.
+Copy it as one line; a newline inside the JSON breaks it:
+
+```fish
+ansible-playbook playbooks/server-setup-leap.yml -e target=<host> -K -e ansible_host=<address> -e '{"ansible_ssh_common_args": "-o ProxyCommand=\"ssh one nc %h %p\" -o HostKeyAlias=<host>"}'
+```
+
+When the box is `one`, put `two` in place of `one` in both. The inventory and
+`~/.ssh/config` stay as they are. `-K` is gavin's own password. `-e confirm=yes` answers
+both reboot questions.
+
+The play restarts a service whose tracked file it changed, except `sshd`,
+`NetworkManager`, `cloudflared`, `tailscaled` and `docker`, which take effect at the
+reboot it asks about. `gavin` is created with bash at first boot, and the play makes fish
+his shell once it has installed it.
+
+## New disks
+
+Only for a host whose disks are new. Disks that already hold the array need nothing: the
+play's second reboot mounts them. For new ones, after the first reboot has brought
+`cryptsetup` and `bcache-tools`, make the filesystems by hand, once, then run the play
+again. `hosts/zero/system/README.md` and `hosts/three/leap/README.md` have each host's
+layout and unlock.
+
+## The tunnel and the tailnet
+
+A host moved from a working old system carries both. A new host, or a dead card's, has
+neither: the play says so and does not fail.
+
+- **Tunnel**, from the control node, then the tunnel's config committed with the id the
+  play prints and installed:
+
+  ```fish
+  ansible-playbook playbooks/server-create-host-tunnel.yml -e target=<host> -K
+  ```
+
+- **Tailnet**, on the host, with the owner's login:
+
+  ```fish
+  sudo tailscale up --advertise-tags=tag:fleet --accept-dns=false
+  ```
+
+  For a dead card's host, first remove the old node in the admin console and give its
+  address to the new one, so `three` still finds `zero` where it pins it.
+
+The play does not start a deployment. Those are the visit's runbook, after the box
+answers.
 
 ## What the November visit's first boots taught
 
@@ -246,7 +350,8 @@ Found on `one` and `three`, 2026-11-18, and kept here because the next Leap firs
 A named volume lives in Docker's store, which the new system starts empty, so each one the
 host lists in `volumes` came across as a tar file and waits in `/root/volumes`. Restore it
 before the deployment's first `up`, under the name and labels Compose gives its own, so
-Compose adopts it rather than warning that it did not create it. For `one`, after `ssh one`:
+Compose adopts it rather than warning that it did not create it. For `one`, after
+`ssh one`:
 
 ```fish
 # restore garmin-mcp's token volume, before garmin-mcp's first deploy; one chained line, so a
@@ -255,13 +360,13 @@ sudo docker volume create --label com.docker.compose.project=garmin-mcp --label 
 ```
 
 The listing it prints is the volume as the container will see it; the tar is deleted only
-after that read succeeds. `--numeric-owner` restores each file's owner by number, as Alpine
-recorded it, whatever names Leap gives those numbers.
+after that read succeeds. `--numeric-owner` restores each file's owner by number, as
+Alpine recorded it, whatever names Leap gives those numbers.
 
 The project and volume labels are the deployment's `name:` and the volume's key in its
 `compose.yaml`; the volume's name is the two joined by `_`. The simulation runs the same
-commands, in bash under `set -e`, which stops at a failed step as the chain does, and reads
-the volume back through a container.
+commands, in bash under `set -e`, which stops at a failed step as the chain does, and
+reads the volume back through a container.
 
 ## Updating a host, and moving a pin
 
@@ -277,8 +382,8 @@ It asks before it reboots, reports any update a lock held back and the Compose o
 offers, and is done only once the box answers over the tunnel and the tailnet. Its header
 says each step. `--check` reads and reports and changes nothing.
 
-`cloudflared` and Compose are pinned binaries in `/usr/local`, outside every snapshot. A pin
-moves by a commit to `pins`, with the version and both architectures' SHA-256 from the
+`cloudflared` and Compose are pinned binaries in `/usr/local`, outside every snapshot. A
+pin moves by a commit to `pins`, with the version and both architectures' SHA-256 from the
 project's own release page, then that play. The play keeps the binary it replaces:
 `/usr/local/lib/cloudflared.previous` and `/usr/local/lib/docker/docker-compose.previous`.
 
@@ -296,37 +401,37 @@ echo "$sum  /tmp/docker-compose" | sha256sum -c -; and sudo cp -p /usr/local/lib
 docker compose version
 ```
 
-The previous binary is kept in `/usr/local/lib/docker/`, not in `cli-plugins/`, where Docker
-would read any `docker-*` file as a plugin. Going back is the same `install` from there.
-`cloudflared` moves the same way, at `/usr/local/bin/cloudflared`, its previous kept at
-`/usr/local/lib/cloudflared.previous`, followed by `sudo systemctl restart cloudflared`, which is the tunnel: do it over Tailscale, not through the
-tunnel itself (CLAUDE.md § Changing the thing you are connected through): from a device on
-the tailnet, or at the console, since the phone's one VPN slot is taken.
+The previous binary is kept in `/usr/local/lib/docker/`, not in `cli-plugins/`, where
+Docker would read any `docker-*` file as a plugin. Going back is the same `install` from
+there. `cloudflared` moves the same way, at `/usr/local/bin/cloudflared`, its previous
+kept at `/usr/local/lib/cloudflared.previous`, followed by
+`sudo systemctl restart cloudflared`, which is the tunnel: do it over Tailscale, not
+through the tunnel itself (CLAUDE.md § Changing the thing you are connected through): from
+a device on the tailnet, or at the console, since the phone's one VPN slot is taken.
 
 ## How it is tested
 
-`sim/microos/run-host.sh` boots each host's real script in a Leap VM, from a stick laid out
-as `make-stick` lays it out, with stand-ins for the carry-over and the host's disks, and
-checks the box it makes ([`sim/microos/README.md`](../sim/microos/README.md)). `make-stick`
-itself reads a live Alpine host and writes a real USB device, so CI runs neither it nor
-`--card`'s partitioning, and the bench boot is the first run of `--card`. `zero`'s
-stand-in carry-over has the key file, a Tailscale state and the restore key, so its run
-covers `install_data_key`, `install_tailscale_state` and `install_restore_key`. The
-stand-in stick is a disk of its own, and each host's script runs once, so CI runs
+`sim/microos/run-host.sh` boots each host's real script in a Leap VM, from a stick laid
+out as `make-stick` lays it out, with stand-ins for the carry-over and the host's disks,
+and checks the box it makes ([`sim/microos/README.md`](../sim/microos/README.md)).
+`make-stick` itself reads a live Alpine host and writes a real USB device, so CI runs
+neither it nor `--card`'s partitioning, and the bench boot is the first run of `--card`.
+`zero`'s stand-in carry-over has the key file, a Tailscale state and the restore key, so
+its run covers `install_data_key`, `install_tailscale_state` and `install_restore_key`.
+The stand-in stick is a disk of its own, and each host's script runs once, so CI runs
 `grow_root`'s stick branch only, and neither the card branch nor a second run.
 
 That VM is x86_64, so `.github/workflows/pi-image.yml` covers what it cannot. Its `image`
-job downloads the newest Pi image openSUSE publishes, checks it against the `.sha256` beside
-it and inspects it read-only with
-`sim/pi-image/inspect.sh`: whether the initrd carries Combustion, which Wi-Fi firmware and
-packages the image has, what is on its FAT partition and its partition table. For `zero`
-it also reads the Pi 5's device tree and the `[pi5]` section of `config.txt`, asks the
-image's own `modprobe` which drivers the SD card and the RP1 Ethernet need and whether the
-initrd has them, finds the array's `bcache`, `dm-crypt` and Adiantum modules, and checks
-that `bcache-tools` is absent. The image has no pin of ours: a card is written from the
-newest build at download, kept on `two` (`plans/visit-runbook.md`). It reports ANSWER lines
-and fails only when a download or checksum fails. It runs when the script or the workflow
-changes.
+job downloads the newest Pi image openSUSE publishes, checks it against the `.sha256`
+beside it and inspects it read-only with `sim/pi-image/inspect.sh`: whether the initrd
+carries Combustion, which Wi-Fi firmware and packages the image has, what is on its FAT
+partition and its partition table. For `zero` it also reads the Pi 5's device tree and the
+`[pi5]` section of `config.txt`, asks the image's own `modprobe` which drivers the SD card
+and the RP1 Ethernet need and whether the initrd has them, finds the array's `bcache`,
+`dm-crypt` and Adiantum modules, and checks that `bcache-tools` is absent. The image has
+no pin of ours: a card is written from the newest build at download, kept on `two`
+(`plans/visit-runbook.md`). It reports ANSWER lines and fails only when a download or
+checksum fails. It runs when the script or the workflow changes.
 
 `.github/workflows/leap-pins.yml` downloads both architectures' `cloudflared` and Compose
 and fails when one differs from its SHA-256 in `pins`. It runs when `pins` or the workflow
