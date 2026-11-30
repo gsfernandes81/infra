@@ -38,7 +38,9 @@ watches and powers the box off if it fails. A successful Combustion run already 
 away, by removing the file it waits for; the probe shows whether that happened.
 
 A second job asks Leap 16.1's aarch64 repositories the same package question, because
-Leap on a Pi installs from them. The Pi image itself is inspected by
+Leap on a Pi installs from them. It reads `leap_packages` and `leap_package_locks` from
+`ansible/group_vars/leap.yml`, and fails when a package is found neither by name nor as
+what another provides, or a lock matches nothing. The Pi image itself is inspected by
 `.github/workflows/pi-image.yml`, and the aarch64 pins are checked by
 `.github/workflows/leap-pins.yml` ([`leap/README.md`](../../leap/README.md) § How it is
 tested).
@@ -156,7 +158,7 @@ The run then checks, each as PASS or FAIL, and any FAIL fails the job:
   `PermitRootLogin` as sshd's own log says, and root logs in on the serial console with
   its password;
 - the play: it exits 0, reboots the box, reconnects at the static address by its own
-  rule, its clone is on the commit under test, and no log holds the sudo password;
+  rule, its clone is on the commit under test, and each run's log holds no sudo password;
 - on the box (`host/checks.sh`, with `host/checks-<host>.sh` appended): the static address, SELinux, gavin's uid, shell and sudo,
   root's password, sshd's settings, every data mount by `subvolid=`, swap, the read-only
   bare `/media`, the directories above each `/media` mount at 0755, on `one` Docker on its new store on the SSD with a fresh pull and a read
@@ -167,10 +169,11 @@ The run then checks, each as PASS or FAIL, and any FAIL fails the job:
   the dev stack's secrets at group 1001, 0750 and 0640;
 - the play again: a second run installs nothing (no new snapshot), changes no tracked
   file and does not reboot. Then `rebootmgr.conf` and `sshd-infra.conf` are edited by
-  hand, and a run with no `confirm=yes` and no terminal puts both back, restarts
-  `rebootmgr` (a new MainPID) and not `sshd` (the same one), asks about the reboot and
-  takes the refusal. Then `tmux` is installed by hand and booted into, and a run given the
-  list with `tree` added installs `tree` and reports `tmux` as on no list, left installed;
+  hand, and a run with no `confirm=yes` and no terminal names both as changed, puts both
+  back, restarts `rebootmgr` (a new MainPID) and not `sshd` (the same one), asks about the
+  reboot and takes the refusal. Then `tmux` is installed by hand and booted into, and a
+  run given the list with `tree` added installs `tree` and reports `tmux` as on no list,
+  left installed;
 - the deploy play: `server-deploy-compose.yml --check` for each of the host's deployments,
   from the runner as the control node, logged in as gavin with his sudo password, after the
   box's checkout is put on the commit under test. Each must plan, and no log may hold the

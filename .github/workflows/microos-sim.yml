@@ -195,22 +195,40 @@ jobs:
   aarch64-packages:
     # Leap 16.1 on a Pi installs from Leap's aarch64 repositories, which the Leap 16.1
     # container on an arm64 runner also uses. Asking them is enough to know a package exists
-    # for the Pi; nothing here boots.
+    # for the Pi; nothing here boots. The job fails when a name in leap_packages is found
+    # neither as a package nor as what one provides (the play asks rpm --whatprovides), or
+    # when one of leap_package_locks matches no package. The names after them are reported
+    # only.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
+
       - name: Search the aarch64 repositories
         run: |
-          docker run --rm registry.opensuse.org/opensuse/leap:16.1 sh -c '
+          # The items of one list in group_vars/leap.yml: each "  - name" line under the key,
+          # up to the next key, with the comments after a name dropped.
+          list() { sed -n "/^$1:/,/^[^ #]/s/^  - \([^ ]*\).*/\1/p" ansible/group_vars/leap.yml | tr '\n' ' '; }
+          docker run --rm -e PKGS="$(list leap_packages)" -e LOCKS="$(list leap_package_locks)" \
+            registry.opensuse.org/opensuse/leap:16.1 sh -c '
+            set -f
             zypper --non-interactive --quiet refresh >/dev/null
             uname -m
-            for p in docker docker-compose docker-buildx cloudflared tailscale bcache-tools smartmontools \
-                btrfsprogs zram-generator syncthing health-checker cryptsetup rsync \
-                wpa_supplicant bcm43xx-firmware kernel-firmware-brcm NetworkManager-wifi netcat-openbsd; do
+            s="zypper --non-interactive --quiet search"
+            for p in $PKGS; do
               echo "== $p"
-              zypper --non-interactive --quiet search --match-exact --details "$p" || echo "NOT FOUND: $p"
+              $s --match-exact --details "$p" || $s --match-exact --provides "$p" || echo "NOT FOUND: $p"
+            done
+            for l in $LOCKS; do
+              echo "== lock $l"
+              $s --details "$l" || echo "NOT FOUND: lock $l"
+            done
+            for p in cloudflared syncthing health-checker kernel-firmware-brcm NetworkManager-wifi; do
+              echo "== reported only: $p"
+              $s --match-exact --details "$p" || echo "absent: $p"
             done' | tee packages.txt
           { echo '```'; cat packages.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if grep '^NOT FOUND' packages.txt; then exit 1; fi
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -328,7 +346,9 @@ jobs:
         if: always()
         with:
           name: leap-host-${{ matrix.host }}${{ matrix.variant && format('-{0}', matrix.variant) || '' }}
-          # The setup play's logs too, each with the sudo password already masked.
+          # The setup play's logs too. run-host.sh masks the sudo password in each as its
+          # run returns, so a run the timeout kills may leave one unmasked; the password is
+          # a throwaway, made for this run and gone with its VM.
           path: |
             ${{ runner.temp }}/host/report.txt
             ${{ runner.temp }}/host/serial.log

@@ -307,6 +307,8 @@ setup_run() {
 	if grep -qF "$password" "setup-$label.log"; then
 		echo "FAIL the sudo password appeared in the setup play's output ($label)"
 		sed -i "s/$password/<password>/g" "setup-$label.log"
+	else
+		echo "PASS the setup play's output holds no sudo password ($label)"
 	fi
 	grep -E 'Tracked files changed|Restarted where|Reboot for|NOT REBOOTED|On no list|REFUSED by|Failed units|Error' \
 		"setup-$label.log" | sed 's/^ */    | /'
@@ -385,7 +387,10 @@ setup_again() {
 	[ "${now%% *}" != 0 ] && [ "${now%% *}" != "${pids%% *}" ] &&
 		echo "PASS a changed rebootmgr.conf restarts rebootmgr" ||
 		echo "FAIL rebootmgr was not restarted"
+	# Only once the run says it changed both, so an edit that never landed cannot pass.
+	line=$(grep 'Tracked files changed' setup-restart.log)
 	[ "${now##* }" != 0 ] && [ "${now##* }" = "${pids##* }" ] &&
+		[[ $line == *rebootmgr.conf* && $line == *sshd-infra.conf* ]] &&
 		echo "PASS a changed sshd-infra.conf does not restart sshd" ||
 		echo "FAIL sshd was restarted, or is not running"
 
