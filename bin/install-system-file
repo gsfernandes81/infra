@@ -34,7 +34,8 @@
 # usage: bin/install-system-file <name> [--commit] [--allow-content-change] [--new]
 #        bin/install-system-file --list
 # --new permits creating a file that does not exist yet, and its directory with it (root's,
-# 0755), as a fresh Leap box needs for its drop-in directories.
+# 0755), as a fresh Leap box needs for its drop-in directories; a dry run names the
+# directory it would make.
 # exit 0 = installed (or dry run clean)   1 = refused, failed, or rolled back
 #
 # --list prints the repo path of every file this host's copy would accept, one per line,
@@ -538,6 +539,8 @@ def main():
                 return 1
     else:
         print("\nchange:  CREATING a new file")
+        if not args.commit and not live_exists(live.parent):
+            print(f"         and would make the directory {live.parent}, root's at 0755")
 
     for check in validators_for(live):
         problems = check(entry)

@@ -19,7 +19,8 @@
 # WHAT IT STILL DOES NOT DO: restart anything. That separation is the tool's whole
 # design and this play preserves it. After a real run, the services whose files changed
 # need cycling by hand — the summary at the end names them. AGENTS.md's two-phase
-# procedure: this is phase 1, for every file, on every host, in one command.
+# procedure: this is phase 1, for every file, on every host, in one command. Imported by
+# server-setup-leap.yml, which restarts by its own rule, it leaves that summary out.
 #
 # WHERE THE BYTES COME FROM, decided 2026-08-24 after a challenge and a second opinion.
 # The control node's HEAD is the review anchor; the host checkout is the delivery vehicle
@@ -203,4 +204,5 @@
       changed_when: true
       when:
         - not ansible_check_mode
+        - system_files_hosts is not defined
         - inst.results | default([]) | selectattr('changed', 'defined') | selectattr('changed') | list | length > 0
