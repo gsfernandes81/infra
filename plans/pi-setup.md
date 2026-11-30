@@ -131,9 +131,8 @@ the play. So the play reaches the Pi over the LAN, through `one` or `two`:
 One play, `ansible/playbooks/server-setup-leap.yml`, for every Leap host, safe to run
 again. It runs as `ansible-playbook playbooks/server-setup-leap.yml -e target=<host> -K`,
 for the hosts in a new inventory group `leap`: `one` and `three`, and `zero` when it
-moves. The same run rebuilds a Pi, sets up a new one, and puts back anything that
-drifted. Plain Ansible: tasks in order, no roles, no custom modules, no layers of
-includes.
+moves. The same run rebuilds a Pi, sets up a new one, and puts back anything that drifted.
+Plain Ansible: tasks in order, no roles, no custom modules, no layers of includes.
 
 1. **Packages.** One list for every Leap Pi, `leap_packages` in
    `ansible/group_vars/leap.yml`, with no per-host extras (the owner's call, 2026-11-25).
@@ -239,24 +238,31 @@ Lines (`wc -l`, comments and blanks included) of what sets up a Pi, before the r
 | `hosts/one/leap/combustion/script` | 71 | 55 |
 | `hosts/three/leap/combustion/script` | 112 | 81 |
 | `hosts/zero/leap/combustion/script` | 0 | 81 |
-| `ansible/playbooks/server-setup-leap.yml` | 0 | 501 |
+| `ansible/playbooks/server-setup-leap.yml` | 0 | 507 |
 | `ansible/playbooks/_leap-pins-read.yml` | 0 | 55 |
-| `ansible/playbooks/_leap-pins.yml` | 0 | 144 |
+| `ansible/playbooks/_leap-pins.yml` | 0 | 129 |
 | `ansible/playbooks/_leap-prove.yml` | 0 | 44 |
 | `ansible/playbooks/_leap-reboot.yml` | 0 | 85 |
-| `ansible/group_vars/leap.yml` | 0 | 114 |
-| **Total** | **1197** | **2088** |
+| `ansible/group_vars/leap.yml` | 0 | 100 |
+| **Total** | **1197** | **2065** |
 
-The net is a gain of 891 lines, not the loss the owner asked for. Leaving out `zero`'s
-script, which has no counterpart at `f68e74e`, the table is 1197 before and 2007 after,
-a gain of 810. Lines that are neither blank nor a comment: 755
-before, 1343 after, a gain of 588.
+The net is a gain of 868 lines, not the loss the owner asked for. Leaving out `zero`'s
+script, which has no counterpart at `f68e74e`, the table is 1197 before and 1984 after, a
+gain of 787. Lines that are neither blank nor a comment: 755 before, 1343 after, a gain of
+588. The review's cuts (2026-11-30) took the play and its includes from 829 lines to 820:
+comments that repeated `decisions.md` and a task no host used went, while a refusal of a
+`FILL-FROM-` placeholder and a note on the clock came in, so the code lines are as they
+were.
+
+`leap/make-stick` is 576 lines the owner has not reviewed. It grew on this branch from 193
+to 561 before the redesign, with `zero`'s carry-over and the disk guards, and by 15 in
+the redesign. It is the next candidate for a review or a split.
 
 Two more places hold what used to be in that list, and are counted apart so the table
 stays the owner's list: `ansible/host_vars/{one,three,zero}.yml`, where each host's
-`leap_*` vars now live (21 lines before, 105 after), and
+`leap_*` vars now live (21 lines before, 90 after), and
 `ansible/playbooks/server-update-leap.yml`, which gave tasks to the setup play (413
-before, 244 after). With both, 1631 before and 2437 after, a gain of 806.
+before, 244 after). With both, 1631 before and 2399 after, a gain of 768.
 
 What the gain bought: one play for every Leap host where there were three scripts, the
 network half moved out of the initrd into a play that is safe to run again, a way to

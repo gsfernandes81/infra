@@ -8,7 +8,12 @@ one play from the control node that does the rest.
 [`plans/pi-setup.md`](../plans/pi-setup.md) has the design.
 
 **Where it stands.** The routine is built and green in the simulation. The setup play has
-not yet run on `one` or `three`, and `zero` has not moved.
+not yet run on `one` or `three`, and `zero` has not moved. The first run on `one` and
+`three` installs what the shared list adds there (at least `netcat-openbsd`,
+`bcache-tools` and `docker-buildx`), builds a snapshot and asks to reboot. So run it with
+`--check` first, then read the package list in the reboot question before answering it.
+Installing `bcache-tools` brings its udev rule, which registers any bcache disk plugged
+into that host.
 
 ## The routine
 
@@ -283,7 +288,8 @@ ansible-playbook playbooks/server-setup-leap.yml -e target=<host> -K -e ansible_
 
 When the box is `one`, put `two` in place of `one` in both. The inventory and
 `~/.ssh/config` stay as they are. `-K` is gavin's own password. `-e confirm=yes` answers
-both reboot questions.
+both reboot questions. If the router gives the Pi another DHCP address at its first
+reboot, the play times out waiting for it; running it again with the new address is safe.
 
 The play restarts a service whose tracked file it changed, except `sshd`,
 `NetworkManager`, `cloudflared`, `tailscaled` and `docker`, which take effect at the
