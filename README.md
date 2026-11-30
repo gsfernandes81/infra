@@ -1,7 +1,7 @@
 # infra
 
-Container and system config for `zero`, `one`, `two`. Config only — no source, no
-secrets, no data.
+Container and system config for `zero`, `one`, `two`, `three`. Config only — no source,
+no secrets, no data.
 
 ## Run a deployment
 
@@ -80,11 +80,12 @@ docs/                  read these
 
 | Host | Hardware | Runs | In repo |
 |---|---|---|---|
-| `one` | Pi 4 | torrents, send2ereader (own tunnel and sidecar, cut over 2026-10-25, owner-reported; its README); calibre-web **started 2026-10-25, owner-reported** (own tunnel, sidecar; its README is the setup); garmin-mcp **deployed 2026-10-24** (Garmin Connect MCP for claude.ai: its read tools plus five workout and activity-notes writes; own tunnel, sidecar, deployed by Ansible — its README); ionic-traces **stopped by decision**, and since 2026-10-25 no longer placed under `hosts/one/` — its exited containers and data remain on `one`, its files in `deployments/` | yes |
+| `one` | Pi 4, 8 GB | torrents, send2ereader (own tunnel and sidecar, cut over 2026-10-25, owner-reported; its README); calibre-web **started 2026-10-25, owner-reported** (own tunnel, sidecar; its README is the setup); garmin-mcp **deployed 2026-10-24** (Garmin Connect MCP for claude.ai: its read tools plus five workout and activity-notes writes; own tunnel, sidecar, deployed by Ansible — its README); ionic-traces **stopped by decision**, and since 2026-10-25 no longer placed under `hosts/one/` — its exited containers and data remain on `one`, its files in `deployments/` | yes, Leap |
 | `zero` | Pi 5 | Immich (+ db, ml, redis), Syncthing — **all critical, remote**; pearl-wallet **deployed 2026-10-30, owner-reported** (Pearl's Oyster wallet alone, on the light client, for pool payouts; created by hand, then deployed by Ansible — its README) | yes |
+| `three` | Pi 4, 1 GB, Argon EON — off-site, Singapore | the backup: pulls Immich from `zero`'s snapshots over Tailscale as an unprivileged user and snapshots its copy, on an array **LUKS-encrypted and unlocked by hand** each boot; `syncthing-three` for devices in Asia | yes, Leap |
 | `two` | Pi 1 B+, armv6, ~475 MB | destiny-director (**test** bot + its Postgres) **stopped 2026-10-25, files kept** ([#11](https://github.com/gsfernandes81/infra/issues/11)); lifeboat duties **planned, not built** | stays on Alpine |
 
-Target OS for `one` and `zero`: **openSUSE MicroOS** (see [roadmap](docs/roadmap.md)).
+`one` and `three` run **openSUSE Leap 16.1 Immutable** (the November 2026 visit); `zero`'s move is phase 12, and `two` stays on Alpine — see [roadmap](docs/roadmap.md).
 
 `two`'s lifeboat jobs — serial console, power-cycle, dead-man's switch, boot-integrity
 monitoring — are the [roadmap's §5](docs/roadmap.md#5-two--keep-it-as-the-lifeboat) and
@@ -98,7 +99,7 @@ Zero's tunnel serves **four** — `ssh-zero`, `syncthing`, `syncthing-server`, `
 and only one of them was recorded anywhere in this repo before 2026-08-23. It served
 eight then; the `ssh-zero-dev-*` rules went with 2i and `torrents.gsrpi.uk` was dropped
 at 2g's review step, having never routed anything. Since 2g finished on 2026-08-29 the authoritative record for every
-host is `hosts/<host>/system/cloudflared-config.yml` — all three tunnels are
+host is `hosts/<host>/system/cloudflared-config.yml` — all four tunnels are
 locally-managed, so that tracked file **is** the routing rather than a snapshot of
 Cloudflare's. [cloudflare.md](docs/cloudflare.md) keeps per-host hostname tables for
 reading at a glance; regenerate either on the host with
@@ -122,9 +123,10 @@ exists, and the first run of it found exactly that on `one`.
 |---|---|
 | `one` | **8080** qBittorrent (via gluetun) · ~~**7777** ionic-traces~~ — **stopped**, see [`decisions.md`](docs/decisions.md) § *From the management plane* · **8384/22000** syncthing · *the dev containers publish nothing — `ssh dev`, or `make shell` on one* · *send2ereader, calibre-web and garmin-mcp publish nothing — each is reached only through its own tunnel's sidecar* |
 | `zero` | **2283** Immich · **8384/22000** syncthing · *pearl-wallet publishes nothing; its RPC is on the container's own loopback* |
+| `three` | **none published** — `syncthing-three` on host networking (its GUI bound to loopback); the backup pull is a tailnet/ssh + snapper service, not a port. See `deployments/syncthing-three/compose.yaml` |
 | `two` | **none published** — the bot's web UI (8080) and break-glass sshd (2222) exist inside the container and are deliberately not mapped. See the commented `ports:` block in `deployments/destiny-director/compose.yaml` |
 
-Both Syncthings and `torrent` are on **host or shared networking**, so `docker ps` shows
+The Syncthings and `torrent` are on **host or shared networking**, so `docker ps` shows
 them publishing nothing. They are still reachable; the inventory's Published column says
 which case each is, and its Listening section is the answer that covers all of them.
 
@@ -165,7 +167,7 @@ None are in git. `.gitignore` covers `.env`, `*.key`, `qBittorrent.conf`, `*.sql
 | Discord token, MySQL root password | `deployments/ionic-traces/.env` |
 | Immich Postgres password | `deployments/immich/.env` |
 | qBittorrent `Password_PBKDF2` | `/media/torrents-config/` — data volume, never here |
-| Cloudflare tunnel credentials file | `/etc/cloudflared/<host>.json` — 0600 root, all three hosts. ~~`/etc/init.d/cloudflared`, plaintext and world-readable~~: no host has passed `--token` since 2026-08-29, and the disclosed values were voided by deleting their tunnels |
+| Cloudflare tunnel credentials file | `/etc/cloudflared/<host>.json` — 0600 root, all four hosts. ~~`/etc/init.d/cloudflared`, plaintext and world-readable~~: no host has passed `--token` since 2026-08-29, and the disclosed values were voided by deleting their tunnels |
 | Discord tokens, Bungie + Sheets keys | the `destiny-director` dev container's env volume on `one` (`dd-env`, at `/home/dev/.env.d/.env`) — app repo, not here |
 | **Test** Discord tokens, Postgres password, Bungie keys | `deployments/destiny-director/.env` on `two` |
 | `two` deploy key (private half) | wherever you deploy from. It reaches an unprivileged account with a normal shell, so it does **not** belong in the Claude Code cloud environment block, whose values are not masked. Public half in `~claude/.ssh/authorized_keys` on `two`. See [`hosts/two/system/README.md`](hosts/two/system/README.md) |

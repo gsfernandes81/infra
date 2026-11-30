@@ -1,6 +1,6 @@
 # What's left
 
-All three hosts are in this repo now: `hosts/<host>/` carries each one's deployments as
+All four hosts are in this repo now: `hosts/<host>/` carries each one's deployments as
 symlinks into `deployments/`, plus its tracked `/etc` copies. None of what follows is
 urgent, and none of it should be started remotely. The order of what is next is
 [`management-plane.md`](management-plane.md) § *Phases*; this file holds the longer
@@ -252,9 +252,10 @@ not lifeboat duty either, and it cost RAM and continuous SD writes. If these job
 get built they take precedence and the bot moves — settled in
 [decisions.md](decisions.md) so it is not re-argued under pressure.
 
-All three sit in one stack, so the console and power-cycle roles are viable — a short
-UART run and one smart plug. (That same colocation is what breaks the tang plan; see
-above.)
+`zero`, `one` and `two` sit in one stack, so the console and power-cycle roles are viable
+for `zero` and `one` — a short UART run and one smart plug. `three` is off-site in
+Singapore, out of those two roles' reach; its independent way in is Tailscale and its own
+tunnel. (That same colocation is what breaks the tang plan; see above.)
 
 ## 6. Cloudflare tunnel tokens — no longer in person only
 
