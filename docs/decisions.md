@@ -2827,6 +2827,21 @@ and refine the owner's design without changing it.
 - **snapper runs with `--no-dbus` on `three` too.** Its config is in no `SNAPPER_CONFIGS`, so
   neither snapperd nor Leap's snapper timers know it, and Leap's own root config is left as
   the image has it.
+- **`zero`'s snapshots run `snapper --no-dbus` from its own `snapper-immich.timer`, for
+  now** (the owner, 2026-11-30). The owner's call 13 of 2026-11-24 (`plans/zero-leap.md`)
+  put `immich` in Leap's `SNAPPER_CONFIGS`, for Leap's own timers over D-Bus; the
+  simulation overturned it on 2026-11-26. Leap's policy refuses `snapperd` a directory on
+  the array's `container_file_t` mount (`avc: denied { create } … snapperd_t …
+  container_file_t`), so no snapshot is made and call 13 could not be built. What is built
+  is the fallback the plan named, as `three` runs it: `snapper-immich.service` makes the
+  snapshot and both cleanups with `--no-dbus`, skipped while `/media/immich` is not
+  mounted, from `snapper-immich.timer` each hour, and `immich` is in no `SNAPPER_CONFIGS`.
+  The owner's words: no D-Bus "for now until after the podman move", which is when
+  permissions, SELinux and rootless podman are considered together. Set aside until then:
+  a policy module of our own, which is new policy code to keep, and an SELinux boolean,
+  not yet checked for. The way back: `immich` added to `SNAPPER_CONFIGS` in
+  `/etc/sysconfig/snapper` by a `lineinfile` in `server-setup-leap.yml`, and the timer
+  dropped from `ansible/host_vars/zero.yml`.
 - **The timer is `01:00:00 UTC`**, named in UTC so it means the same whatever timezone
   `three` is set to; it is 09:00 in Singapore.
 - **`mirror-backup-age-check` (`backup-age-check` since 2026-11-20) stays in the tree, marked not used**, with

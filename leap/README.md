@@ -46,7 +46,7 @@ The setup play is `ansible/playbooks/server-setup-leap.yml` with the includes be
 every Leap Pi has is `ansible/group_vars/leap.yml`: `leap_packages`, one list for all,
 `leap_package_locks`, `leap_units_enabled` and `leap_units_masked`. What a host adds is in
 `ansible/host_vars/<host>.yml`: `leap_extra_units_enabled`, `leap_firewalld_services`,
-`leap_snapper_configs`, `leap_system_users` and `leap_groups`.
+`leap_system_users` and `leap_groups`.
 
 Each host's own part is in `hosts/<host>/leap/`:
 

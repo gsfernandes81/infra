@@ -14,13 +14,8 @@
 #     ansible-playbook playbooks/server-setup-leap.yml -e target=three -K -e ansible_host=192.168.86.57 \
 #       -e '{"ansible_ssh_common_args": "-o ProxyCommand=\"ssh one nc %h %p\" -o HostKeyAlias=three"}'
 #
-# WHAT IT DOES, in order, safe to run again: what is missing of the packages, locks,
-# repository and /media mountpoints, in one snapshot, then a reboot; a report of packages
-# on no list; the leap/pins binaries; the checkout, groups, users and carry-over; the
-# tracked /etc files; fstab, units, firewalld, snapper, motd; restarts by the rule
-# (decisions.md § Every Leap Pi); the reboot that needs; the ways in. A fresh Pi reboots twice:
-# a transactional-update install is usable only after a reboot, and the image likely has
-# no python3 or git, so the packages go in first, with raw, before anything else.
+# If the router gives a fresh Pi another DHCP address at its first reboot, the play times
+# out waiting for it; running it again with the new address is safe.
 #
 # -K is required. --check changes nothing, on a host already set up. -e confirm=yes answers
 # both questions; -e ways_in_check=false skips the ways in, as in the update play.
@@ -48,17 +43,11 @@
   gather_facts: false
 
   vars:
-    repo_head: >-
-      {{ lookup('ansible.builtin.file', control_checkout ~ '/hosts/' ~ inventory_hostname
-         ~ '/leap/system/tailscale.repo', rstrip=false) }}
-    repo_dest: >-
-      {{ repo_head | regex_search('(?m)^# infra-path:\s*(\S+)', '\1') | first }}/{{
-         repo_head | regex_search('(?m)^# infra-name:\s*(\S+)', '\1') | first }}
-    setup_mounts: >-
-      {{ (lookup('ansible.builtin.file', control_checkout ~ '/hosts/' ~ inventory_hostname
-          ~ '/leap/fstab.append', errors='ignore') or '').splitlines()
-         | reject('match', '^\s*(#|$)') | map('split') | map(attribute='1')
-         | select('match', '^/media/') | list }}
+    setup_leap: "{{ control_checkout }}/hosts/{{ inventory_hostname }}/leap"
+    setup_repo_dest: >-
+      {{ setup_repo | regex_search('(?m)^# infra-path:\s*(\S+)', '\1') | first }}/{{
+         setup_repo | regex_search('(?m)^# infra-name:\s*(\S+)', '\1') | first }}
+    setup_mounts: "{{ setup_fstab | map('split') | map(attribute='1') | select('match', '^/media/') | list }}"
     setup_missing: "{{ setup_lack.stdout_lines | select('match', '^package=') | map('regex_replace', '^package=', '') | list }}"
     setup_nomount: "{{ setup_lack.stdout_lines | select('match', '^mount=') | map('regex_replace', '^mount=', '') | list }}"
     setup_lacks: "{{ setup_lack.stdout_lines | select('match', '^(package|lock|repo|mount)=') | list }}"
@@ -78,6 +67,15 @@
         anchor_paths: [hosts/, leap/]
         anchor_untouched: Nothing was set up.
 
+    # A fact, so the finishing play below reads the same lines. Both come from this
+    # checkout, never from the box, so --check reads them as a real run does.
+    - name: Note the host's repository and fstab entries
+      ansible.builtin.set_fact:
+        setup_repo: "{{ lookup('ansible.builtin.file', setup_leap ~ '/system/tailscale.repo', rstrip=false) }}"
+        setup_fstab: >-
+          {{ (lookup('ansible.builtin.file', setup_leap ~ '/fstab.append', errors='ignore') or '').splitlines()
+             | reject('match', '^\s*(#|$)') | list }}
+
     # raw, since the image may have no python, and check_mode: false, since --check skips
     # raw. --whatprovides, so a name another package provides (python3) reads as present.
     - name: Read the OS, and the packages and locks missing
@@ -89,7 +87,7 @@
         for l in {{ leap_package_locks | map('quote') | join(' ') }}; do
           grep -qxF "solvable_name: $l" /etc/zypp/locks 2>/dev/null || echo "lock=$l"
         done
-        [ -e {{ repo_dest | quote }} ] || echo repo=absent
+        [ -e {{ setup_repo_dest | quote }} ] || echo repo=absent
         for m in {{ setup_mounts | map('quote') | join(' ') }}; do [ -d "$m" ] || echo "mount=$m"; done
       register: setup_lack
       changed_when: false
@@ -105,13 +103,17 @@
     # Compose's plugin directory too, which copy will not make for _leap-pins.yml. Then
     # ONE snapshot, so a refused reboot changes nothing running and a rollback undoes it
     # all: the key and repository before zypper reads them, the locks before the install,
-    # then the packages and the mountpoints the read-only root refuses outside one. First
-    # the clock, which a Pi lacks until it syncs: HTTPS refuses every download until then,
-    # and a plain HTTP Date header needs no certificate. The key and repository are the one
-    # place bytes for /etc cross the connection, since there is no checkout before git.
+    # then the packages and the mountpoints the read-only root refuses outside one. The key
+    # and repository are the one place bytes for /etc cross the connection, since there is
+    # no checkout before git.
     - name: "If anything is missing: build the package snapshot"
       ansible.builtin.raw: |
         set -e
+        # The clock first: a Pi lacks it until NTP syncs, and HTTPS refuses every download
+        # until then. An HTTP Date header needs no certificate, but nothing authenticates
+        # it, so someone on the path could set a wrong time, which at worst lets an expired
+        # certificate pass. Only on a host NTP has not synced; every package after it is
+        # checked by its signature, which the clock does not decide.
         if [ "$(timedatectl show -p NTPSynchronized --value)" != yes ]; then
           date -u -s "$(curl -fsSI -m 30 http://download.opensuse.org/ | sed -n 's/^[Dd]ate: *//p' | tr -d '\r')" || true
         fi
@@ -119,7 +121,7 @@
         trap 'rm -rf /root/infra-bootstrap' EXIT
         install -d -m 0700 /root/infra-bootstrap
         printf '%s' {{ lookup('ansible.builtin.file', control_checkout ~ '/leap/tailscale-repo.gpg', rstrip=false) | b64encode | quote }} | base64 -d > /root/infra-bootstrap/key
-        printf '%s' {{ repo_head | b64encode | quote }} | base64 -d > /root/infra-bootstrap/repo
+        printf '%s' {{ setup_repo | b64encode | quote }} | base64 -d > /root/infra-bootstrap/repo
         tu='transactional-update --non-interactive'
         $tu run sh -c {{ setup_inner | quote }}
         {% if setup_missing %}$tu --continue pkg install {{ setup_missing | map('quote') | join(' ') }}{% endif %}
@@ -128,7 +130,7 @@
       vars:
         setup_inner: >-
           set -e; rpm --import /root/infra-bootstrap/key;
-          install -D -m 0644 /root/infra-bootstrap/repo {{ repo_dest | quote }};
+          install -D -m 0644 /root/infra-bootstrap/repo {{ setup_repo_dest | quote }};
           for l in {{ leap_package_locks | map('quote') | join(' ') }}; do
           grep -qxF "solvable_name: $l" /etc/zypp/locks 2>/dev/null ||
           zypper --non-interactive addlock "$l"; done
@@ -327,13 +329,19 @@
     setup_restart: "{{ leap_restart_on_change | dict2items | selectattr('key', 'in', setup_changed) | map(attribute='value') | unique | list }}"
     setup_held: "{{ setup_changed | select('in', leap_reboot_on_change) | list }}"
     setup_reasons: >-
-      {{ setup_held + (['the fstab entries'] if setup_fstab is changed else [])
+      {{ setup_held + (['the fstab entries'] if setup_fstab_added is changed else [])
          + (['a new snapshot'] if setup_pending.stdout | trim == 'waits' else []) }}
     # A refused reboot leaves the five on their old files, so nothing is proved then.
     setup_waits: "{{ setup_reasons | length > 0 and not reboot_go | bool and not ansible_check_mode }}"
     setup_proved: "{{ ways_in_check | bool and not setup_waits | bool and not ansible_check_mode }}"
-    setup_tunnel_ok: "{{ upd_ready.rc | default(1) == 0 and (upd_ready.stdout | default('{}') | from_json).readyConnections | default(0) > 0 }}"
-    setup_tailnet_ok: "{{ upd_tailnet.rc | default(1) == 0 }}"
+    # Each way in as one state, for the report and the check after it.
+    setup_tunnel: >-
+      {{ 'none yet' if 'tunnel' not in setup_ways.stdout_lines else 'not proved' if not setup_proved | bool
+         else 'serving' if upd_ready.rc | default(1) == 0 and (upd_ready.stdout | default('{}') | from_json).readyConnections | default(0) > 0
+         else 'NOT SERVING' }}
+    setup_tailnet: >-
+      {{ 'not joined yet' if 'Running' not in setup_ways.stdout_lines else 'not proved' if not setup_proved | bool
+         else 'reaching' if upd_tailnet.rc | default(1) == 0 else 'NOT REACHING' }}
     setup_now: "{{ dict(setup_after.stdout_lines | default([]) | map('split', '=')) }}"
     # openSUSE's import-pubring-from-rpmdb fails harmlessly, as the update play says.
     setup_bad: "{{ upd_failed.stdout_lines | default([]) | reject('equalto', 'import-pubring-from-rpmdb.service') | list }}"
@@ -346,15 +354,24 @@
          else '' }}
 
   tasks:
+    # make-stick refuses a placeholder too, but the play reads this checkout, not the stick's.
+    - name: Check fstab.append holds no FILL-FROM- placeholder
+      ansible.builtin.assert:
+        that: setup_fstab | select('search', 'FILL-FROM-') | list | length == 0
+        fail_msg: >-
+          hosts/{{ inventory_hostname }}/leap/fstab.append still holds a placeholder:
+          {{ setup_fstab | default([]) | select('search', 'FILL-FROM-') | join(' / ') }}.
+          Commit the value its FILL-FROM- name asks for in its place, then run the play
+          again. No fstab line was written.
+        quiet: true
+
     # Each line appended if missing; no markers or comments, since the fstab is entries only.
     - name: Add fstab.append's entries to /etc/fstab
       ansible.builtin.lineinfile:
         path: /etc/fstab
         line: "{{ item }}"
-      loop: >-
-        {{ (lookup('ansible.builtin.file', control_checkout ~ '/hosts/' ~ inventory_hostname
-            ~ '/leap/fstab.append', errors='ignore') or '').splitlines() | reject('match', '^\s*(#|$)') | list }}
-      register: setup_fstab
+      loop: "{{ setup_fstab }}"
+      register: setup_fstab_added
       become: true
 
     # daemon_reload first, for the unit files the system files play may have installed.
@@ -401,15 +418,6 @@
       register: setup_fw
       changed_when: setup_fw.stdout | length > 0
       when: leap_firewalld_services | default([]) | length > 0
-      become: true
-
-    # Only on a host whose host_vars name the list, which must then name root's too.
-    - name: "If the host names snapper configs: set the list"
-      ansible.builtin.lineinfile:
-        path: /etc/sysconfig/snapper
-        regexp: '^SNAPPER_CONFIGS='
-        line: SNAPPER_CONFIGS="{{ leap_snapper_configs | join(' ') }}"
-      when: leap_snapper_configs is defined
       become: true
 
     - name: Install the update recipes every login shows
@@ -477,10 +485,8 @@
           - "REFUSED by install-system-file: {{ setup_refused | join(', ') or 'none' }}."
           - "Restarted where running: {{ setup_restart | join(', ') or 'nothing' }}."
           - "{{ 'NOT REBOOTED, so these wait for the next boot' if setup_waits | bool else 'Reboot' }} for: {{ setup_reasons | join(', ') or 'nothing' }}."
-          - "Tunnel: {{ 'none yet' if 'tunnel' not in setup_ways.stdout_lines else 'not proved' if not setup_proved | bool
-              else 'serving' if setup_tunnel_ok | bool else 'NOT SERVING' }}."
-          - "Tailnet to {{ tailnet_peer }}: {{ 'not joined yet' if 'Running' not in setup_ways.stdout_lines
-              else 'not proved' if not setup_proved | bool else 'reaching' if setup_tailnet_ok | bool else 'NOT REACHING' }}."
+          - "Tunnel: {{ setup_tunnel }}."
+          - "Tailnet to {{ tailnet_peer }}: {{ setup_tailnet }}."
           - "Failed units: {{ setup_bad | join(', ') or 'none' }}."
           - "Array: {{ 'locked; server-unlock-arrays.yml unlocks it' if setup_now.array | default('') == 'locked' else 'none locked' }}."
       changed_when: true
@@ -489,8 +495,8 @@
       ansible.builtin.assert:
         that:
           - setup_refused | length == 0
-          - not setup_proved | bool or 'tunnel' not in setup_ways.stdout_lines or setup_tunnel_ok | bool
-          - not setup_proved | bool or 'Running' not in setup_ways.stdout_lines or setup_tailnet_ok | bool
+          - setup_tunnel != 'NOT SERVING'
+          - setup_tailnet != 'NOT REACHING'
           - setup_bad | length == 0
           - setup_now.cloudflared | default('') == pins.cloudflared_version
           - setup_now.compose | default('') == pins.compose_version

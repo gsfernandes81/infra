@@ -18,11 +18,8 @@ tailnet_peer: three
 # reboot that brings the profile in.
 leap_static_address: 192.168.86.100
 
-# The user three's pull logs in as (plans/three-backup-pull.md), by the one key line in
-# hosts/zero/leap/system/backup-authorized-keys, whose forced command starts a read-only
-# rsync daemon. A real shell, because sshd runs a forced command through the user's shell,
-# and the key's restrictions keep it from being used as one. No password. Its home and the
-# .ssh in it are root's at 0755, so the user cannot change its own keys.
+# The user three's pull logs in as; its shell and its root-owned home: decisions.md §
+# three's first boot.
 leap_system_users:
   - name: backup
     shell: /bin/bash
@@ -34,9 +31,7 @@ leap_system_users:
 leap_firewalld_services:
   - syncthing
 
-# No leap_snapper_configs: immich is in no SNAPPER_CONFIGS, so neither snapperd nor Leap's
-# timers know it. Leap's policy refuses snapperd a directory on the array's
-# container_file_t mount, so the hourly snapshot is snapper --no-dbus from zero's own
-# timer, as on three (plans/zero-leap.md § snapper).
+# immich's hourly snapshot, snapper --no-dbus from zero's own timer (decisions.md § The
+# pull, as built).
 leap_extra_units_enabled:
   - snapper-immich.timer

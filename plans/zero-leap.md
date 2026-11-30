@@ -45,8 +45,9 @@ design's own and the owner can overturn any of them. Phase 12 in
     from an own timer, as `three` runs it, which has no case on `zero` (§ *snapper*).
     **The simulation found the case on 2026-11-26:** Leap's policy refuses `snapperd` a
     directory on the array's `container_file_t` mount, so the design's own fallback,
-    `--no-dbus` from an own timer, is what is built. For the owner to confirm or overturn
-    (§ *snapper*).
+    `--no-dbus` from an own timer, is what is built. **The owner's call, 2026-11-30:**
+    `--no-dbus` for now, revisited after the move to podman, where permissions, SELinux
+    and rootless podman are considered together (§ *snapper*).
 14. **One card instead of card plus stick, tried on the bench** (2026-11-24). If the bench
     proves it, the day uses one card; if not, the stick (§ *One card*).
 15. **Root on the bench** (2026-11-25): the bench carries gavin's password hash and a sudo
@@ -199,9 +200,10 @@ units. So `zero` runs the fallback, as `three` does: `snapper-immich.service`,
 the first two consequences above no longer apply: the cleanup runs hourly, and a missing
 array skips the hour. Allowing `snapperd` with a policy module of our own was not taken,
 as new policy code to keep. The simulation checks the timer's snapshot, with no denial
-(`sim/microos/host/checks-zero.sh`). This overturns the owner's call 13, native over
-D-Bus, and the owner has not yet confirmed it (phase 12's findings in
-`docs/management-plane.md`).
+(`sim/microos/host/checks-zero.sh`). This overturned the owner's call 13, native over
+D-Bus, and the owner decided it on 2026-11-30: `--no-dbus` for now, revisited after the
+move to podman, where permissions, SELinux and rootless podman are considered together
+(`docs/decisions.md` § *The pull, as built*).
 
 Nothing runs `snapper create-config`: `.snapshots` exists on the array as subvolume 284,
 and its numbering continues.
@@ -505,8 +507,8 @@ then `server-setup-leap.yml`. `zero`'s part is built in that shape.
 7. **The simulation's second run with the `combustion` partition on the boot disk**
    (§ *One card*), and the failure boots (§ *The simulation*, not built). Open; the
    bench boot covers the card route meanwhile.
-8. **Docs:** `hosts/zero/system/README.md`'s stale lines and a way-back note, the phase
-   12 row.
+8. **Docs:** `hosts/zero/system/README.md`'s stale lines and a way-back note. ~~The
+   phase 12 row.~~ Done.
 
 **What the owner does**, each on the owner's word and nothing before it:
 

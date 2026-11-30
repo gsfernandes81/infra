@@ -170,11 +170,11 @@ includes.
    file: the host's `fstab.append` lines and the bare `/media/*` mountpoints, which need
    the read-only root and so go in with the package snapshot.
 6. **The rest, each a few plain tasks:** the users and groups a host needs (`backup` on
-   `zero`, `devstack`), enabled and masked units, firewalld's services, snapper's config
-   list, the motd. Only where a host differs, its host vars carry them:
-   `leap_system_users` (a list of name, shell, comment and home), `leap_groups` (name,
-   gid and members), `leap_firewalld_services`, `leap_snapper_configs` and
-   `leap_extra_units_enabled`.
+   `zero`, `devstack`), enabled and masked units, firewalld's services, the motd. Only
+   where a host differs, its host vars carry them: `leap_system_users` (a list of name,
+   shell, comment and home), `leap_groups` (name, gid and members),
+   `leap_firewalld_services` and `leap_extra_units_enabled`. No host names a snapper
+   config list, so the play sets none (`docs/decisions.md` § *The pull, as built*).
 7. **Two reboots on a fresh Pi, and none or one on a running host**, each only if
    something changed that needs it. A transactional-update install is usable only after
    a reboot, and the stock image likely has no python3 or git, so the play installs the
