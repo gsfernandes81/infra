@@ -18,7 +18,7 @@
 #
 # WHAT IT STILL DOES NOT DO: restart anything. That separation is the tool's whole
 # design and this play preserves it. After a real run, the services whose files changed
-# need cycling by hand — the summary at the end names them. CLAUDE.md's two-phase
+# need cycling by hand — the summary at the end names them. AGENTS.md's two-phase
 # procedure: this is phase 1, for every file, on every host, in one command.
 #
 # WHERE THE BYTES COME FROM, decided 2026-08-24 after a challenge and a second opinion.

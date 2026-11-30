@@ -56,7 +56,7 @@ mounted at `/media/calibre/<name>`**.
 | `media-calibre-library` | `/media/calibre/library` | the Calibre library — `metadata.db` and every book |
 | `media-calibre-config` | `/media/calibre/config` | Calibre-Web's own state — users, settings, Kobo sync tokens |
 
-The same two guard layers as every other `/media` mount (`CLAUDE.md` § *Mount guards*):
+The same two guard layers as every other `/media` mount (`AGENTS.md` § *Mount guards*):
 `nofail` in fstab, and `chattr +i` on each bare mountpoint, so a missing array can never be
 written into. `hosts/one/system/fstab` already carries both lines, by `subvol=` name.
 `/media/calibre` itself is a plain directory on the root filesystem and stays writable — it

@@ -16,7 +16,7 @@
 # needs root and gavin is not in the docker group.
 #
 # `docker compose stop` and `docker compose start`, NEVER `up` and never `down`. `up` re-reads
-# the config and may recreate (CLAUDE.md § Verifying changes); `down` deletes the containers,
+# the config and may recreate (AGENTS.md § Verifying changes); `down` deletes the containers,
 # and with them anything a container keeps outside a volume. So a container that comes back
 # is the same container: the play reads every container id before and after and fails if
 # one changed. Starting a deployment that has no containers at all is refused, with the

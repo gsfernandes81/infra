@@ -49,7 +49,7 @@
 # release URL is what the updater does, hash-pinning defends against a compromised
 # release, and the threat actually in play is an unreachable fleet because nobody had
 # time to ssh in. cloudflared's own updater is also vendor code that already runs,
-# which CLAUDE.md prefers over new unattended code whose failure is the tunnel not
+# which AGENTS.md prefers over new unattended code whose failure is the tunnel not
 # coming back.
 
 cfgfile="/etc/$RC_SVCNAME/$RC_SVCNAME.conf"

@@ -186,7 +186,7 @@ includes.
    - **The restart rule** (the owner's call, 2026-11-25). The play restarts a service
      whose tracked file it changed, except `sshd`, `NetworkManager`, `cloudflared`,
      `tailscaled` and `docker`, which take effect at the reboot it asks about. The
-     exceptions guard the connection the play runs over (CLAUDE.md § *Changing the thing
+     exceptions guard the connection the play runs over (AGENTS.md § *Changing the thing
      you are connected through*) and every container, which `docker` restarts. A bad
      config is guarded more specifically already, by `bin/install-system-file`'s
      validators and rollback, which stays as it is and still never restarts anything.
@@ -294,7 +294,7 @@ block reads the kernel modules the array needs.
 ## Traps already known
 
 - **The play must not change the address it is connected through** mid-run. The static
-  profile is written, and takes effect at the reboot (CLAUDE.md § *Changing the thing you
+  profile is written, and takes effect at the reboot (AGENTS.md § *Changing the thing you
   are connected through*).
 - **The transactional-update shell binds less than it seems**: `/home`, `/var` and `/root`
   writes from Combustion need the subvolume mounts `firstboot.sh` already does.

@@ -59,7 +59,7 @@
 # the wrapper are rendered to a paste file for reference. The TOKEN cannot be: it is
 # minted per client, so the laptop's is minted by running this play IN WSL, which writes
 # both of the laptop's sides. A secret in a paste file would be a secret in scrollback,
-# which this repo's root CLAUDE.md forbids anyway.
+# which this repo's root AGENTS.md forbids anyway.
 #
 # WINDOWS NEEDS A WRAPPER BECAUSE IT HAS NO `sh`. Every POSIX client loads the token in
 # one ssh_config line, `ProxyCommand sh -c '. token; exec cloudflared …'`. Win32-OpenSSH
@@ -546,7 +546,7 @@
       # off only this client's previous copy — nobody else holds a token of this name.
       # Create and rotate return the same shape, so one task and one write below.
       #
-      # failed_when: false + print the body + assert, the pattern CLAUDE.md records for a
+      # failed_when: false + print the body + assert, the pattern AGENTS.md records for a
       # no_log call that can be refused: no_log is for the Authorization header in the
       # invocation and the secret in the response, and it would censor the reason too.
       ansible.builtin.uri:
@@ -695,7 +695,7 @@
       #     environment of EVERY process this account starts, for the sake of one command
       #     that runs when you ssh.
       #   - not in the ProxyCommand: a secret on a command line is a secret in ps output
-      #     and in shell history. This repo has a rule about that — CLAUDE.md, secrets
+      #     and in shell history. This repo has a rule about that — AGENTS.md, secrets
       #     never in command_args — and it does not stop applying on the client side.
       #   - not in ~/.ssh/config: that file is routinely pasted, diffed and shared when
       #     something is wrong with it.
@@ -931,7 +931,7 @@
       # RemoteCommand (`abduco -A claude claude`) and its ProxyCommand, which never
       # checked the token was there, won — while the config visibly held the right ones
       # further down. Found on the phone 2026-10-03, as `ssh infra-dev` never showing
-      # the door. CLAUDE.md § Repo invariants: a rename carries an absent row for its
+      # the door. AGENTS.md § Repo invariants: a rename carries an absent row for its
       # old marker, and the list only grows.
       #
       # `create: true` creates nothing here: with state=absent and no file, blockinfile
@@ -1111,7 +1111,7 @@
       # THE TOKEN IS NOT IN HERE, and cannot be: it is minted per client, and the laptop's
       # is minted by running this play in WSL. A secret in a file the owner will open, read
       # and copy out of would be a secret in scrollback anyway, which is the one place
-      # CLAUDE.md says it must never be.
+      # AGENTS.md says it must never be.
       ansible.builtin.copy:
         dest: "{{ windows_out }}"
         mode: "0600"

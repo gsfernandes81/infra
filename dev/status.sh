@@ -99,7 +99,7 @@ status() {
     # stopped. Not $CLAUDE_SESSIONS_HOSTS either: the hub's entrypoint exports that to its own
     # children, and a `docker exec` never sees it; `github-tokens hosts` derives the same list
     # from the HUB_REPO_* names, as the hub's claude-sessions wrapper does. Read by file age, not
-    # by matching argv — `pgrep -f` on the loop's own words is the self-match trap CLAUDE.md records.
+    # by matching argv — `pgrep -f` on the loop's own words is the self-match trap AGENTS.md records.
     printf 'offloader : %s\n' "$(d exec dev-hub sh -c '[ "${HUB_OFFLOAD:-1}" = 1 ] || { echo "off at the hub (HUB_OFFLOAD=$HUB_OFFLOAD)"; exit 0; }; case " $(github-tokens hosts 2>/dev/null) " in *" $1 "*) ;; *) echo "the hub does not reach $1 — no HUB_REPO_* line for it in compose.yaml"; exit 0 ;; esac; '"$OFFLOAD_AGE" _ "$CONTAINER" 2>/dev/null \
         || echo 'could not ask the hub — is it up? (make status C=hub)')"
 
@@ -266,7 +266,7 @@ verify() {
     # was `$(… | head -1 || echo 'MISSING — …')`, and a `||` after a pipeline tests the
     # LAST command in it: `head` succeeds on empty input, so the message naming the cause
     # was unreachable in all five. Nothing looked wrong, because what printed instead was
-    # docker's own "executable file not found", which reads like an answer. CLAUDE.md
+    # docker's own "executable file not found", which reads like an answer. AGENTS.md
     # § *Shell traps* has the general form; this is that trap sitting in the file that
     # exists to tell you the truth about the container.
     #

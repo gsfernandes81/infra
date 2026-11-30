@@ -2,7 +2,7 @@
 
 Tracked reference copies of `zero`'s `/etc` files. `bin/check-system-drift` reports
 differences and never writes; `bin/install-system-file` installs one of these onto the
-host, and never restarts anything. See [`../../../CLAUDE.md`](../../../CLAUDE.md).
+host, and never restarts anything. See [`../../../AGENTS.md`](../../../AGENTS.md).
 
 `zero` is the mission-critical box (Immich + Syncthing) and it is remote.
 
@@ -88,7 +88,7 @@ is not upgraded until `zero` moves to Leap, where snapper is native and this con
 over. Revisit at Alpine 3.25: it links Boost 1.84 and other libraries of the release it was
 built against, and a release that moves one breaks it. It runs with `--no-dbus` everywhere:
 apk installs `dbus` as a dependency, and no runlevel starts it, which is how it stays
-(installing a tool is not enabling it, CLAUDE.md § Landmines). `flock` in the hourly script
+(installing a tool is not enabling it, AGENTS.md § Landmines). `flock` in the hourly script
 is BusyBox's applet, in Alpine's BusyBox since long before 3.24 (its `busyboxconfig` sets
 `CONFIG_FLOCK=y`). On `zero`, on 2026-11-19, `command -v flock` read `/usr/bin/flock` and
 `/bin/setpriv --version` util-linux 2.42.3.

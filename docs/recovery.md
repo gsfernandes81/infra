@@ -294,7 +294,7 @@ inside a `screen` session that survives its ssh dying, or from `one` over the LA
 is `zero`'s second way in. Every change on `zero` is designed to fail degraded (box up,
 network up, sshd up) rather than unbootable, so that a second way in stays useful. The
 two-phase procedure, with its byte-for-byte check of the new command line before anything
-restarts, is in [CLAUDE.md](../CLAUDE.md#changing-the-thing-you-are-connected-through).
+restarts, is in [AGENTS.md](../AGENTS.md#changing-the-thing-you-are-connected-through).
 
 **`/ready` is not enough to call a tunnel healthy.** It reports that the connector is
 registered with Cloudflare and knows nothing about routing, so a tunnel serving 404 for

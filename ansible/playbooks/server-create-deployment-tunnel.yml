@@ -32,7 +32,7 @@
 #                                       there is no -e target to disagree with it.
 #   group_vars/all.yml dns_zone         the hostname is <name>.<dns_zone>, never written
 #                                       beside the deployment name
-#                                       (CLAUDE.md § Repo invariants). The one exception
+#                                       (AGENTS.md § Repo invariants). The one exception
 #                                       is edge.yml's `subdomain:`, for a public name in
 #                                       use before its deployment had a tunnel (bookit,
 #                                       for send2ereader). It replaces <name> only; the
@@ -238,7 +238,7 @@
     # one-time PIN would be friction with nothing bought.
     cf_session_duration: 168h
     # The known-good Access application the probe calibrates against before it trusts its
-    # own verdict (CLAUDE.md § Verifying changes). It has to be a hostname that IS behind
+    # own verdict (AGENTS.md § Verifying changes). It has to be a hostname that IS behind
     # an Access login and whose origin is irrelevant, because Access answers first.
     access_calibration_hostname: "torrents.{{ dns_zone }}"
     # Twelve tries ten seconds apart: a CNAME or an application made seconds ago can take

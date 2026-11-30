@@ -150,7 +150,7 @@ ARG USER_GID=1000
 # openssh-server and fish both hard-depend on it, so `pgrep` and `ps` arrive as an
 # auto-installed dependency of something else. The bring-up checks and anyone debugging
 # need `pgrep`, and a tool present only because an unrelated package happens to pull it
-# is the shape CLAUDE.md § *Landmines* records for iptables on `two`: it went missing days
+# is the shape AGENTS.md § *Landmines* records for iptables on `two`: it went missing days
 # later, for a reason nobody would connect back. Naming it costs nothing and makes the
 # dependency this image actually has visible in the file that declares them.
 RUN apt-get update && apt-get install -y --no-install-recommends \

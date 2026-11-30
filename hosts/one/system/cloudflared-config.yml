@@ -9,7 +9,7 @@
 # anyone's transcription. Read the diff before committing it: from here on this file IS
 # the routing, and a hostname missing from it is a hostname serving 404.
 #
-# Generating into the repo is not the thing CLAUDE.md rejects. What is rejected is
+# Generating into the repo is not the thing AGENTS.md rejects. What is rejected is
 # generating boot-path content into /etc; these bytes go through a diff, a commit and
 # bin/install-system-file like every other tracked file.
 #

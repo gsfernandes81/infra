@@ -151,11 +151,12 @@ end of a session for the next one. Two rules, both of which have bitten:
   the reviewer's. Use `git rebase origin/main`, and when the superseded text is the
   plausible-looking one, confirm with `cmp` rather than by reading hunks. Cross-repo
   conversions (`dd`, `ds`) will meet this again.
-- **Commit messages are one lowercase sentence saying what changed and why**, with an
-  area or phase prefix when there is one (`2g phase 3: retire the old tunnel, with the
-  guard that matters`, `cutover: refuse to cycle the tunnel we came in through`,
-  `zero: routes into the repo`). Not conventional commits; the *why* is the point, and
-  `type(scope):` has no room for it.
+- **Commit messages take a heading of at most 72 characters and a body wrapped at 72.**
+  The heading is one lowercase sentence saying what changed and why, with an area or phase
+  prefix when there is one (`2g phase 3: retire the old tunnel, with the guard that
+  matters`, `cutover: refuse to cycle the tunnel we came in through`, `zero: routes into
+  the repo`); a blank line separates the heading from the body. Not conventional commits;
+  the *why* is the point, and `type(scope):` has no room for it.
 - **Never rewrite `main` history, never force-push.** The hosts pull it.
 - **A host checkout that will not fast-forward is not reset until every local commit is
   accounted for.** `git log --left-right --cherry-mark HEAD...origin/main` must show each

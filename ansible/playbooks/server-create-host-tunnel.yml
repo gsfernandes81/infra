@@ -57,7 +57,7 @@
           Name the host: -e target=<host>, one that is in the inventory. Nothing has been
           created.
         # | default: both messages render before the test, so a bare {{ target }} here would
-        # crash on the very case this task exists to catch (CLAUDE.md § Shell traps).
+        # crash on the very case this task exists to catch (AGENTS.md § Shell traps).
         success_msg: "target: {{ target | default('?') }}"
 
 - name: Create a host's first tunnel

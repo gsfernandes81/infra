@@ -35,7 +35,7 @@ if [ -n "${HUB_GITHUB_APP_ID:-}" ]; then
 fi
 # The router's process, found by its own argv: the binary, then `router`. Not `pgrep -f`, which
 # also matches the supervising shell, whose argv carries the same words and which outlives a
-# router that has died (CLAUDE.md § Shell traps, the pkill entry).
+# router that has died (AGENTS.md § Shell traps, the pkill entry).
 python3 - <<'PY' || fail "the messaging router is not running (~/.hub/router.log)"
 import os, sys
 for pid in filter(str.isdigit, os.listdir("/proc")):

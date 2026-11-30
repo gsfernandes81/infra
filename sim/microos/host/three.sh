@@ -385,7 +385,7 @@ zero_caps() {
 zero_kill_daemon() {
 	local pids
 	pids=$(zero_daemons)
-	# Killed by pid from a list made first, never by a pattern (CLAUDE.md § Shell traps).
+	# Killed by pid from a list made first, never by a pattern (AGENTS.md § Shell traps).
 	[ -n "$pids" ] && { zx "kill $(echo "$pids" | tr '\n' ' ')" || true; }
 	echo "killed zero's daemon: ${pids:-none was running}" | tr '\n' ' '
 	echo

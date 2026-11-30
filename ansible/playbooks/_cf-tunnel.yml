@@ -29,7 +29,7 @@
 #     The reason is beside that task, and it is the one change a dev container can see:
 #     only when its own tunnel.json is unreadable, which used to mint a second tunnel;
 #   - the two no_log writes — the tunnel and the record — print Cloudflare's reason and
-#     stop when refused (CLAUDE.md § Verifying changes), where before the refusal was
+#     stop when refused (AGENTS.md § Verifying changes), where before the refusal was
 #     censored along with the token. They still accept 200 and 201, and only those.
 #
 # Every object is looked up before it is created, so a re-run after a partial failure is
@@ -116,7 +116,7 @@
   # and a run with the default callback and -v (ansible.cfg's escape hatch for a transcript)
   # prints it. no_log also censors the failure, so the read never fails here: the assert
   # below names any failure but "not found", from the module's message, which carries no
-  # secret (CLAUDE.md § Verifying changes, the no_log pattern).
+  # secret (AGENTS.md § Verifying changes, the no_log pattern).
   ansible.builtin.slurp:
     src: "{{ cf_creds_path }}"
   register: cf_creds_existing
@@ -214,7 +214,7 @@
   register: cf_tunnel_new
   delegate_to: localhost
   when: cf_tunnel_id is not defined
-  # failed_when: false + print the body + assert — CLAUDE.md's pattern for a no_log write
+  # failed_when: false + print the body + assert — AGENTS.md's pattern for a no_log write
   # that can be refused. no_log is for the Authorization header and the secret in the
   # body; without this it would censor the refusal's reason too, and the likeliest
   # refusal here has a reason worth reading: a tunnel of this name already exists.

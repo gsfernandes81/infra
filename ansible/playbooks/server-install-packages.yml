@@ -22,7 +22,7 @@
 # repo-specific knowledge in exactly the same way.
 #
 # INSTALL ONLY. NOTHING HERE MAY EVER REMOVE A PACKAGE.
-#   `apk del` reclaims orphaned dependencies, and CLAUDE.md records the cost: on `two`,
+#   `apk del` reclaims orphaned dependencies, and AGENTS.md records the cost: on `two`,
 #   iptables was present only as an auto-installed dependency of docker/k3s, and netavark
 #   shells out to it while not depending on it — so a tidy-up would have broken rootless
 #   podman networking days later, for a reason nobody would connect back. Anything found
@@ -78,7 +78,7 @@
     - name: Read which declared packages are still absent
       # Not redundant with the module, and not distrust of it: the module reports that its
       # transaction ran, this reports that the packages are present, and those are
-      # different claims. CLAUDE.md's rule is to verify from output or by re-reading state
+      # different claims. AGENTS.md's rule is to verify from output or by re-reading state
       # with unprivileged tools — `apk info -e` is exactly that, and needs no root.
       ansible.builtin.shell: |
         for p in {{ declared_packages | join(' ') }}; do

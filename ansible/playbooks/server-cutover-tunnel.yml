@@ -9,7 +9,7 @@
 #
 # THIS IS THE PHASE WITH AN OUTAGE IN IT, and it is deliberate rather than overlooked.
 # Running both connectors at once would avoid it, but that means either a second OpenRC
-# service — the phantom-service trap CLAUDE.md warns about — or a detached process
+# service — the phantom-service trap AGENTS.md warns about — or a detached process
 # Ansible has to babysit and reliably kill. On `one`, whose services are recoverable,
 # a couple of minutes is the cheaper trade. `zero` is a separate decision.
 #
@@ -93,7 +93,7 @@
     # ── the host's checkout has to be where we think it is ───────────────────
     # A `chdir` into a directory that is not there fails inside the block, which fires
     # the rescue for something that is not a rollback. Worse, this value came from
-    # CLAUDE.md and hosts/<host>/setup/README.md — both of which describe how a box was
+    # AGENTS.md and hosts/<host>/setup/README.md — both of which describe how a box was
     # BUILT, not what it currently is. `two` was documented at /srv/infra and is not
     # there. The box is the authority; this asks it before anything is written.
     - name: Read whether {{ infra_checkout }} is a git checkout
@@ -296,7 +296,7 @@
       changed_when: true
 
     # ── find the DNS records, and record where they point ────────────────────
-    # no_log HIDES THE REASON A REFUSAL HAPPENED, and CLAUDE.md already records that:
+    # no_log HIDES THE REASON A REFUSAL HAPPENED, and AGENTS.md already records that:
     # "a `no_log` write that can be refused carries `failed_when: false`, then a task that
     # prints the body's error list (never the invocation — that is where the Authorization
     # header is), then an `assert` that stops the play". This is a READ and it was still
@@ -702,7 +702,7 @@
       delegate_to: localhost
       no_log: true
       # THE ONLY WRITE IN THIS PLAY THAT CLOUDFLARE CAN REFUSE, and until now the one
-      # call not carrying the pattern CLAUDE.md records for exactly that. The read
+      # call not carrying the pattern AGENTS.md records for exactly that. The read
       # asserts above do NOT cover it: listing dns_records succeeds with Zone -> DNS ->
       # READ, so a read-only token passes every preflight, the host is swapped, the
       # outage starts, and then this fails as a bare `Status code was 403` with the body
@@ -747,7 +747,7 @@
       # task whose failed_when is false — it reports ok and the play carries on to print
       # "every hostname answers as it did before the cutover", after DNS has moved.
       # Tested on ansible-core 2.21. The play would have said that of a hostname serving
-      # nothing, which is the wrong-reason pass CLAUDE.md § Verifying changes is about.
+      # nothing, which is the wrong-reason pass AGENTS.md § Verifying changes is about.
       #
       # It was there because a legitimate baseline of 302 or 502 fails `uri`'s default
       # status check on every attempt. Comparing against the baseline does both jobs: a

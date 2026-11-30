@@ -35,7 +35,7 @@
     garmin_source: >-
       {{ (lookup('file', control_checkout ~ '/deployments/garmin-mcp/SOURCE').splitlines()
           | reject('match', '^\s*(#|$)') | first).split() }}
-    # edge.yml has no subdomain:, so the name is the deployment's (CLAUDE.md § Repo
+    # edge.yml has no subdomain:, so the name is the deployment's (AGENTS.md § Repo
     # invariants: the zone is appended, never written beside it).
     garmin_url: >-
       https://{{ (lookup('file', control_checkout ~ '/deployments/garmin-mcp/edge.yml') | from_yaml).subdomain

@@ -81,7 +81,7 @@ chmod 700 "$HOME/.ssh" "$HOME/.ssh/cp"
 #
 # The test is the file's own first line, not its name. A name test would take
 # `id_ed25519_fleet.bak` — and stale key backups beside the original are a thing that
-# has recurred on this fleet twice, which CLAUDE.md § *Backups of secret-bearing files*
+# has recurred on this fleet twice, which AGENTS.md § *Backups of secret-bearing files*
 # is about. IdentitiesOnly makes an extra key harmless rather than dangerous, but a
 # mode-600 copy of a rotated-out key in ~/.ssh is exactly the artefact that rule exists
 # to stop being left lying around.
@@ -114,7 +114,7 @@ fi
 # same by hand — this write lands in that file instead. ~/.ssh is not a volume, but a
 # `docker stop`/`start` reuses the container's filesystem, so the second boot is where it
 # fires: the host's own gitignored ssh config is overwritten with the lines below, and the
-# only sign is that pushes start failing. It is CLAUDE.md § *Shell traps*' first entry
+# only sign is that pushes start failing. It is AGENTS.md § *Shell traps*' first entry
 # aimed at a path this file writes every start rather than at a file somebody names once.
 rm -f "$HOME/.ssh/config"
 {
@@ -219,7 +219,7 @@ mkdir -p "$CFG"
 #
 # Captured before it is tested, not `… | head -1 || echo`: a `||` after a pipeline tests
 # the LAST command in it, so `head` succeeding on empty input would report a claude that
-# answered when none did. CLAUDE.md § *Shell traps* has the general form.
+# answered when none did. AGENTS.md § *Shell traps* has the general form.
 # `2>&1` so a claude that refuses to start (one above the pin's requiredMaximumVersion) puts
 # its refusal in the log, not "did not answer".
 claude_version="$(timeout 20 claude --version 2>&1 | head -1)"
@@ -328,7 +328,7 @@ fi
 # first. One untracked file and nothing is touched, as before.
 #
 # Then the pull: --ff-only, and never fatal, as it always was. ${PIPESTATUS[0]}, and not the
-# pipeline's own status — `if git … | sed …` tests SED, which is CLAUDE.md § Shell traps'
+# pipeline's own status — `if git … | sed …` tests SED, which is AGENTS.md § Shell traps'
 # entry for this very block; and not `set -o pipefail`, which would make a pull that SUCCEEDED
 # print "unchanged" when sed died.
 if [ ! -e /workspace/.git ] && [ -n "${DEV_REPO:-}" ]; then

@@ -31,7 +31,7 @@
 #     that alias (<alias>-<client>), or it is named exactly <alias> — the pre-2026-10-04 token,
 #     admitted or orphaned — for a fully retired alias; anything else is printed and left.
 # Then each stage — DNS, Access apps, service tokens, tunnels, credentials files — must succeed
-# whole before the next starts, and every refusal prints Cloudflare's own reason (CLAUDE.md §
+# whole before the next starts, and every refusal prints Cloudflare's own reason (AGENTS.md §
 # Verifying changes: a no_log write censors its failure too).
 #
 # Idempotent: a re-run after a partial failure finds less and finishes the rest; a run with

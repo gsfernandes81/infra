@@ -18,7 +18,7 @@ order they run.
 | ~~2~~ | ~~README and `recovery.md` cite the generated inventory~~ | | | done 2026-08-21 → [`history/2026-08-phase-1-2-plan.md`](history/2026-08-phase-1-2-plan.md) |
 | ~~2b~~ | ~~`infra-dev` and the Cloudflare edge in front of it~~ | | | done 2026-08-22 → [`dev/README.md`](../dev/README.md) |
 | ~~2f~~ | ~~`cloudflared`'s init script logs somewhere~~ | | | done 2026-08-23 → the headers of `hosts/*/system/cloudflared` |
-| ~~2c~~ | ~~`one`'s array: both "broken services" were the SP900, pulled~~ | | | done 2026-08-24 → CLAUDE.md § *Mount guards*; `decisions.md` § *From the management plane* (`ionic-traces` stays down) |
+| ~~2c~~ | ~~`one`'s array: both "broken services" were the SP900, pulled~~ | | | done 2026-08-24 → AGENTS.md § *Mount guards*; `decisions.md` § *From the management plane* (`ionic-traces` stays down) |
 | ~~2h~~ | ~~`cloudflared` autoupdate staggered: `one` 6 h, `two` 72 h, `zero` 240 h~~ | | | done 2026-08-24 → `hosts/*/system/cloudflared`; `decisions.md` § *One cloudflared build on all three* |
 | ~~2d~~ | ~~One base image for the dev containers~~ | | | done 2026-08-29 → [`dev/README.md`](../dev/README.md) § *Four copies of this* |
 | ~~2e~~ | ~~The fleet's own tunnel tokens rotated~~ | | | done 2026-08-29 → `decisions.md`; [`recovery.md`](recovery.md) |
@@ -88,7 +88,7 @@ One line each; each says where its detail is. Struck when closed, deleted at the
 
 **Housekeeping**
 - Renovate: no PR since 2026-10-25; check it still runs: [#26](https://github.com/gsfernandes81/infra/issues/26).
-- Delete the branches `send-receive`, `three-array-play`, `ci-speed` and `plan-three-send-receive`, and the eleven session worktrees under `.claude/worktrees/` (nine on branches merged into `main`; `send-receive` and `three-array-play` are not merged, so read them first). Remove each by path; prune only entries under `/workspace` that are gone (CLAUDE.md § *Git & workflow*).
+- Delete the branches `send-receive`, `three-array-play`, `ci-speed` and `plan-three-send-receive`, and the eleven session worktrees under `.claude/worktrees/` (nine on branches merged into `main`; `send-receive` and `three-array-play` are not merged, so read them first). Remove each by path; prune only entries under `/workspace` that are gone (AGENTS.md § *Git & workflow*).
 - `one`'s dead containerd store: moot now the Alpine card is retired; confirm, then strike.
 
 ### Old labels

@@ -9,7 +9,7 @@
 # behind it, which reads as the tunnel being down rather than gone. or3-dev keeps its block —
 # its hostname rides the hub's tunnel (dev/cloudflared.yml) for the vessel's reverse forward.
 #
-# CLAUDE.md § Repo invariants: a block a play stops writing needs a `state: absent` for its
+# AGENTS.md § Repo invariants: a block a play stops writing needs a `state: absent` for its
 # marker, or every client keeps it for good. The list below only grows; an alias in it is never
 # written again under that name without first being taken out of here.
 #

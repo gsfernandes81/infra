@@ -41,7 +41,7 @@
 # (enable_binding_cookie, say) survives a run that writes nothing; a write still PUTs the
 # application whole.
 #
-# Every write follows CLAUDE.md § Verifying changes for a no_log call that can be refused:
+# Every write follows AGENTS.md § Verifying changes for a no_log call that can be refused:
 # failed_when: false, print Cloudflare's errors, assert. The assert reads `success` as well
 # as the status, because Cloudflare answers 200 with success:false. After an application
 # write the application is READ BACK and compared again: a field this file sends that still

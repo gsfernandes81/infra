@@ -48,7 +48,7 @@
 
 - name: "If the volume exists: stat the wallet file"
   # Its own register name, and the assert below defaults it, because a skipped task
-  # overwrites a register (CLAUDE.md § Shell traps).
+  # overwrites a register (AGENTS.md § Shell traps).
   ansible.builtin.stat:
     path: "{{ (pearl_volume.stdout | from_json | first).Mountpoint }}/mainnet/wallet.db"
     get_checksum: false

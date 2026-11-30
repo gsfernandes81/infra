@@ -175,7 +175,7 @@
     - name: "If {{ st_name }} exists: set it to never expire"
       # Before the rotation, so a token minted with the one-year default by anything else
       # comes out of this run unexpiring. failed_when: false, print, assert: the pattern
-      # CLAUDE.md records for a no_log call that can be refused.
+      # AGENTS.md records for a no_log call that can be refused.
       ansible.builtin.uri:
         url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/service_tokens/{{ cf_st_existing.id }}"
         method: PUT

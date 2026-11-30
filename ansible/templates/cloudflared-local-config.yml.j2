@@ -9,7 +9,7 @@
 # anyone's transcription. Read the diff before committing it: from here on this file IS
 # the routing, and a hostname missing from it is a hostname serving 404.
 #
-# Generating into the repo is not the thing CLAUDE.md rejects. What is rejected is
+# Generating into the repo is not the thing AGENTS.md rejects. What is rejected is
 # generating boot-path content into /etc; these bytes go through a diff, a commit and
 # bin/install-system-file like every other tracked file.
 #
@@ -26,7 +26,7 @@
 # one thing here that is not a faithful copy of the edge. ssh resolves localhost to ::1
 # first and much of this fleet binds IPv4 only — zero's cloudflared logged
 # `dial tcp [::1]:8384: connect: connection refused` for months against a Syncthing that
-# was running. CLAUDE.md § Landmines carries the rule. A literal costs nothing.
+# was running. AGENTS.md § Landmines carries the rule. A literal costs nothing.
 
 tunnel: {{ tunnel_id }}
 credentials-file: /etc/cloudflared/{{ inventory_hostname }}.json

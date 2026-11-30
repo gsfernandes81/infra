@@ -150,7 +150,7 @@ service docker start
 
 **Never remove `containerd` while a dependent is installed** — `docker-engine` and
 `k3s` both hard-depend on the package, so `apk del containerd` on its own kills every
-container at the next start. [CLAUDE.md](../CLAUDE.md) has the reasoning. Removing it
+container at the next start. [AGENTS.md](../AGENTS.md) has the reasoning. Removing it
 *in the same `apk del` transaction as every dependent*, after stopping the services, is
 a different operation; apk
 resolves the order itself and containerd is never removed alone.

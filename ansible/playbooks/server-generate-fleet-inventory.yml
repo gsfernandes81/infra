@@ -134,7 +134,7 @@
       # already greps `netstat -tln` to check the ports after a reboot, so it is the tool
       # this fleet reaches for anyway.
       #
-      # Spelled as an explicit if/else, not `command -v ss && ss || netstat`: CLAUDE.md
+      # Spelled as an explicit if/else, not `command -v ss && ss || netstat`: AGENTS.md
       # records that `a && b || c` tests b's status, so a present-but-failing ss would
       # silently fall through and the output would not say which tool answered.
       ansible.builtin.shell: |
@@ -163,7 +163,7 @@
       # pass their secrets with `env_file:`, so those containers' Config.Env holds a live
       # Discord token and a MySQL root password — and this task's output is rendered into
       # docs/fleet-inventory.md, which is COMMITTED. A dump-everything format would put
-      # those secrets in git history, where CLAUDE.md's two-way scan would find them only
+      # those secrets in git history, where AGENTS.md's two-way scan would find them only
       # after the fact. `{{json .}}` is the obvious simplification and it is the bug.
       #
       # Naming one more field is not the same act as widening, and .HostConfig.NetworkMode
@@ -330,7 +330,7 @@
       when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length == 0
 
     - name: "If it changed: check the report for secret names"
-      # CLAUDE.md's name-based scan, on the one file being committed. The play extracts named
+      # AGENTS.md's name-based scan, on the one file being committed. The play extracts named
       # container fields and never Config.Env, so a hit means something new leaked in.
       ansible.builtin.command:
         cmd: grep -nEI 'PRIVATE_KEY|DISCORD_TOKEN|OPENVPN_PASSWORD|ROOT_PASSWORD|PBKDF2|eyJhIjoi' {{ inventory_path }}

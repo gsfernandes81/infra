@@ -24,7 +24,7 @@
 #
 # ⚠︎ ONCE REJECTED, NOW TAKEN (2026-10-04, infra#7): an sshd ForceCommand. It was turned
 # down here as needing sftp and $SSH_ORIGINAL_COMMAND special-cased, as boot-path-ish
-# config on the only way in, and for the care CLAUDE.md asks with the thing you are
+# config on the only way in, and for the care AGENTS.md asks with the thing you are
 # connected through. The door already handled the command; sftp became a real binary
 # (dev/sshd_config); `docker exec` was always another way in; and
 # the care governs the rollout, not the design. The full reckoning is in

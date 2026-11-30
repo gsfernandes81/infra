@@ -3,7 +3,7 @@
 #
 # This does the reversible half of a change and nothing else. It writes a file, sets
 # its mode, and validates the result. It NEVER starts, stops, restarts or reloads a
-# service -- that separation is the whole safety argument. CLAUDE.md already requires
+# service -- that separation is the whole safety argument. AGENTS.md already requires
 # splitting `prepare` (reversible, no restart) from `restart` (risky, needs a watched
 # rollback); this program is structurally incapable of the second half, so using it
 # cannot skip that discipline. Activating what you installed stays a human step.
@@ -146,7 +146,7 @@ def known_uuids():
     813c830a-... never gets a symlink, because the array assembles through btrfs-scan
     from /dev/bcache0 and /dev/bcache1, not through mdev -- so the live, mounted,
     working array reads as "does not resolve" on the symlink test alone. That is a
-    check failing against known-good state, which CLAUDE.md says to calibrate for
+    check failing against known-good state, which AGENTS.md says to calibrate for
     before trusting any verdict.
 
     Rejected alternatives:

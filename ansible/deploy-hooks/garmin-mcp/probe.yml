@@ -204,7 +204,7 @@
 - name: "If not logged in: wait for /readyz to say ready"
   # Until `ready`, not until "not pending": Enter can arrive while the old server still says
   # `failed`, before the restart has replaced it. A different register from the first wait,
-  # since a skipped task would overwrite it (CLAUDE.md § Shell traps).
+  # since a skipped task would overwrite it (AGENTS.md § Shell traps).
   ansible.builtin.uri:
     url: "{{ garmin_url }}/readyz"
     headers: { Authorization: "Bearer {{ garmin_bearer }}" }

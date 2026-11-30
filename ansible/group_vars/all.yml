@@ -23,14 +23,14 @@ fleet_inventory_report: "{{ control_checkout }}/docs/fleet-inventory.md"
 # NO `| default('gsrpi.uk')` BESIDE ANY USE. A play that cannot see this should die on an
 # undefined variable, loudly; a fallback would put the literal back in the two places this
 # variable exists to remove it from, and they would silently be the fallback's value
-# rather than the fleet's. Same call as `${VAR:?message}` over `:-` in CLAUDE.md.
+# rather than the fleet's. Same call as `${VAR:?message}` over `:-` in AGENTS.md.
 dns_zone: gsrpi.uk
 
 # ── each box's tailnet address ──────────────────────────────────────────────
 # THE ONE RECORD of the fleet's tailnet addresses, for anything that derives from them:
 # today the `<host>-ts` ssh aliases client-home-ssh-config.yml writes. A box with no line
 # here gets no -ts alias, and the play's last message names it. An address, never a
-# MagicDNS name (CLAUDE.md § Landmines, write the address).
+# MagicDNS name (AGENTS.md § Landmines, write the address).
 #
 # Add a box when it joins: `tailscale ip -4` on it, or server-create-restore-key.yml's
 # output for zero. A tagged node keeps its address for as long as it stays in the tailnet;

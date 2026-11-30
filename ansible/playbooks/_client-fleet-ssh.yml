@@ -195,7 +195,7 @@
 
     # Before anything is written. A typo in a box's name would be a -ts alias silently
     # missing; anything but a literal tailnet address would be a name, which ssh resolves
-    # first to ::1 or through DNS (CLAUDE.md § Landmines), or an entry ssh misreads.
+    # first to ::1 or through DNS (AGENTS.md § Landmines), or an entry ssh misreads.
     - name: Check each tailnet address is a literal in 100.64/10
       ansible.builtin.assert:
         that:
