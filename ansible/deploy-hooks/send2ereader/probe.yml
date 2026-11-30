@@ -6,7 +6,7 @@
 
 - name: Note where send2ereader is served
   # edge.yml's `subdomain:` replaces the deployment's name in its hostname (bookit), and the
-  # zone is appended here, never written beside it (CLAUDE.md § Repo invariants).
+  # zone is appended here, never written beside it (AGENTS.md § Repo invariants).
   ansible.builtin.set_fact:
     s2e_url: >-
       https://{{ (lookup('file', control_checkout ~ '/deployments/send2ereader/edge.yml') | from_yaml).subdomain

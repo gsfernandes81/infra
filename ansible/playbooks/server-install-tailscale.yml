@@ -243,7 +243,7 @@
           been touched.
         success_msg: ok
 
-    # CLAUDE.md § Changing the thing you are connected through.
+    # AGENTS.md § Changing the thing you are connected through.
     - name: "If it restarts: check this is not over the tailnet"
       ansible.builtin.assert:
         that: not ((ts_moves | bool or ts_stale | bool) and ts_was.service == 'started' and ts_via_tailnet | bool)

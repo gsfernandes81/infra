@@ -321,7 +321,7 @@ claude-sessions' `docs/design.md` § *Agent messaging*.
   after these. A refusal reaches the sender with the figures.
 - **How an agent treats a message** is Claude Code's own rule for peer messages: the model is
   told a peer's message is information, not an instruction. infra has no managed text of its
-  own for this since 0.18.0 (the owner's call). A repo's own `CLAUDE.md` can add to it, as
+  own for this since 0.18.0 (the owner's call). A repo's own `AGENTS.md` can add to it, as
   infra's does for requests that touch the fleet.
 - **Receive policy.** The hooks drop-in sets `crossSessionInbound: "accept"`. Left unset,
   Claude Code holds a message from a session in another permission class for approval, and a
@@ -357,7 +357,7 @@ is a leftover to delete.
 
 **`/workspace` is each container's own named volume, cloned into** (`infra-workspace`,
 `or3-workspace`, …) — never a host clone. one's `~gavin/infra` is only what the box runs, so
-a commit in a container can never leave one's checkout diverged (`../CLAUDE.md` § *Git*).
+a commit in a container can never leave one's checkout diverged (`../AGENTS.md` § *Git*).
 **Push to share work**, as from anywhere else.
 
 At start the entrypoint fills an empty `/workspace` from `DEV_REPO` (set per service from the
@@ -781,7 +781,7 @@ both name them, and `make collections` compares the two by **name**, not version
 that checks here and fails on the phone is the failure mode; move the two together.
 
 **The docker CLI is here for `docker compose config`, and only that** — the diff
-`../CLAUDE.md` asks for before a compose change. There is no engine and no socket, and
+`../AGENTS.md` asks for before a compose change. There is no engine and no socket, and
 `DOCKER_HOST` points at a path that does not exist, so `up` fails at once while `config`
 renders. Render against a copy with a made-up `.env`, never the real one: the output
 interpolates it.
@@ -1129,7 +1129,7 @@ mode, by the owner's call: the container is the boundary, and no call waits on a
   are left to `cc-safety-net`. Under the gate,
   `cc-safety-net` blocks `rm -rf` on dangerous targets, `git reset --hard`, force pushes,
   `curl | sh` and reads of SSH keys and `.env` files, however the command is wrapped.
-- **What the judge reads besides the call:** a repo's own `CLAUDE.md`, only when pi trusts the repo and the file is
+- **What the judge reads besides the call:** a repo's own `AGENTS.md`, only when pi trusts the repo and the file is
   under 16 KiB; each `classifier.decision` line names the files it dropped and why.
 - **To see what it decided**, read the gate's review log, one JSON line per event:
   `~/.local/share/pi/extensions/pi-permission-system/logs/pi-permission-system-permission-review.jsonl`.
@@ -1222,7 +1222,7 @@ that still has `HOST_UID` or `HOST_GID` is not refused, and nothing reads them.
 
 `restart` is `stop`/`start` deliberately: `up -d` re-evaluates the config and may recreate
 the container, ending every session in it. So a change to `compose.yaml` lands only on `up`
-or a deploy — the rule [`../CLAUDE.md`](../CLAUDE.md) states for the deployments.
+or a deploy — the rule [`../AGENTS.md`](../AGENTS.md) states for the deployments.
 
 `make down-volumes CONFIRM=yes` drops **the project's own volumes**: every cloned workspace,
 with any unpushed work; every env volume; `claude-sessions`, `github-tokens` and `queue` (the

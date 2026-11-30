@@ -9,7 +9,7 @@ slice 4 and the clean-up are done, those steps need another home, with the workf
 following them, before this file is deleted.
 
 Every block is fish, and its first line names where it runs: the phone, or a box, after
-`ssh <host>` (`ssh host 'sudo …'` hangs, CLAUDE.md § Privileged commands). Plays run from
+`ssh <host>` (`ssh host 'sudo …'` hangs, AGENTS.md § Privileged commands). Plays run from
 the control node, the phone, in `~/infra/ansible`, where `ansible.cfg` is read. The infra
 agent is the session in the `infra` container; it commits the values the steps send it.
 

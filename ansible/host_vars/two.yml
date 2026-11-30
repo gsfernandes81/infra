@@ -3,7 +3,7 @@
 #
 # `two` runs rootless podman. Docker and containerd were removed from it deliberately —
 # two daemons cost ~34 MB of a 475 MB board, and podman is daemonless. Adding `docker`
-# here would undo that, and CLAUDE.md's containerd landmine is about the reverse mistake
+# here would undo that, and AGENTS.md's containerd landmine is about the reverse mistake
 # on the other two. Neither list may drift toward the other.
 #
 # The dependency set is the verified Alpine 3.24 armhf one from

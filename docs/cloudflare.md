@@ -67,7 +67,7 @@ torrent UI onto zero.
 
 **The cutover has an outage in it**, deliberately: roughly two minutes on one, three or
 four on zero, almost all of it DNS propagation. Avoiding it means two connectors at once,
-which is either a second OpenRC service — the phantom-service trap in CLAUDE.md — or a
+which is either a second OpenRC service — the phantom-service trap in AGENTS.md — or a
 detached process Ansible has to babysit.
 
 ## Two's hostnames

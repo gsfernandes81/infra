@@ -8,7 +8,7 @@
 # (gluetun holds 8080 there). Host networking would undo both.
 #
 # The images are literals, pinned by tag AND digest — the deployed image is never a
-# variable (CLAUDE.md § Repo invariants). A bump is an edit here, a commit and a redeploy.
+# variable (AGENTS.md § Repo invariants). A bump is an edit here, a commit and a redeploy.
 # That includes the sidecar: it is OUTSIDE the fleet's staggered cloudflared autoupdate
 # (management-plane.md, 2h), by design — `--no-autoupdate` is in the image's entrypoint,
 # and an in-container update would land in a layer the next recreate throws away.

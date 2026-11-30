@@ -41,7 +41,7 @@ chmod 600 "$STATE/id_ed25519"
 # `claude-sessions install` writes each through a temporary name and a rename, so a container
 # reading mid-install sees the old file or the new one; a hook already running keeps the binary
 # it started from. The public key the same way, by hand: `>` onto the target would truncate it
-# first and follow a link (CLAUDE.md § Shell traps).
+# first and follow a link (AGENTS.md § Shell traps).
 if out=$(timeout 30 claude-sessions install "$SHARED" 2>&1); then
     say "claude-sessions $(claude-sessions --version | cut -d' ' -f2) installed into $SHARED"
 else

@@ -9,7 +9,7 @@
 #
 # ORDER IS BEHAVIOUR: first rule wins. A name, not 127.0.0.1, for the origin: on the
 # project network the service name is the stable address, and Docker's DNS answers it with
-# IPv4 — the `localhost` → ::1 trap in CLAUDE.md is about the loopback name, not this.
+# IPv4 — the `localhost` → ::1 trap in AGENTS.md is about the loopback name, not this.
 
 credentials-file: /etc/cloudflared/creds.json
 

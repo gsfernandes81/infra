@@ -88,7 +88,7 @@
 # are otherwise indistinguishable: a token string that is wrong, expired, not yet active
 # or account-owned rather than user-owned, versus a valid token missing a permission.
 #
-# failed_when: false + print the body + assert — the pattern CLAUDE.md records for a
+# failed_when: false + print the body + assert — the pattern AGENTS.md records for a
 # no_log call that can be refused. The body is the only thing that names the cause; the
 # invocation is never printed, because that is where the Authorization header is.
 - name: Read Cloudflare's verdict on the API token

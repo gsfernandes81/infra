@@ -15,7 +15,7 @@
 # One run at a time: a cleanup that deletes many snapshots can outlast the hour, and two
 # snappers on one config would race for the same snapshot numbers. flock is BusyBox's
 # applet on Alpine. While /media/immich is not mounted it refuses, rather than leave snapper
-# to fail on the bare mountpoint, which is immutable (CLAUDE.md § Mount guards).
+# to fail on the bare mountpoint, which is immutable (AGENTS.md § Mount guards).
 set -eu
 
 if ! mountpoint -q /media/immich; then

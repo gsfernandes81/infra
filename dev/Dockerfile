@@ -54,7 +54,7 @@ RUN ansible-galaxy collection install --collections-path /usr/share/ansible/coll
     && ansible-galaxy collection list
 
 # The docker CLI and the Compose plugin, for ONE job: `docker compose config`, which
-# renders a compose file without a daemon. CLAUDE.md asks for the `docker compose config`
+# renders a compose file without a daemon. AGENTS.md asks for the `docker compose config`
 # diff before any compose change, and this container could not make it. THERE IS NO
 # DAEMON HERE AND THERE MUST NOT BE: no engine is installed, no socket is mounted, and
 # DOCKER_HOST points at a path that does not exist, so anything that needs a daemon
@@ -63,7 +63,7 @@ RUN ansible-galaxy collection install --collections-path /usr/share/ansible/coll
 # stays out of the `docker` group on the hosts and none of this changes it.
 #
 # Render against a copy with a made-up `.env`, never the real one: `config` interpolates
-# it, so its output IS the secrets (CLAUDE.md, "Verifying changes").
+# it, so its output IS the secrets (AGENTS.md, "Verifying changes").
 #
 # Hash-pinned per architecture, like cloudflared. Both are vendor release assets, the CLI
 # from download.docker.com (the static archive carries dockerd too; only the client is

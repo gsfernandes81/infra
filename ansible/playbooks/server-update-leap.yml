@@ -272,7 +272,7 @@
       become: true
 
     # The reboot restarts the tunnel this play may have come in by, so the binary it will
-    # start is proved first (CLAUDE.md § Changing the thing you are connected through).
+    # start is proved first (AGENTS.md § Changing the thing you are connected through).
     - name: Prove the new cloudflared before the reboot
       when: not ansible_check_mode
       block:

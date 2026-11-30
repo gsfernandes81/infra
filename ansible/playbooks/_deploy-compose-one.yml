@@ -125,7 +125,7 @@
 
 - name: Check .env has the names {{ dep.name }} requires
   # Skipped under --check for a first bring-up only: the keys are written by the tunnel play
-  # in a real run, which a dry run cannot see (CLAUDE.md § Privileged commands).
+  # in a real run, which a dry run cannot see (AGENTS.md § Privileged commands).
   ansible.builtin.assert:
     that: dep_required | difference(dep_env_names.stdout_lines | default([])) | length == 0
     fail_msg: >-
@@ -216,7 +216,7 @@
       when: dep_missing | length > 0
 
     - name: "If pulled: check which images are still missing"
-      # Its own register: a skipped task would overwrite the one above (CLAUDE.md § Shell traps).
+      # Its own register: a skipped task would overwrite the one above (AGENTS.md § Shell traps).
       ansible.builtin.command:
         argv: [docker, image, inspect, --format, present, "{{ item }}"]
       loop: "{{ dep_missing }}"
@@ -425,7 +425,7 @@
 
     - name: "If going ahead: compare the ids before and after"
       # Recreated means a new id. A container whose id did not change was left alone, which is
-      # the point of reading ids and not StartedAt (CLAUDE.md § Verifying changes).
+      # the point of reading ids and not StartedAt (AGENTS.md § Verifying changes).
       ansible.builtin.set_fact:
         dep_before: "{{ dict(dep_ids_before.stdout_lines | map('split', ' ') | map('first')
                         | zip(dep_ids_before.stdout_lines | map('split', ' ') | map('last'))) }}"

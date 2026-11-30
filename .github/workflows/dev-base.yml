@@ -202,7 +202,7 @@ jobs:
           #     one does ask for a tag bump. That asymmetry is deliberate: it errs
           #     towards the loud answer everywhere the quiet one would be a guess.
           #
-          # The awk is awk rather than grep for the reason CLAUDE.md records: `[ \t]`
+          # The awk is awk rather than grep for the reason AGENTS.md records: `[ \t]`
           # in a grep BRE is not a tab, it is a bracket expression matching a space, a
           # backslash or the letter t.
           significant() {

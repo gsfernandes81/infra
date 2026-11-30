@@ -31,7 +31,7 @@ ansible_python_interpreter: /usr/bin/python3
 #   which writes sysfs directly, and Alpine's package is a wrapper script plus a modprobe.d
 #   conf with no service to start. smartmontools on `two` does not mean anything polls: two has no
 #   hw-inventory.toml, so SMART is skipped there entirely, and `smartd` must never be put
-#   in a runlevel on `one` — see the landmine in CLAUDE.md. Having the tool present means
+#   in a runlevel on `one` — see the landmine in AGENTS.md. Having the tool present means
 #   it is there when a box is broken and the network is not helping.
 base_packages:
   - bcache-tools
@@ -59,7 +59,7 @@ base_packages:
   - iproute2          # ss(8) — why server-generate-fleet-inventory.yml has a netstat branch
   - iptables          # named explicitly so `apk del`'s orphan reclaim can never take it:
                       # netavark shells out to it while not depending on it, which is the
-                      # trap in CLAUDE.md that broke rootless podman days after a cleanup
+                      # trap in AGENTS.md that broke rootless podman days after a cleanup
   - lsblk
   - python3
   - rsync             # zero pushes three's backup with it (plans/three.md); a tool on the

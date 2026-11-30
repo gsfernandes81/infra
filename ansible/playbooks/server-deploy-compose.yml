@@ -10,7 +10,7 @@
 #
 # NO --limit / -l: the host is read from the deployment's symlink, as in
 # server-create-deployment-tunnel.yml, and `-l` would skip the play that finds it.
-# -K because docker needs root and gavin is not in the docker group (CLAUDE.md § Privileged
+# -K because docker needs root and gavin is not in the docker group (AGENTS.md § Privileged
 # commands).
 #
 # WHAT ONE DEPLOYMENT GOES THROUGH, in order, and a refusal at any step touches nothing:
@@ -30,7 +30,7 @@
 #   4. DO. `up`, which pulls a pinned digest only if the host lacks it and builds a built
 #      image only if its tag is absent, each service's pull_policy honoured.
 #      Then the container ids are compared with the ids from before, so what was recreated
-#      is read, not assumed (CLAUDE.md § Verifying changes), and the play waits for
+#      is read, not assumed (AGENTS.md § Verifying changes), and the play waits for
 #      healthchecks and fails naming any container that is not up. A ONE-SHOT, a service
 #      another waits on with `condition: service_completed_successfully`,
 #      is up when it reads `Exited (0)`, and its restart on every `up` is not a change the

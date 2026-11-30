@@ -97,7 +97,7 @@ below.
     `infra-dev`'s `/workspace` until 2026-10-27, so it may hold session worktrees with
     commits that exist nowhere else. The fresh clone on Leap would leave them on the
     Alpine card only. Read `git -C ~/infra worktree list` and the branches in it, and
-    account for each commit as CLAUDE.md asks of a diverged checkout, before the stick is
+    account for each commit as AGENTS.md asks of a diverged checkout, before the stick is
     made.
   - An anonymous volume, `294c1145…`, that no compose file names. Phase 10's measure step
     finds its owner before anything is removed.

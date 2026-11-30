@@ -293,7 +293,7 @@ services:
       - *claude-login
       # THE WORKSPACE IS A VOLUME, cloned into, and no longer one's own checkout. one's
       # ~gavin/infra is now only what the box runs; the container's tree is its own, so a
-      # commit in here never leaves one's checkout diverged again (CLAUDE.md § Git, the
+      # commit in here never leaves one's checkout diverged again (AGENTS.md § Git, the
       # 2026-10-25 divergence). Push to share work, as from anywhere else.
       # Its GitHub token, from the hub, read-only: its own directory of the tokens volume and
       # no other container's (hub/github-tokens). Empty until the hub's first mint.

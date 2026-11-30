@@ -7,7 +7,7 @@
 # share the project's own network, which is why the ingress can say `http://garmin-mcp:8080`
 # and why 8080 cannot collide with gluetun, which holds 8080 on `one` itself.
 #
-# The images are literals — the deployed image is never a variable (CLAUDE.md § Repo
+# The images are literals — the deployed image is never a variable (AGENTS.md § Repo
 # invariants). garmin-mcp's is BUILT here from the checkout SOURCE pins, and tagged with
 # that sha, so Compose's default build policy builds it only when the tag is absent: a
 # re-run never rebuilds, and upstream's unpinned Python dependencies cannot drift between

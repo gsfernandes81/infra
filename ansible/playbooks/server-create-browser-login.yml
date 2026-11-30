@@ -39,7 +39,7 @@
 #       is that file's `tunnel:`. The CNAME's target is that id, checked live at Cloudflare
 #       and checked against the record ssh-<host> already uses, so a pasted id from another
 #       host's file is refused rather than routed.
-#   group_vars/all.yml dns_zone: the hostname is <subdomain>.<dns_zone> (CLAUDE.md § Repo
+#   group_vars/all.yml dns_zone: the hostname is <subdomain>.<dns_zone> (AGENTS.md § Repo
 #       invariants).
 #   ~/.config/cloudflare/access-emails: who may log in. A file on the control node, never
 #       the repo, which is public (group_vars/all.yml, beside cf_access_emails_file).
@@ -433,7 +433,7 @@
 
         - name: "If the delete was refused: print why"
           # The body's error list only, never the invocation, which carries the token
-          # (CLAUDE.md § Verifying changes).
+          # (AGENTS.md § Verifying changes).
           ansible.builtin.debug:
             msg: >-
               delete {{ web_hostname }}: HTTP {{ web_undo.status | default('?') }}:
