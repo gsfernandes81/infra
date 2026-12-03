@@ -149,14 +149,14 @@
   (dolist (b (buffer-list))
     (with-current-buffer b (when (bound-and-true-p completion-preview-mode) (completion-preview-mode -1)))))
 
-;; Ghost-text suggestions from llama-server in router mode: every request carries the
-;; model and the key. Where the server is comes from the environment the Emacs server
+;; Ghost-text suggestions from the laptop's llama-swap, which starts the llama-server
+;; each request names: every request carries the model and the key. Where the server is comes from the environment the Emacs server
 ;; started in, so a change to these needs a restart of the server (README.md, "The
 ;; completion server"):
 ;;   LLAMA_BASE_URL   http://host:port, with or without /v1; the default,
 ;;                    http://127.0.0.1:8080, is where `ssh g14' forwards the laptop's
 ;;                    llama-server
-;;   LLAMA_FIM_MODEL  the router's name for the completion model
+;;   LLAMA_FIM_MODEL  llama-swap's name for the completion model
 ;;   LLAMA_API_KEY    the key; minuet reads it again on every request
 ;; With no server, nothing shows: minuet logs the failure and gives up after 3 s.
 (use-package minuet
@@ -180,7 +180,7 @@
   (plist-put minuet-openai-fim-compatible-options :api-key
              (lambda () (let ((key (getenv "LLAMA_API_KEY")))
                           (if (member key '(nil "")) "none" key))))
-  (plist-put minuet-openai-fim-compatible-options :model (or (getenv "LLAMA_FIM_MODEL") "Qwen3Coder-30B-A3B"))
+  (plist-put minuet-openai-fim-compatible-options :model (or (getenv "LLAMA_FIM_MODEL") "Qwen2.5-Coder-14B"))
   (minuet-set-nested-plist minuet-openai-fim-compatible-options nil :template :suffix)
   (minuet-set-optional-options
    minuet-openai-fim-compatible-options :prompt

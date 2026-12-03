@@ -73,14 +73,15 @@ what you want, such as `undo` or `refer`, and the key appears beside the match.
 
 ## The completion server
 
-`minuet` asks llama-server's `/v1/completions` for fill-in-the-middle text, and shows it
+`minuet` asks the laptop's llama-swap, which starts the llama-server a request names, for
+fill-in-the-middle text at `/v1/completions`, and shows it
 as grey text after the cursor. It reads three environment variables, in the server's
 environment, so they are set in fish's `conf.d`:
 
 | Set | For |
 |---|---|
-| `LLAMA_BASE_URL` | where llama-server is: `http://host:port`, with or without `/v1`. Default `http://127.0.0.1:8080`, where `ssh g14` forwards the laptop's |
-| `LLAMA_FIM_MODEL` | the router's name for the completion model, sent with every request |
+| `LLAMA_BASE_URL` | where llama-swap is: `http://host:port`, with or without `/v1`. Default `http://127.0.0.1:8080`, where `ssh g14` forwards the laptop's |
+| `LLAMA_FIM_MODEL` | llama-swap's name for the completion model, sent with every request. Default `Qwen2.5-Coder-14B` |
 | `LLAMA_API_KEY` | the key, read again on every request. Unset, `none` is sent, which a llama-server without `--api-key` accepts |
 
 With no server reachable, or a wrong key, nothing shows: `minuet` logs the failure and
