@@ -218,8 +218,8 @@ of the dev images leaves room for both.
   itself. The peer becomes a host var, `three` for `zero`.
 - `server-create-restore-key.yml` reads `hosts/<host>/system/rsyncd-backup.conf` directly
   and calls `/usr/local/bin/tailscale`. Both follow `MOVED` and the package's path.
-- `server-install-packages.yml` stays Alpine-only and refuses `zero` once it has moved,
-  through `_alpine-only.yml`; it is already filed under *Open items*.
+- `server-install-packages.yml` is gone (2026-12-04): Leap hosts get `leap/packages` at
+  the first boot and from `server-update-leap.yml`, so `zero` needs nothing more here.
 - The tunnel plays and `server-install-tailscale.yml` refuse `zero` through
   `_alpine-only.yml` once `MOVED` exists.
 

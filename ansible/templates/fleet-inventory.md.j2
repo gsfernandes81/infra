@@ -113,7 +113,7 @@ None.
 {% if h.audit_btrfs is not defined or h.audit_btrfs.rc | default(1) != 0 %}
 **UNREADABLE** — treat as unknown, not as no subvolumes.
 {% elif '== no btrfs-progs' in bl %}
-**UNREADABLE** — `btrfs-progs` is not installed (`server-install-packages.yml` puts it there).
+**UNREADABLE** — `btrfs-progs` is not installed (on Leap, `leap/packages` lists it).
 {% else %}
 {# The read prints "== mount <uuid> <mountpoint> <options>" for every btrfs mount, and the
    first time it meets a filesystem, "== filesystem <uuid> <mountpoint>" followed by its

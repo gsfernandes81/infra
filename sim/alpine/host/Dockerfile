@@ -8,7 +8,7 @@
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 # log_proxy came to zero with Docker, and the tracked tailscaled logs through it. iptables
-# and iproute2 are in base_packages, and the real tailscaled reaches for both.
+# and iproute2 are on every Alpine host, and the real tailscaled reaches for both.
 RUN apk add --no-cache openrc openssh python3 sudo git \
         curl iptables ip6tables iproute2 log_proxy
 

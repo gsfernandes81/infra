@@ -8,6 +8,7 @@ made on the host's old Alpine system, that the new system reads once at its firs
 |---|---|
 | `firstboot.sh` | The first-boot steps every Leap host shares. Sourced by each host's script. |
 | `pins` | The versions and SHA-256s of the binaries a package would get wrong (`cloudflared`, Compose): what a new host's first boot installs, and what `ansible/playbooks/server-update-leap.yml` moves a running host to. Also the Pi image's URL and SHA-256, which `plans/visit-runbook.md` must quote and no host reads. |
+| `packages` | The packages every Leap host carries, one per line. The first boot installs them, and `ansible/playbooks/server-update-leap.yml` installs any a running host lacks. Install only: a name taken off the list stays on every host that has it. |
 | `motd` | The update recipes every login shows, at `/etc/motd.d/50-infra-updates`: the normal update, and the locked boot firmware's. A plain file, with no `infra-` header for logins to show. |
 | `make-stick` | Builds a host's stick. Run as root on the host's old system, or with `--new` for a host that has none. |
 | `tailscale-repo.gpg` | Tailscale's repository signing key, fingerprint `2596 A99E AAB3 3821 893C 0A79 458C A832 957F 5868`. The first boot trusts the repository through this reviewed copy. |
@@ -166,6 +167,12 @@ ansible-playbook playbooks/server-update-leap.yml -e target=one -K
 It asks before it reboots, reports any update a lock held back and the Compose openSUSE
 offers, and is done only once the box answers over the tunnel and the tailnet. Its header
 says each step. `--check` reads and reports and changes nothing.
+
+A package is added to every host by a commit to `packages`, then that play. It installs any
+package on the list that the host lacks into the same snapshot as the update, so one reboot
+brings in both. A second `transactional-update` before the reboot would build from the
+running system and drop the first's changes, which is why there is no separate package
+play.
 
 `cloudflared` and Compose are pinned binaries in `/usr/local`, outside every snapshot. A pin
 moves by a commit to `pins`, with the version and both architectures' SHA-256 from the

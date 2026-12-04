@@ -42,6 +42,7 @@ s=stick/combustion
 install -D -m 755 "$repo/hosts/$host/leap/combustion/script" "$s/script"
 install -D -m 644 "$repo/leap/firstboot.sh" "$s/leap/firstboot.sh"
 install -D -m 644 "$repo/leap/pins" "$s/leap/pins"
+install -D -m 644 "$repo/leap/packages" "$s/leap/packages"
 install -D -m 644 "$repo/leap/motd" "$s/leap/motd"
 install -D -m 644 "$repo/leap/tailscale-repo.gpg" "$s/leap/tailscale-repo.gpg"
 install -D -m 644 "$repo/hosts/$host/leap/fstab.append" "$s/host/fstab.append"
@@ -356,10 +357,13 @@ deploy_plans 2>&1 | report
 # binaries are first swapped for stand-ins that report version 0.0.0-sim, so the play has
 # something to move and the previous it keeps can be told from the pin. -e confirm=yes
 # answers its question, and -e ways_in_check=false skips the two checks a simulation cannot
-# pass: a stand-in tunnel never connects, and there is no tailnet.
+# pass: a stand-in tunnel never connects, and there is no tailnet. The play reads a copy of
+# leap/packages with one name the first boot did not install, `tree`, so its install into
+# the update's snapshot runs and is checked after the reboot.
 update_play() {
-	local inv=$repo/ansible/inventory.sim-host vars=$PWD/become.yml rc before after
-	trap 'rm -f "$inv" "$vars"' EXIT
+	local inv=$repo/ansible/inventory.sim-host vars=$PWD/become.yml pkgs=$PWD/packages.sim rc before after
+	trap 'rm -f "$inv" "$vars" "$pkgs"' EXIT
+	{ cat "$repo/leap/packages"; echo tree; } > "$pkgs"
 	echo "===== the update play"
 	if ! command -v ansible-playbook >/dev/null; then
 		skip "no ansible-playbook here"
@@ -392,7 +396,7 @@ INV
 	rc=0
 	( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
 		-i "$inv" playbooks/server-update-leap.yml -e "target=$host" -e "@$vars" --check \
-		) > update-check.log 2>&1 || rc=$?
+		-e "packages_file=$pkgs" ) > update-check.log 2>&1 || rc=$?
 	sed -i "s/$password/<password>/g" update-check.log
 	if [ "$rc" = 0 ] && grep -q 'DRY RUN' update-check.log &&
 		[ "$(ssh_as gavin@127.0.0.1 cat /proc/sys/kernel/random/boot_id)" = "$before" ] &&
@@ -402,10 +406,13 @@ INV
 		echo "FAIL --check failed or changed something (exit $rc):"
 		tail -n 20 update-check.log | sed 's/^/    | /'
 	fi
+	grep -q 'Would install from leap/packages: tree\.' update-check.log &&
+		echo "PASS --check names the one missing package, and only it" ||
+		echo "FAIL --check does not name tree, alone, as missing"
 	rc=0
 	( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
 		-i "$inv" playbooks/server-update-leap.yml -e "target=$host" -e confirm=yes \
-		-e ways_in_check=false -e "@$vars" ) > update.log 2>&1 || rc=$?
+		-e ways_in_check=false -e "@$vars" -e "packages_file=$pkgs" ) > update.log 2>&1 || rc=$?
 	if grep -qF "$password" update.log; then
 		echo "FAIL the sudo password appeared in the update play's output"
 		sed -i "s/$password/<password>/g" update.log
@@ -416,6 +423,9 @@ INV
 	wait_gavin static
 	after=$(ssh_as gavin@127.0.0.1 cat /proc/sys/kernel/random/boot_id)
 	[ "$before" != "$after" ] && echo "PASS the play rebooted the box" || echo "FAIL the box did not reboot"
+	grep -q 'Installed from leap/packages: tree\.' update.log &&
+		echo "PASS the play installed the missing package" ||
+		echo "FAIL the play does not report installing tree"
 	grep -q 'NOT CHECKED (-e ways_in_check=false)' update.log &&
 		echo "PASS the play's report says the ways in were not checked" ||
 		echo "FAIL the play's report does not say the ways in were skipped"

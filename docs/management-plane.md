@@ -14,7 +14,7 @@ order they run.
 |---|---|---|---|---|
 | ~~0~~ | ~~Control node on Termux, inventory, `ansible fleet -m ping`~~ | | | done 2026-08-21 → [`ansible/README.md`](../ansible/README.md) |
 | ~~1~~ | ~~Read-only fleet inventory, `server-generate-fleet-inventory.yml`~~ | | | done 2026-08-21 → [`fleet-inventory.md`](fleet-inventory.md) |
-| ~~1b~~ | ~~Fleet packages standardised, `server-install-packages.yml`~~ | | | done 2026-08-21 → the play |
+| ~~1b~~ | ~~Fleet packages standardised, `server-install-packages.yml`~~ | | | done 2026-08-21; the play deleted 2026-12-04 for `leap/packages` → `decisions.md` § *Packages are Leap's only* |
 | ~~2~~ | ~~README and `recovery.md` cite the generated inventory~~ | | | done 2026-08-21 → [`history/2026-08-phase-1-2-plan.md`](history/2026-08-phase-1-2-plan.md) |
 | ~~2b~~ | ~~`infra-dev` and the Cloudflare edge in front of it~~ | | | done 2026-08-22 → [`dev/README.md`](../dev/README.md) |
 | ~~2f~~ | ~~`cloudflared`'s init script logs somewhere~~ | | | done 2026-08-23 → the headers of `hosts/*/system/cloudflared` |
@@ -51,7 +51,6 @@ One line each; each says where its detail is. Struck when closed, deleted at the
 - Docker's `max-concurrent-downloads`, left at its default when Docker moved off the SD card: a new tracked `hosts/zero/system/daemon.json`, which dockerd reloads on SIGHUP without touching a container.
 
 **Tools and plays**
-- `server-install-packages.yml` uses `apk` and Alpine's package names, so a fleet-wide run fails on a Leap host.
 - The repo's callback prints only a looped debug's label, so `server-install-system-files.yml --check` shows file names, not the diffs or the refusal reasons (`ansible/callback_plugins/infra.py`, `v2_runner_item_on_ok`).
 - `server-deploy-compose.yml -e deployment=all` planned to recreate `zero`'s `immich` and `syncthing` though neither had changed (2026-11-18, declined); first look: a `docker compose config` diff against the running containers. Before phase 12.
 - `_cf-tunnel.yml`'s reads fail censored on a 403: the zone read still has no `failed_when`.

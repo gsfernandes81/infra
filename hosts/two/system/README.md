@@ -33,9 +33,8 @@ With it come three host changes:
 The build is [`../setup/README.md`](../setup/README.md), a numbered instruction manual.
 It replaced an 1800-line `root-setup.sh`.
 
-> **Applied: the box matches those bullets.** Docker and containerd are gone
-> (`ansible/host_vars/two.yml` declares podman, crun, conmon, netavark and says docker
-> "must never get back"), `python3` is present and pinned fleet-wide in
+> **Applied: the box matches those bullets.** Docker and containerd are gone, and must
+> never come back (`../setup/README.md`), `python3` is present and pinned fleet-wide in
 > `group_vars/fleet.yml`, and the unprivileged `claude` account is the documented way in
 > (`README.md`). Docker removal was opt-in behind `DD_REMOVE_DOCKER=1` as a separate
 > second run; it happened.

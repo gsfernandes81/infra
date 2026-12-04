@@ -3092,6 +3092,27 @@ Ansible Vault (chosen 2026-08-21), SOPS with age and anything else are all open 
 - **When the mechanism is chosen,** two control nodes count for SOPS with age: a key per
   node and one on paper, against one Ansible Vault password copied to both.
 
+## Packages are Leap's only
+
+**Decided 2026-12-04** (the owner).
+
+- **One list, `leap/packages`, read by a Leap host's first boot and by
+  `server-update-leap.yml`.** The first boot had its own copy in `leap/firstboot.sh` and
+  the package play an Alpine one in `group_vars/fleet.yml`, so the two had drifted.
+- **The update play installs what a host lacks, into the update's own snapshot**
+  (`transactional-update --continue pkg install`), rather than a separate package play.
+  Each `transactional-update` builds from the running system unless told to continue, so a
+  package play run before an update would have its packages dropped by the update at the
+  next reboot. Folding it in also gives the install the update play's question before the
+  reboot and its checks after. Install only, as before: nothing is ever removed.
+- **It checks a name by what it provides** (`rpm -q --whatprovides`), since zypper installs
+  a capability such as `python3` as whichever package provides it.
+- **Alpine has no package play any more.** `server-install-packages.yml`, `base_packages`
+  and the hosts' `extra_packages` are deleted. `zero` moves to Leap and gets the list
+  there; `two` stays Alpine and is built by `hosts/two/setup/README.md`. The reasoning they
+  carried (no `docs` metapackage, iptables named against apk's orphan reclaim) was
+  Alpine's, and is in git history.
+
 ## From the management plane, moved 2026-11-20
 
 **Moved here on 2026-11-20**, when `docs/management-plane.md` was cut to its phase table and

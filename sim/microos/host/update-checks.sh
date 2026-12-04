@@ -2,7 +2,8 @@
 # shellcheck disable=SC2016  # the checks are shell code for sh -c, quoted on purpose
 # Runs on the simulated host as root after server-update-leap.yml (run-host.sh), and prints
 # PASS or FAIL per check: both pins moved off the stand-ins run-host.sh put in their place,
-# each stand-in kept as the previous, and the update recipes installed.
+# each stand-in kept as the previous, the update recipes installed, and the package the play
+# found missing installed.
 set -u
 
 check() {
@@ -38,3 +39,8 @@ check "the Compose it replaced is kept beside, not in, the plugin directory" sh 
 check "the play replaced the stale update recipes" \
 	grep -q 'Updates on this box are by hand' /etc/motd.d/50-infra-updates
 check "the downloads are gone" sh -c '! ls /var/tmp/infra-* 2>/dev/null'
+# The package the play installed into the update's snapshot, so it survived the reboot
+# beside the update; and a name in leap/packages that is a capability, read as the play
+# reads it.
+check "the missing package is installed, in the snapshot the box booted" rpm -q tree
+check "rpm finds python3 by what it provides" rpm -q --whatprovides python3

@@ -46,11 +46,6 @@ x86_64)
 	;;
 esac
 
-# The packages every host carries. openSUSE's docker-compose is locked out rather than
-# left as a recommendation of docker's: the host runs upstream's, and a lock also stops a
-# later update pulling it back in.
-common_packages=(docker docker-buildx smartmontools btrfsprogs fish htop nano curl jq git
-	python3 rsync tailscale zram-generator make)
 
 say() { echo "firstboot: $*" > /dev/console; echo "firstboot: $*"; }
 die() { say "STOPPED: $*"; exit 1; }
@@ -197,6 +192,9 @@ install_host_keys() {
 install_packages() {
 	install_tracked "$stick/host/system/tailscale.repo"
 	rpm --import "$stick/leap/tailscale-repo.gpg"
+	# openSUSE's docker-compose is locked out rather than left as a recommendation of
+	# docker's: the host runs upstream's, and a lock also stops a later update pulling it
+	# back in.
 	zypper --non-interactive addlock docker-compose
 	# The Pi's boot chain, which lives on the FAT boot partition outside every snapshot, so a
 	# rollback cannot undo a bad update to it (docs/decisions.md § The Pi's boot firmware is
@@ -204,6 +202,10 @@ install_packages() {
 	# simulation's x86 one does.
 	zypper --non-interactive addlock 'u-boot-rpi*' 'raspberrypi-firmware*' 'raspberrypi-eeprom*'
 	zypper --non-interactive refresh
+	# The packages every host carries are leap/packages, which the update play also reads.
+	local common_packages
+	mapfile -t common_packages < <(sed 's/#.*//; s/[[:space:]]//g; /^$/d' "$stick/leap/packages")
+	[ "${#common_packages[@]}" -gt 0 ] || die "leap/packages lists no package"
 	zypper --non-interactive install "${common_packages[@]}" "$@"
 }
 
