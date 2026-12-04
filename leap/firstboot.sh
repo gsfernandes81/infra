@@ -204,7 +204,8 @@ install_packages() {
 	zypper --non-interactive refresh
 	# The packages every host carries are leap/packages, which the update play also reads.
 	local common_packages
-	mapfile -t common_packages < <(sed 's/#.*//; s/[[:space:]]//g; /^$/d' "$stick/leap/packages")
+	[ -r "$stick/leap/packages" ] || die "no leap/packages on the stick"
+	mapfile -t common_packages < <(sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' "$stick/leap/packages")
 	[ "${#common_packages[@]}" -gt 0 ] || die "leap/packages lists no package"
 	zypper --non-interactive install "${common_packages[@]}" "$@"
 }

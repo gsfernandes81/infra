@@ -34,10 +34,10 @@ The build is [`../setup/README.md`](../setup/README.md), a numbered instruction 
 It replaced an 1800-line `root-setup.sh`.
 
 > **Applied: the box matches those bullets.** Docker and containerd are gone, and must
-> never come back (`../setup/README.md`), `python3` is present and pinned fleet-wide in
-> `group_vars/fleet.yml`, and the unprivileged `claude` account is the documented way in
-> (`README.md`). Docker removal was opt-in behind `DD_REMOVE_DOCKER=1` as a separate
-> second run; it happened.
+> never come back (`../setup/README.md`), `python3` is present and named as Ansible's
+> interpreter in `group_vars/fleet.yml`, and the unprivileged `claude` account is the
+> documented way in (`README.md`). Docker removal was opt-in behind `DD_REMOVE_DOCKER=1`
+> as a separate second run; it happened.
 >
 > This banner said "nothing in it has been run on the box" for 23 days after the box
 > stopped matching it, on the page that tells you what `two` is.

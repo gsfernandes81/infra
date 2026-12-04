@@ -28,8 +28,9 @@
 #   8. Reports what changed, then is done only once both ways in answer: the tunnel serving
 #      (cloudflared's ready connections) and the tailnet reaching another fleet host
 #      (tailscale ping, a relayed path counting), nothing failed but openSUSE's known
-#      first-boot unit, both pins in place, and every package in leap/packages installed. On a host with a locked array, the report
-#      ends with the unlock command, printed even when a check after the reboot fails.
+#      first-boot unit, both pins in place, and every package in leap/packages installed.
+#      On a host with a locked array, the report ends with the unlock command, printed even
+#      when a check after the reboot fails.
 #
 # The update recipes every login shows (leap/motd) are installed before the update, so
 # they are in the snapshot it builds.
@@ -152,13 +153,18 @@
     # package provides it, and `rpm -q python3` would then call it missing on every run.
     # rpm prints one "no package provides X" line per missing name, and nothing for an
     # installed one, given an empty query format. Both streams are read, since rpm's
-    # notices are not on one documented stream.
+    # notices are not on one documented stream. Any other failure (a locked rpm database)
+    # prints no such line and would read as "all installed", so it stops the play here,
+    # before anything is touched.
     - name: Read the declared packages {{ inventory_hostname }} lacks
       ansible.builtin.command:
         argv: "{{ ['rpm', '-q', '--whatprovides', '--queryformat', ''] + declared_packages }}"
       register: upd_rpm_before
       changed_when: false
-      failed_when: false
+      failed_when: >-
+        upd_rpm_before.rc | default(1) != 0 and
+        (upd_rpm_before.stdout | default('') ~ upd_rpm_before.stderr | default(''))
+        is not search('no package provides')
       check_mode: false
 
     - name: Note the release assets for this architecture
@@ -167,7 +173,7 @@
           {{ {'aarch64': {'cloudflared': 'arm64', 'compose': 'aarch64'},
               'x86_64': {'cloudflared': 'amd64', 'compose': 'x86_64'}}[upd_was.arch] }}
         upd_cfd_moves: "{{ upd_was.cloudflared != pins.cloudflared_version }}"
-        upd_missing: "{{ (upd_rpm_before.stdout ~ '\n' ~ upd_rpm_before.stderr) | regex_findall('no package provides (\\S+)') }}"
+        upd_missing: "{{ (upd_rpm_before.stdout | default('') ~ '\n' ~ upd_rpm_before.stderr | default('')) | regex_findall('no package provides (\\S+)') }}"
         upd_compose_moves: "{{ upd_was.compose != pins.compose_version }}"
 
     - name: Read the containers running there
@@ -211,17 +217,30 @@
       poll: 15
       become: true
 
-    # --continue builds on the snapshot the update just made the default (or on the running
-    # one, when there was no update), so one reboot brings in both.
-    - name: "If any are missing: install them into that snapshot"
-      ansible.builtin.command:
-        argv: "{{ ['transactional-update', '--non-interactive', '--continue', 'pkg', 'install'] + upd_missing }}"
-      register: upd_pkg
-      changed_when: true
-      async: 3600
-      poll: 15
-      become: true
+    # --continue builds on the default snapshot: the one the update just made, or the
+    # default before it when there was no update. So one reboot brings in both. A name
+    # zypper cannot install (a typo, or one a lock holds back) fails the whole transaction,
+    # which transactional-update then discards; the update's own snapshot stays the default.
+    - name: "If leap/packages are missing: add them to the update"
       when: upd_missing | length > 0
+      block:
+        - name: Install {{ upd_missing | join(' ') }}
+          ansible.builtin.command:
+            argv: "{{ ['transactional-update', '--non-interactive', '--continue', 'pkg', 'install'] + upd_missing }}"
+          register: upd_pkg
+          changed_when: true
+          async: 3600
+          poll: 15
+          become: true
+      rescue:
+        - name: "If the install failed: stop before the reboot"
+          ansible.builtin.fail:
+            msg: >-
+              zypper could not install {{ upd_missing | join(' ') }} from {{ packages_file }}:
+              {{ ((upd_pkg.stdout_lines | default([])) + (upd_pkg.stderr_lines | default([])))[-12:] | join(' / ') }}.
+              Nothing has rebooted. The update itself, if there was one, is the default
+              snapshot and boots at the next reboot. Correct the name in leap/packages, or the
+              lock that holds it back, and run the play again.
 
     # zypper lists what it will not install under one line, indented, wrapping as it goes;
     # a lock is one reason, the Pi's boot firmware being locked (decisions.md).
@@ -405,6 +424,8 @@
       changed_when: false
       when: not ansible_check_mode
 
+    # failed_when: false, so a failure here still reaches the report; the rpm_ok fact below
+    # carries it into the report and the last check.
     - name: Read the declared packages still missing
       ansible.builtin.command:
         argv: "{{ ['rpm', '-q', '--whatprovides', '--queryformat', ''] + declared_packages }}"
@@ -423,6 +444,9 @@
         upd_tunnel_ok: "{{ upd_ready.rc | default(1) == 0 and ((upd_ready.stdout | default('{}') | from_json).readyConnections | default(0)) > 0 }}"
         upd_tailnet_ok: "{{ upd_tailnet.rc | default(1) == 0 }}"
         upd_still_missing: "{{ (upd_rpm_after.stdout | default('') ~ '\n' ~ upd_rpm_after.stderr | default('')) | regex_findall('no package provides (\\S+)') }}"
+        upd_rpm_ok: >-
+          {{ upd_rpm_after.rc | default(1) == 0 or
+             (upd_rpm_after.stdout | default('') ~ upd_rpm_after.stderr | default('')) is search('no package provides') }}
 
     - name: Print what changed, and what is next
       # changed_when: true, or display_ok_hosts = False in ansible.cfg hides the report this
@@ -442,8 +466,10 @@
               ('Every package in leap/packages was already installed.' if not upd_missing else
                ('Would install from leap/packages: ' if ansible_check_mode else 'Installed from leap/packages: ')
                ~ upd_missing | join(' ') ~ '.')] +
-             ([] if ansible_check_mode or not upd_still_missing else
-              ['STILL MISSING after the reboot: ' ~ upd_still_missing | join(' ') ~ '.']) +
+             ([] if ansible_check_mode else
+              ['rpm could not read the packages after the reboot: ' ~ (upd_rpm_after.stderr | default('') | trim or 'no reason given') ~ '.']
+                if not upd_rpm_ok | bool else
+              ['STILL MISSING after the reboot: ' ~ upd_still_missing | join(' ') ~ '.'] if upd_still_missing else []) +
              ([] if ansible_check_mode else
               ['Ways in: NOT CHECKED (-e ways_in_check=false).' if not ways_in_check | bool else
                'Ways in: the tunnel ' ~ ('serving' if upd_tunnel_ok | bool else 'NOT SERVING') ~ ', the tailnet ' ~
@@ -462,6 +488,7 @@
           - upd_now.cloudflared | default('') == pins.cloudflared_version
           - upd_now.compose | default('') == pins.compose_version
           - upd_still_missing | length == 0
+          - upd_rpm_ok | bool
         fail_msg: >-
           {{ inventory_hostname }} came back, but not whole; the report above says which
           part. The update is in place: `systemctl status <unit>` there says why a unit
