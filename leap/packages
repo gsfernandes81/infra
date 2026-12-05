@@ -26,3 +26,4 @@ rsync
 tailscale
 zram-generator
 make
+usbutils            # lsusb -t: the USB tree, which bridge each drive sits behind
