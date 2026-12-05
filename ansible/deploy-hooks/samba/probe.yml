@@ -1,0 +1,35 @@
+---
+# samba's check after a redeploy, included by playbooks/_deploy-compose-one.yml once the
+# container is up and healthy, which already proves smbd answers SMB3 on 127.0.0.1.
+#
+# What this adds is the decision in deployments/samba/README.md: the LAN only. The firewall's
+# port is open on tailscale0 as well, so smb.conf's interface list is the only thing
+# keeping the share off the tailnet, and a wildcard bind would pass every other check.
+
+- name: Read the sockets on port 445 on {{ dep.host }}
+  ansible.builtin.command:
+    cmd: ss -Hltn sport = :445
+  register: samba_sockets
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ dep.host }}"
+
+- name: Check smbd listens on the LAN and loopback only
+  # Local address is ss's fourth column. `[.]`, not a backslash, for a literal dot: a
+  # backslash here reaches Jinja as an escape. IPv6 addresses are matched without their
+  # brackets, since `[[]` makes Python warn of a nested set.
+  vars:
+    samba_local: "{{ samba_sockets.stdout_lines | map('split') | map(attribute=3) | list }}"
+    samba_lan: "{{ samba_local | reject('match', '127[.]') | difference(['[::1]:445']) }}"
+  ansible.builtin.assert:
+    that:
+      - "'127.0.0.1:445' in samba_local"
+      - samba_local | intersect(['0.0.0.0:445', '*:445', '[::]:445']) | length == 0
+      - samba_local | select('search', '^100[.]|fd7a:115c:a1e0:') | list | length == 0
+      - samba_lan | length > 0
+    fail_msg: >-
+      smbd on {{ dep.host }} listens on {{ samba_local }}. It should be 127.0.0.1:445 and
+      the LAN address, and never a wildcard or a tailnet address (100.x, fd7a:115c:a1e0:).
+      No LAN address means smb.conf's interfaces matched no interface: read `ip -br link`
+      on {{ dep.host }}. Stop it with `sudo docker compose stop` in {{ dep_dir }}.
+    success_msg: "smbd listens on {{ samba_local | join(', ') }}"

@@ -1,0 +1,31 @@
+---
+# samba's check before the .env check and the plan, included by
+# playbooks/_deploy-compose-one.yml (the contract: server-deploy-compose.yml's header).
+# It writes nothing, so it runs the same under --check.
+#
+# /media/backup/samba is a btrfs subvolume. Docker makes a missing bind-mount source as a
+# plain root-owned directory, so an `up` before the owner makes the subvolume would put the
+# share's data loose in the array's top level, where deleting it later is an `rm -rf` and
+# not a `btrfs subvolume delete`. The subvolume is made by hand (deployments/samba/README.md).
+# A locked array fails this too: /media/backup is then an empty directory on the root.
+
+- name: Read whether /media/backup/samba is a subvolume
+  # rc 1 for a plain directory, a missing path or a locked array alike; all three stop here.
+  ansible.builtin.command:
+    cmd: btrfs subvolume show /media/backup/samba
+  register: samba_subvol
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  become: true
+  delegate_to: "{{ dep.host }}"
+
+- name: Check /media/backup/samba is a subvolume
+  ansible.builtin.assert:
+    that: samba_subvol.rc == 0
+    fail_msg: >-
+      /media/backup/samba on {{ dep.host }} is not a btrfs subvolume
+      ({{ samba_subvol.stderr | default('') | trim }}). If the array is locked, unlock it
+      first (server-unlock-arrays.yml). Otherwise make the subvolume by hand,
+      deployments/samba/README.md, step 1. Nothing was started.
+    success_msg: "/media/backup/samba is a subvolume"

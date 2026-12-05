@@ -3113,6 +3113,26 @@ Ansible Vault (chosen 2026-08-21), SOPS with age and anything else are all open 
   carried (no `docs` metapackage, iptables named against apk's orphan reclaim) was
   Alpine's, and is in git history.
 
+## A trial SMB share on `three`, for a Mac on its LAN
+
+**Decided 2026-12-05** (the owner), to try a deployment that may not stay.
+
+- **The LAN only, not the tailnet.** The owner's choice: the client is a MacBook on
+  `three`'s own network. smbd runs on the host's network and binds the LAN interfaces by
+  name (`en*`, `eth*`, `wl*`) and loopback, because `three`'s LAN address comes from DHCP and
+  a published port would need it written down. firewalld's `public` zone opens 445/tcp, and
+  that zone also covers `tailscale0`, which is in no zone, so the bind is what keeps the
+  share off the tailnet; the deploy's probe checks it.
+- **SMB3 at least**, which the Mac speaks; `server min protocol = SMB3`.
+- **Its data is its own subvolume, `/media/backup/samba`**, made by hand on the array's
+  first drive, before the second is formatted, and not by `make-backup`, because it is a
+  trial. Removing it is one `btrfs subvolume delete`. The deploy's preflight refuses to start
+  without it, since Docker would make a plain directory in its place.
+- **`dockurr/samba`, with the repo's `smb.conf` mounted over the image's.** Of the three
+  maintained images, it had the newest Samba (4.23.10) and a script that steps aside when
+  given a config, so the bytes smbd reads are the reviewed file. It still makes the user
+  and sets the password from the environment at each start.
+
 ## From the management plane, moved 2026-11-20
 
 **Moved here on 2026-11-20**, when `docs/management-plane.md` was cut to its phase table and

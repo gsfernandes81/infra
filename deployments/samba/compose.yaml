@@ -1,0 +1,45 @@
+# A trial SMB share on three, for a MacBook on three's own LAN (README.md). Temporary: the
+# README's last section takes it down again, firewall and subvolume included.
+#
+# Its data is the subvolume /media/backup/samba on the encrypted array, made by hand before
+# the first deploy (README.md); the deploy's preflight hook refuses to start without it,
+# since Docker would otherwise make a plain directory there as root. Like Syncthing's, it is
+# up only while the array is unlocked (hosts/three/leap/system/docker-backup.conf).
+#
+# The config is smb.conf beside this file, mounted whole, so the image's script generates
+# none: SMB3 at least, macOS's extensions, and the LAN interfaces only.
+name: samba
+
+services:
+  samba:
+    image: dockurr/samba:4.23.10@sha256:2a0452a12b7a244a22f18d0f233101bb8d4952b5500ae263905e3b9dad3bf2ae
+    container_name: samba
+    environment:
+      # The image's script makes this user at each start, with this uid and gid, and sets its
+      # Samba password from PASS. 1000 is gavin on three, as Syncthing's PUID is, so the
+      # files are gavin's on the host too.
+      - USER=gavin
+      - UID=1000
+      - GID=1000
+      - PASS=${SMB_PASSWORD:?write SMB_PASSWORD to this directory's .env on three (README.md)}
+    volumes:
+      - /media/backup/samba:/shared
+      # `z` for SELinux, as calibre-web's cloudflared.yml: Leap refuses a container any file
+      # in a home directory otherwise. The array needs none; its mount sets the context.
+      - ./smb.conf:/etc/samba/smb.conf:ro,z
+    # The host's network, so smbd can bind the LAN interfaces by name (smb.conf) and not
+    # tailscale0. A published port would need the LAN address, which DHCP gives.
+    network_mode: host
+    restart: unless-stopped
+    # The image's own check asks `localhost`, which can resolve to ::1, where smbd does not
+    # listen (smb.conf binds 127.0.0.1).
+    healthcheck:
+      test: ["CMD", "smbclient", "-L", "//127.0.0.1", "-N", "-m", "SMB3"]
+      interval: 1m
+      timeout: 15s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: '1'
+          memory: '128M'

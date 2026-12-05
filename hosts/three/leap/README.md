@@ -122,6 +122,7 @@ drive in use. It writes LUKS2 with Adiantum, labelled `backup-luks`, which
 | `immich/state/` | `pulled`: what the last good pull copied | the backup user's, 700 |
 | `immich/last-pulled` | what the last snapshot holds | root's |
 | `syncthing/` | subvolume: Syncthing's data and identity | gavin's |
+| `samba/` | subvolume: the trial SMB share's data, made by hand and not by `make-backup` ([`deployments/samba/README.md`](../../../deployments/samba/README.md)) | gavin's |
 
 The array made on 2026-11-18 was made by `make-backup`'s first version, `make-mirror`, under
 the names "mirror" had until 2026-11-20 (`mirror-luks`, `/media/mirror`), and holds the push's

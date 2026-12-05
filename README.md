@@ -82,7 +82,7 @@ docs/                  read these
 |---|---|---|---|
 | `one` | Pi 4, 8 GB | torrents, send2ereader (own tunnel and sidecar, cut over 2026-10-25, owner-reported; its README); calibre-web **started 2026-10-25, owner-reported** (own tunnel, sidecar; its README is the setup); garmin-mcp **deployed 2026-10-24** (Garmin Connect MCP for claude.ai: its read tools plus five workout and activity-notes writes; own tunnel, sidecar, deployed by Ansible — its README); ionic-traces **stopped by decision**, and since 2026-10-25 no longer placed under `hosts/one/` — its exited containers and data remain on `one`, its files in `deployments/` | yes, Leap |
 | `zero` | Pi 5 | Immich (+ db, ml, redis), Syncthing — **all critical, remote**; pearl-wallet **deployed 2026-10-30, owner-reported** (Pearl's Oyster wallet alone, on the light client, for pool payouts; created by hand, then deployed by Ansible — its README) | yes |
-| `three` | Pi 4, 1 GB, Argon EON — off-site, Singapore | the backup: pulls Immich from `zero`'s snapshots over Tailscale as an unprivileged user and snapshots its copy, on an array **LUKS-encrypted and unlocked by hand** each boot; `syncthing-three` for devices in Asia | yes, Leap |
+| `three` | Pi 4, 1 GB, Argon EON — off-site, Singapore | the backup: pulls Immich from `zero`'s snapshots over Tailscale as an unprivileged user and snapshots its copy, on an array **LUKS-encrypted and unlocked by hand** each boot; `syncthing-three` for devices in Asia; `samba`, **a trial** SMB share for a Mac on its LAN (its README) | yes, Leap |
 | `two` | Pi 1 B+, armv6, ~475 MB | destiny-director (**test** bot + its Postgres) **stopped 2026-10-25, files kept** ([#11](https://github.com/gsfernandes81/infra/issues/11)); lifeboat duties **planned, not built** | stays on Alpine |
 
 `one` and `three` run **openSUSE Leap 16.1 Immutable** (the November 2026 visit); `zero`'s move is phase 12, and `two` stays on Alpine — see [roadmap](docs/roadmap.md).
@@ -123,7 +123,7 @@ exists, and the first run of it found exactly that on `one`.
 |---|---|
 | `one` | **8080** qBittorrent (via gluetun) · ~~**7777** ionic-traces~~ — **stopped**, see [`decisions.md`](docs/decisions.md) § *From the management plane* · **8384/22000** syncthing · *the dev containers publish nothing — `ssh dev`, or `make shell` on one* · *send2ereader, calibre-web and garmin-mcp publish nothing — each is reached only through its own tunnel's sidecar* |
 | `zero` | **2283** Immich · **8384/22000** syncthing · *pearl-wallet publishes nothing; its RPC is on the container's own loopback* |
-| `three` | **none published** — `syncthing-three` on host networking (its GUI bound to loopback); the backup pull is a tailnet/ssh + snapper service, not a port. See `deployments/syncthing-three/compose.yaml` |
+| `three` | **none published** — `syncthing-three` on host networking (its GUI bound to loopback); **445** `samba`, on host networking, bound to the LAN interfaces and loopback only; the backup pull is a tailnet/ssh + snapper service, not a port. See `deployments/syncthing-three/compose.yaml` and `deployments/samba/smb.conf` |
 | `two` | **none published** — the bot's web UI (8080) and break-glass sshd (2222) exist inside the container and are deliberately not mapped. See the commented `ports:` block in `deployments/destiny-director/compose.yaml` |
 
 The Syncthings and `torrent` are on **host or shared networking**, so `docker ps` shows
