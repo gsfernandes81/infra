@@ -4,7 +4,7 @@ services:
     # Pinned by digest to the build running on 2026-10-25, which no version tag points at
     # any more (`latest` has moved on twice), so `latest` here is a label and the digest is
     # the image. Moving to a version tag is a deliberate bump of the VPN container.
-    image: qmcgaw/gluetun:latest@sha256:a70a461a9c86966193f543009cfedf57e51d2f4880f0d834d7b3c0091c9250d1
+    image: qmcgaw/gluetun:latest@sha256:ebc2f52f2a7bd31fa48f37fb68be2bd56718280171e1a6b6393f1fb168afef5c
     restart: always
     cap_add:
       - NET_ADMIN
