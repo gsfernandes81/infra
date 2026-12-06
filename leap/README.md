@@ -1,8 +1,6 @@
 # leap
 
-How a host moves to openSUSE Leap 16.1 Immutable
-([`docs/decisions.md`](../docs/decisions.md) § *Two OSes in the end state*): one USB stick,
-made on the host's old Alpine system, that the new system reads once at its first boot.
+How a host moves to openSUSE Leap 16.1 Immutable ([`docs/decisions.md`](../docs/decisions.md) § *Two OSes in the end state*): one USB stick, made on the host's old Alpine system, that the new system reads once at its first boot.
 
 | File | What it is |
 |---|---|
@@ -25,34 +23,22 @@ Each host's own part is in `hosts/<host>/leap/`:
 
 ## Making the stick
 
-On the host's old system, from its checkout, with the stick plugged in, and with every
-deployment that uses a listed volume stopped (`make-stick` refuses otherwise):
+On the host's old system, from its checkout, with the stick plugged in, and with every deployment that uses a listed volume stopped (`make-stick` refuses otherwise):
 
 ```fish
 cd ~/infra; and git pull
 sudo leap/make-stick one /dev/sdX
 ```
 
-It refuses a device that is not a whole USB disk, one that is mounted, one over 256G, a
-host directory with a `FILL-FROM-` placeholder left in it, and a carry-over with anything
-missing, among them a root password, which the console needs. It asks for the device name
-before it erases anything.
+It refuses a device that is not a whole USB disk, one that is mounted, one over 256G, a host directory with a `FILL-FROM-` placeholder left in it, and a carry-over with anything missing, among them a root password, which the console needs. It asks for the device name before it erases anything.
 
 ### A new host
 
 A host with no old system, `three` first, gets its stick from `make-stick --new <host>
 <device>`, run on any Alpine host of the fleet. It makes the new host's ssh host key on the
-stick and prints its fingerprint, asks for the new host's root password, and takes gavin's
-password hash and `authorized_keys` from the box it runs on. It carries no tunnel
-credentials, `.env`, secrets directory or volume, and refuses a host whose directory has a
-tunnel config or a volume list, since such a host has an old system to build on. The new
-host's tunnel is made after its first boot, by `server-create-host-tunnel.yml`; until its
-config is installed, the host's `cloudflared` unit is skipped by a condition.
-[`hosts/three/leap/README.md`](../hosts/three/leap/README.md) has `three`'s steps.
+stick and prints its fingerprint, asks for the new host's root password, and takes gavin's password hash and `authorized_keys` from the box it runs on. It carries no tunnel credentials, `.env`, secrets directory or volume, and refuses a host whose directory has a tunnel config or a volume list, since such a host has an old system to build on. The new host's tunnel is made after its first boot, by `server-create-host-tunnel.yml`; until its config is installed, the host's `cloudflared` unit is skipped by a condition. [`hosts/three/leap/README.md`](../hosts/three/leap/README.md) has `three`'s steps.
 
-The stick holds an ext4 filesystem labelled `combustion`. Everything is under
-`combustion/`, because Combustion copies that directory alone and runs the script from the
-copy:
+The stick holds an ext4 filesystem labelled `combustion`. Everything is under `combustion/`, because Combustion copies that directory alone and runs the script from the copy:
 
 ```
 combustion/script            the host's script
@@ -64,37 +50,15 @@ combustion/carry/            the carry-over: ssh host keys, root's and gavin's p
                              (a new host's: its new host key, the hashes and the keys only)
 ```
 
-**The stick then holds live secrets.** Keep it with the other secret-bearing media, and
-once the new system is proven, erase it whole, never by deleting files, which flash keeps:
-`blkdiscard`, or `blkdiscard -z`, which writes zeros, on the many sticks that cannot
-discard (`plans/visit-runbook.md` § Writing a card, and erasing a stick).
+**The stick then holds live secrets.** Keep it with the other secret-bearing media, and once the new system is proven, erase it whole, never by deleting files, which flash keeps: `blkdiscard`, or `blkdiscard -z`, which writes zeros, on the many sticks that cannot discard (`plans/visit-runbook.md` § Writing a card, and erasing a stick).
 
 ## What the first boot does
 
-Combustion runs the script twice. First with `--prepare`, in the initramfs before any
-network is up: the host's NetworkManager profile goes in there, so the network Combustion
-brings up for the packages already uses the host's own address rather than a DHCP lease.
-Then for real, in the new system, in order: sets the clock from a plain-HTTP answer's
-`Date` header (a Pi has no clock, and HTTPS refuses certificates from the future), checks
-the carry-over, sets the hostname, installs the packages (Tailscale's from
-its own repository, openSUSE's `docker-compose` locked out, the Pi's boot firmware locked), installs `cloudflared` and
-Compose from their pinned downloads after checking each SHA-256, sets root's password,
-makes `gavin` with his old uid and gid, his password and his keys, installs the old ssh
-host keys and every file in `system/`, makes the `/media` mountpoints, appends the fstab
-entries, enables the units, masks the update timer, turns off the reboot strategy, keeps
-sshd, the network, `cloudflared`, `tailscaled` and logins up in rescue mode, clones this
-repository into `~gavin/infra` with each deployment's `.env`, and leaves the volume tar
-files in `/root/volumes` for the runbook to restore once Docker runs.
+Combustion runs the script twice. First with `--prepare`, in the initramfs before any network is up: the host's NetworkManager profile goes in there, so the network Combustion brings up for the packages already uses the host's own address rather than a DHCP lease. Then for real, in the new system, in order: sets the clock from a plain-HTTP answer's `Date` header (a Pi has no clock, and HTTPS refuses certificates from the future), checks the carry-over, sets the hostname, installs the packages (Tailscale's from its own repository, openSUSE's `docker-compose` locked out, the Pi's boot firmware locked), installs `cloudflared` and Compose from their pinned downloads after checking each SHA-256, sets root's password, makes `gavin` with his old uid and gid, his password and his keys, installs the old ssh host keys and every file in `system/`, makes the `/media` mountpoints, appends the fstab entries, enables the units, masks the update timer, turns off the reboot strategy, keeps sshd, the network, `cloudflared`, `tailscaled` and logins up in rescue mode, clones this repository into `~gavin/infra` with each deployment's `.env`, and leaves the volume tar files in `/root/volumes` for the runbook to restore once Docker runs.
 
-A failed step stops the script, and Combustion then leaves the image unconfigured rather
-than half-configured. Everything the script prints is also kept in
-`/var/log/infra-firstboot.log`, which survives a failed run: with no screen to hand, a raw
-search of the card for `firstboot:` reads it.
+A failed step stops the script, and Combustion then leaves the image unconfigured rather than half-configured. Everything the script prints is also kept in `/var/log/infra-firstboot.log`, which survives a failed run: with no screen to hand, a raw search of the card for `firstboot:` reads it.
 
-**If the first boot never answers ssh** (it answers ping on its address, but port 22 is
-refused): the script stopped. Read its log off the card on `two`, through the card reader
-(`plans/visit-runbook.md` § Writing a card, and erasing a stick), by a raw search, since
-the reader cannot mount a card the first boot grew:
+**If the first boot never answers ssh** (it answers ping on its address, but port 22 is refused): the script stopped. Read its log off the card on `two`, through the card reader (`plans/visit-runbook.md` § Writing a card, and erasing a stick), by a raw search, since the reader cannot mount a card the first boot grew:
 
 ```fish
 # on two: search the card's root partition for the first boot's log lines, detached, into a file; put the card's device in place of sdX
@@ -105,39 +69,19 @@ sudo sh -c "setsid nohup sh -c 'dd if=/dev/sdX2 bs=4M count=1536 2>/dev/null | s
 
 ## What it does not do
 
-It does not join the tailnet, which needs the owner's login (`sudo tailscale up
---advertise-tags=tag:fleet --accept-dns=false`), and it does not start a deployment: those
-are the visit's runbook, after the box answers.
+It does not join the tailnet, which needs the owner's login (`sudo tailscale up --advertise-tags=tag:fleet --accept-dns=false`), and it does not start a deployment: those are the visit's runbook, after the box answers.
 
 ## What the November visit's first boots taught
 
-Found on `one` and `three`, 2026-11-18, and kept here because the next Leap first boot
-(`zero`, phase 12) meets them again.
+Found on `one` and `three`, 2026-11-18, and kept here because the next Leap first boot (`zero`, phase 12) meets them again.
 
-- **A first boot with a data disk missing is fatal, despite `nofail`.** Combustion always
-  leaves `/etc/selinux/.autorelabel` in the new snapshot, and microos-tools'
-  `selinux-autorelabel-generator` then makes one relabel unit per fstab entry, with
-  `RequiresMountsFor=` and required by `local-fs.target`, ignoring `nofail`. It skips only
-  `noauto`, `x-systemd.automount` and `_netdev` entries, so `three`'s `noauto` array is
-  safe. The boot goes to emergency mode before `systemd-machine-id-commit`, so the next
-  boot is a first boot again and Combustion re-runs on the finished snapshot. `one` met it
-  when its SSD was not seen through a USB link. The same holds on any later boot that
-  relabels. Options, for phase 12: the disk attached as a precondition (what the visit
-  did), native `.mount` units for the data disks, or a report to microos-tools.
-- **The Pi image's initramfs has no Wi-Fi** (no `brcmfmac`, firmware, `wpa_supplicant` or
-  NetworkManager's Wi-Fi plugin, per build 3.17's initrd listing), so a first boot needs a
-  wired LAN on `192.168.86.0/24`.
-- **On a Pi, health-checker clears its flag:** `grub2-editenv - list` is empty after the
-  first boot. **The system's journal starts at the image's build date** until the clock
-  syncs, so early boot lines read 19 August, and `uptime` can read months for the same
-  reason. Tailscale 1.104.7 was signed by `458ca832957f5868`.
+- **A first boot with a data disk missing is fatal, despite `nofail`.** Combustion always leaves `/etc/selinux/.autorelabel` in the new snapshot, and microos-tools' `selinux-autorelabel-generator` then makes one relabel unit per fstab entry, with `RequiresMountsFor=` and required by `local-fs.target`, ignoring `nofail`. It skips only `noauto`, `x-systemd.automount` and `_netdev` entries, so `three`'s `noauto` array is safe. The boot goes to emergency mode before `systemd-machine-id-commit`, so the next boot is a first boot again and Combustion re-runs on the finished snapshot. `one` met it when its SSD was not seen through a USB link. The same holds on any later boot that relabels. Options, for phase 12: the disk attached as a precondition (what the visit did), native `.mount` units for the data disks, or a report to microos-tools.
+- **The Pi image's initramfs has no Wi-Fi** (no `brcmfmac`, firmware, `wpa_supplicant` or NetworkManager's Wi-Fi plugin, per build 3.17's initrd listing), so a first boot needs a wired LAN on `192.168.86.0/24`.
+- **On a Pi, health-checker clears its flag:** `grub2-editenv - list` is empty after the first boot. **The system's journal starts at the image's build date** until the clock syncs, so early boot lines read 19 August, and `uptime` can read months for the same reason. Tailscale 1.104.7 was signed by `458ca832957f5868`.
 
 ## After the first boot: the named volumes
 
-A named volume lives in Docker's store, which the new system starts empty, so each one the
-host lists in `volumes` came across as a tar file and waits in `/root/volumes`. Restore it
-before the deployment's first `up`, under the name and labels Compose gives its own, so
-Compose adopts it rather than warning that it did not create it. For `one`, after `ssh one`:
+A named volume lives in Docker's store, which the new system starts empty, so each one the host lists in `volumes` came across as a tar file and waits in `/root/volumes`. Restore it before the deployment's first `up`, under the name and labels Compose gives its own, so Compose adopts it rather than warning that it did not create it. For `one`, after `ssh one`:
 
 ```fish
 # restore garmin-mcp's token volume, before garmin-mcp's first deploy; one chained line, so a
@@ -145,14 +89,9 @@ Compose adopts it rather than warning that it did not create it. For `one`, afte
 sudo docker volume create --label com.docker.compose.project=garmin-mcp --label com.docker.compose.volume=garmin-tokens garmin-mcp_garmin-tokens; and sudo tar --numeric-owner -C (sudo docker volume inspect -f '{{.Mountpoint}}' garmin-mcp_garmin-tokens) -xpf /root/volumes/garmin-mcp_garmin-tokens.tar; and sudo docker run --rm -v garmin-mcp_garmin-tokens:/v:ro docker.io/library/alpine:3.22 ls -la /v; and sudo rm /root/volumes/garmin-mcp_garmin-tokens.tar
 ```
 
-The listing it prints is the volume as the container will see it; the tar is deleted only
-after that read succeeds. `--numeric-owner` restores each file's owner by number, as Alpine
-recorded it, whatever names Leap gives those numbers.
+The listing it prints is the volume as the container will see it; the tar is deleted only after that read succeeds. `--numeric-owner` restores each file's owner by number, as Alpine recorded it, whatever names Leap gives those numbers.
 
-The project and volume labels are the deployment's `name:` and the volume's key in its
-`compose.yaml`; the volume's name is the two joined by `_`. The simulation runs the same
-commands, in bash under `set -e`, which stops at a failed step as the chain does, and reads
-the volume back through a container.
+The project and volume labels are the deployment's `name:` and the volume's key in its `compose.yaml`; the volume's name is the two joined by `_`. The simulation runs the same commands, in bash under `set -e`, which stops at a failed step as the chain does, and reads the volume back through a container.
 
 ## Updating a host, and moving a pin
 
@@ -164,25 +103,15 @@ cd ~/infra/ansible
 ansible-playbook playbooks/server-update-leap.yml -e target=one -K
 ```
 
-It asks before it reboots, reports any update a lock held back and the Compose openSUSE
-offers, and is done only once the box answers over the tunnel and the tailnet. Its header
-says each step. `--check` reads and reports and changes nothing.
+It asks before it reboots, reports any update a lock held back and the Compose openSUSE offers, and is done only once the box answers over the tunnel and the tailnet. Its header says each step. `--check` reads and reports and changes nothing.
 
-A package is added to every host by a commit to `packages`, then that play. It installs any
-package on the list that the host lacks into the same snapshot as the update, so one reboot
-brings in both. A second `transactional-update` before the reboot would build from the
-running system and drop the first's changes, which is why there is no separate package
-play.
+A package is added to every host by a commit to `packages`, then that play. It installs any package on the list that the host lacks into the same snapshot as the update, so one reboot brings in both. A second `transactional-update` before the reboot would build from the running system and drop the first's changes, which is why there is no separate package play.
 
-`cloudflared` and Compose are pinned binaries in `/usr/local`, outside every snapshot. A pin
-moves by a commit to `pins`, with the version and both architectures' SHA-256 from the
-project's own release page, then that play. The play keeps the binary it replaces:
-`/usr/local/lib/cloudflared.previous` and `/usr/local/lib/docker/docker-compose.previous`.
+`cloudflared` and Compose are pinned binaries in `/usr/local`, outside every snapshot. A pin moves by a commit to `pins`, with the version and both architectures' SHA-256 from the project's own release page, then that play. The play keeps the binary it replaces: `/usr/local/lib/cloudflared.previous` and `/usr/local/lib/docker/docker-compose.previous`.
 
 ### By hand
 
-When the play cannot run, on the box, with the version and the SHA-256 from the project's
-own release page (for Compose, the release's `.sha256` asset):
+When the play cannot run, on the box, with the version and the SHA-256 from the project's own release page (for Compose, the release's `.sha256` asset):
 
 ```fish
 # move Compose to a new release, keeping the old one beside, not in, the plugin directory;
@@ -193,29 +122,12 @@ echo "$sum  /tmp/docker-compose" | sha256sum -c -; and sudo cp -p /usr/local/lib
 docker compose version
 ```
 
-The previous binary is kept in `/usr/local/lib/docker/`, not in `cli-plugins/`, where Docker
-would read any `docker-*` file as a plugin. Going back is the same `install` from there.
-`cloudflared` moves the same way, at `/usr/local/bin/cloudflared`, its previous kept at
-`/usr/local/lib/cloudflared.previous`, followed by `sudo systemctl restart cloudflared`, which is the tunnel: do it over Tailscale, not through the
-tunnel itself (AGENTS.md § Changing the thing you are connected through): from a device on
-the tailnet, or at the console, since the phone's one VPN slot is taken.
+The previous binary is kept in `/usr/local/lib/docker/`, not in `cli-plugins/`, where Docker would read any `docker-*` file as a plugin. Going back is the same `install` from there. `cloudflared` moves the same way, at `/usr/local/bin/cloudflared`, its previous kept at `/usr/local/lib/cloudflared.previous`, followed by `sudo systemctl restart cloudflared`, which is the tunnel: do it over Tailscale, not through the tunnel itself (AGENTS.md § Changing the thing you are connected through): from a device on the tailnet, or at the console, since the phone's one VPN slot is taken.
 
 ## How it is tested
 
-`sim/microos/run-host.sh` boots each host's real script in a Leap VM, from a stick laid out
-as `make-stick` lays it out, with stand-ins for the carry-over and the host's disks, and
-checks the box it makes ([`sim/microos/README.md`](../sim/microos/README.md)). `make-stick`
-itself reads a live Alpine host, so CI does not run it.
+`sim/microos/run-host.sh` boots each host's real script in a Leap VM, from a stick laid out as `make-stick` lays it out, with stand-ins for the carry-over and the host's disks, and checks the box it makes ([`sim/microos/README.md`](../sim/microos/README.md)). `make-stick` itself reads a live Alpine host, so CI does not run it.
 
-That VM is x86_64, so `.github/workflows/pi-image.yml` covers what it cannot. Its `image`
-job downloads the Pi image `pins` names, checks its SHA-256 and inspects it read-only with
-`sim/pi-image/inspect.sh`: whether the initrd carries Combustion, which Wi-Fi firmware and
-packages the image has, what is on its FAT partition and its partition table. It does the
-same for the newest build openSUSE publishes, once that is not the pinned one. It reports
-ANSWER lines and fails only when a download or checksum fails; a pinned build openSUSE has
-since withdrawn is reported, since the pin records the copy kept on `two`. It runs when
-`pins`, the script or the workflow changes.
+That VM is x86_64, so `.github/workflows/pi-image.yml` covers what it cannot. Its `image` job downloads the Pi image `pins` names, checks its SHA-256 and inspects it read-only with `sim/pi-image/inspect.sh`: whether the initrd carries Combustion, which Wi-Fi firmware and packages the image has, what is on its FAT partition and its partition table. It does the same for the newest build openSUSE publishes, once that is not the pinned one. It reports ANSWER lines and fails only when a download or checksum fails; a pinned build openSUSE has since withdrawn is reported, since the pin records the copy kept on `two`. It runs when `pins`, the script or the workflow changes.
 
-`.github/workflows/leap-pins.yml` downloads both architectures' `cloudflared` and Compose
-and fails when one differs from its SHA-256 in `pins`, or when `plans/visit-runbook.md`
-quotes another image or names another build. It runs when `pins` or the runbook changes.
+`.github/workflows/leap-pins.yml` downloads both architectures' `cloudflared` and Compose and fails when one differs from its SHA-256 in `pins`, or when `plans/visit-runbook.md` quotes another image or names another build. It runs when `pins` or the runbook changes.

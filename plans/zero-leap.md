@@ -1,112 +1,50 @@
 # `zero` moves to Leap 16.1 Immutable
 
-A design from 2026-11-20, approved by the owner on 2026-11-24. It moves
-`zero` from Alpine to openSUSE Leap 16.1 in its Immutable mode, as `one` and `three` moved
-at the November visit. When it is done its reasoning moves to
-[`docs/decisions.md`](../docs/decisions.md) and this file is deleted.
+A design from 2026-11-20, approved by the owner on 2026-11-24. It moves `zero` from Alpine to openSUSE Leap 16.1 in its Immutable mode, as `one` and `three` moved at the November visit. When it is done its reasoning moves to [`docs/decisions.md`](../docs/decisions.md) and this file is deleted.
 
-**Approved 2026-11-24; the move waits until the owner is back from Singapore.** The repo
-work needs no box and is built on the branch `zero-leap` meanwhile (§ *The build*). The
-bench boot and the day each wait for the owner's word. Calls marked *agent's call* are the
-design's own and the owner can overturn any of them. Phase 12 in
-`docs/management-plane.md`, ordered after 10 and 11.
+**Approved 2026-11-24; the move waits until the owner is back from Singapore.** The repo work needs no box and is built on the branch `zero-leap` meanwhile (§ *The build*). The bench boot and the day each wait for the owner's word. Calls marked *agent's call* are the design's own and the owner can overturn any of them. Phase 12 in `docs/management-plane.md`, ordered after 10 and 11.
 
 ## The owner's calls, 2026-11-20
 
-1. **The day:** the owner is at `zero` with two things ready, a new SD card with Leap and
-   a USB stick for Combustion. They boot `zero` from the new card, finish over ssh, and it
-   is done.
-2. **The way back** is the Alpine card, untouched. So the move writes nothing the Alpine
-   system cannot read on its next boot.
-3. **Go or no-go is decided when it is ready.** A no-go is acceptable, and nothing is
-   rushed for a date.
+1. **The day:** the owner is at `zero` with two things ready, a new SD card with Leap and a USB stick for Combustion. They boot `zero` from the new card, finish over ssh, and it is done.
+2. **The way back** is the Alpine card, untouched. So the move writes nothing the Alpine system cannot read on its next boot.
+3. **Go or no-go is decided when it is ready.** A no-go is acceptable, and nothing is rushed for a date.
 4. **The gate is a Pi 4's proof, already given** by `one` and `three` (`decisions.md`).
-5. **The dev hub moved to `one` first**, so the infra agent stays up through `zero`'s day
-   and `zero`'s move covers Immich, Syncthing, pearl-wallet and the backup source only
-   (`decisions.md` § *The dev hub runs on `one`*).
-6. **Immich and Syncthing come back first;** the stack is otherwise the same as today,
-   under Docker.
-7. **No new guard for a late array.** Docker's restart loop brings Immich back once the
-   array mounts, proven in the simulation. Quadlets, at phase 17, give each container a
-   systemd unit, where `RequiresMountsFor=` does it directly.
+5. **The dev hub moved to `one` first**, so the infra agent stays up through `zero`'s day and `zero`'s move covers Immich, Syncthing, pearl-wallet and the backup source only (`decisions.md` § *The dev hub runs on `one`*).
+6. **Immich and Syncthing come back first;** the stack is otherwise the same as today, under Docker.
+7. **No new guard for a late array.** Docker's restart loop brings Immich back once the array mounts, proven in the simulation. Quadlets, at phase 17, give each container a systemd unit, where `RequiresMountsFor=` does it directly.
 8. **`zero` keeps its tailnet identity:** its Tailscale state is carried.
-9. **Encryption protection stays off at the move,** with the key file carried on the stick
-   and the stick wiped after the day. Phase 16 turns it on later.
+9. **Encryption protection stays off at the move,** with the key file carried on the stick and the stick wiped after the day. Phase 16 turns it on later.
 10. **Syncthing is reachable on the LAN:** firewalld lets its ports through.
 11. **A bench boot first,** of a minimal image the owner can ssh into and test.
 12. **Build 3.17** of the Pi image.
-13. **snapper runs natively over D-Bus** (2026-11-24): `immich` joins Leap's
-    `SNAPPER_CONFIGS` and Leap's own timers take the snapshots. Set aside: `--no-dbus`
-    from an own timer, as `three` runs it, which has no case on `zero` (§ *snapper*).
-14. **One card instead of card plus stick, tried on the bench** (2026-11-24). If the bench
-    proves it, the day uses one card; if not, the stick (§ *One card*).
+13. **snapper runs natively over D-Bus** (2026-11-24): `immich` joins Leap's `SNAPPER_CONFIGS` and Leap's own timers take the snapshots. Set aside: `--no-dbus` from an own timer, as `three` runs it, which has no case on `zero` (§ *snapper*).
+14. **One card instead of card plus stick, tried on the bench** (2026-11-24). If the bench proves it, the day uses one card; if not, the stick (§ *One card*).
 
 ## What `zero` has that `one` and `three` did not
 
-Each of these is new to a Leap first boot, and each is the reason for a piece of work
-below.
+Each of these is new to a Leap first boot, and each is the reason for a piece of work below.
 
-- **A Pi 5.** No Pi 5 has booted Leap on this fleet. Builds 3.17 and 3.22 carry the
-  Pi 5's device trees and a `[pi5]` section in `config.txt` (CI runs 44271041125 and
-  45458244546). **The initrd has no driver for RP1, the chip the Pi 5's Ethernet sits
-  behind:** it carries `macb`, the PHY, `clk_rp1` and `pinctrl_rp1`, but not `rp1_pci`,
-  which they hang off (`sim/pi-image/inspect.sh`, run 45458244546; the same in 3.17's
-  initrd listing). It has no Wi-Fi either. So a Pi 5's first boot most likely has no
-  network before switch-root, where Combustion runs and the first-boot script sets the
-  clock, installs packages, fetches the pins and clones the repo. The booted system has
-  every driver. The simulation is an x86_64 VM and cannot answer this; the bench boot
-  does, since its script needs no network.
-- **LUKS above bcache, opened at boot from a key file.** The encrypted member is the WD
-  Red Plus, its bcache backing device, then LUKS2 `data-luks-4`, mapping `data-4`, then
-  btrfs devid 4 (`hosts/zero/system/dmcrypt:13-15`). `three`'s LUKS is a passphrase,
-  `noauto`, unlocked over ssh. Nothing on Leap has opened LUKS from a key file, and
-  nothing has stacked it on bcache. bcache-tools' udev rule assembling the devices is
-  proven without LUKS (`plans/microos-cutover.md` § late disks).
-- **A tailnet identity that others depend on.** `three`'s pull reaches `zero` at
-  `100.121.158.58` with `StrictHostKeyChecking yes`
-  (`hosts/three/leap/system/backup-ssh-config`), and `three`'s restore key accepts only
-  that address (`restore-authorized-keys:18`). `one` and `three` joined the tailnet fresh
-  after their first boots. `zero` cannot.
-- **The backup source.** The `backup` user, its forced `rsync --daemon` through `setpriv`,
-  snapper's `immich` config and its hourly snapshots. All installed on Alpine on
-  2026-11-20, none yet on Leap.
-- **gavin at uid 1001.** `one` and `three` are 1000. Syncthing runs as 1000 on `zero`, so
-  `/media/syncthing` is owned by 1000, which on Alpine is an old account named `yes`. No
-  account is made for 1000 on Leap (*agent's call*): Syncthing's container needs none,
-  and Alpine reads the numbers as before.
-- **Array disks on USB.** `make-stick`'s "not a USB disk" guard does not exclude them, and
-  its fstab-UUID guard misses the bcache and LUKS member partitions, so on `zero` only the
-  size cap and the typed confirmation stand between the stick and an array disk.
+- **A Pi 5.** No Pi 5 has booted Leap on this fleet. Builds 3.17 and 3.22 carry the Pi 5's device trees and a `[pi5]` section in `config.txt` (CI runs 44271041125 and 45458244546). **The initrd has no driver for RP1, the chip the Pi 5's Ethernet sits behind:** it carries `macb`, the PHY, `clk_rp1` and `pinctrl_rp1`, but not `rp1_pci`, which they hang off (`sim/pi-image/inspect.sh`, run 45458244546; the same in 3.17's initrd listing). It has no Wi-Fi either. So a Pi 5's first boot most likely has no network before switch-root, where Combustion runs and the first-boot script sets the clock, installs packages, fetches the pins and clones the repo. The booted system has every driver. The simulation is an x86_64 VM and cannot answer this; the bench boot does, since its script needs no network.
+- **LUKS above bcache, opened at boot from a key file.** The encrypted member is the WD Red Plus, its bcache backing device, then LUKS2 `data-luks-4`, mapping `data-4`, then btrfs devid 4 (`hosts/zero/system/dmcrypt:13-15`). `three`'s LUKS is a passphrase, `noauto`, unlocked over ssh. Nothing on Leap has opened LUKS from a key file, and nothing has stacked it on bcache. bcache-tools' udev rule assembling the devices is proven without LUKS (`plans/microos-cutover.md` § late disks).
+- **A tailnet identity that others depend on.** `three`'s pull reaches `zero` at `100.121.158.58` with `StrictHostKeyChecking yes` (`hosts/three/leap/system/backup-ssh-config`), and `three`'s restore key accepts only that address (`restore-authorized-keys:18`). `one` and `three` joined the tailnet fresh after their first boots. `zero` cannot.
+- **The backup source.** The `backup` user, its forced `rsync --daemon` through `setpriv`, snapper's `immich` config and its hourly snapshots. All installed on Alpine on 2026-11-20, none yet on Leap.
+- **gavin at uid 1001.** `one` and `three` are 1000. Syncthing runs as 1000 on `zero`, so `/media/syncthing` is owned by 1000, which on Alpine is an old account named `yes`. No account is made for 1000 on Leap (*agent's call*): Syncthing's container needs none, and Alpine reads the numbers as before.
+- **Array disks on USB.** `make-stick`'s "not a USB disk" guard does not exclude them, and its fstab-UUID guard misses the bcache and LUKS member partitions, so on `zero` only the size cap and the typed confirmation stand between the stick and an array disk.
 
 ## What the paste from `zero` showed, 2026-11-20
 
-- **Subvolume ids on the array:** 278 `media-syncthing`, 281 `immich`, with 282
-  `data/thumbs`, 283 `data/encoded-video` and 284 `.snapshots` nested under it; 279 and
-  280 are the old Immich subvolumes phase 11 deletes. On `sda2`: 256 `var-lib-docker`.
-- **bcache:** `sda1` is the cache (`a3d7a86c…`), `sdb` (`589733f6…`) and `sdc`
-  (`f5ec31d1…`) the backing disks. Today `bcache0` is the plain btrfs member and `bcache1`
-  holds `data-luks-4`; nothing on Leap names either number.
+- **Subvolume ids on the array:** 278 `media-syncthing`, 281 `immich`, with 282 `data/thumbs`, 283 `data/encoded-video` and 284 `.snapshots` nested under it; 279 and 280 are the old Immich subvolumes phase 11 deletes. On `sda2`: 256 `var-lib-docker`.
+- **bcache:** `sda1` is the cache (`a3d7a86c…`), `sdb` (`589733f6…`) and `sdc` (`f5ec31d1…`) the backing disks. Today `bcache0` is the plain btrfs member and `bcache1` holds `data-luks-4`; nothing on Leap names either number.
 - **Tailnet address** `100.121.158.58`, as `three` expects.
-- **The Pi 5's EEPROM:** bootloader of 2025-05-08, `BOOT_ORDER=0xf41` (the SD card, then
-  USB, then again), no `PSU_MAX_CURRENT`. Alpine's `config.txt` sets nothing Pi 5 specific
-  and there is no `usercfg.txt`. So the Leap card needs no `extraconfig.txt` for USB
-  power: the disks already run under these firmware settings. The card boots before the
-  stick by the boot order.
+- **The Pi 5's EEPROM:** bootloader of 2025-05-08, `BOOT_ORDER=0xf41` (the SD card, then USB, then again), no `PSU_MAX_CURRENT`. Alpine's `config.txt` sets nothing Pi 5 specific and there is no `usercfg.txt`. So the Leap card needs no `extraconfig.txt` for USB power: the disks already run under these firmware settings. The card boots before the stick by the boot order.
 - **Two things to look at before the day:**
-  - `~gavin/infra/.claude/` is untracked in `zero`'s host checkout. That checkout was
-    `infra-dev`'s `/workspace` until 2026-10-27, so it may hold session worktrees with
-    commits that exist nowhere else. The fresh clone on Leap would leave them on the
-    Alpine card only. Read `git -C ~/infra worktree list` and the branches in it, and
-    account for each commit as AGENTS.md asks of a diverged checkout, before the stick is
-    made.
-  - An anonymous volume, `294c1145…`, that no compose file names. Phase 10's measure step
-    finds its owner before anything is removed.
+  - `~gavin/infra/.claude/` is untracked in `zero`'s host checkout. That checkout was `infra-dev`'s `/workspace` until 2026-10-27, so it may hold session worktrees with commits that exist nowhere else. The fresh clone on Leap would leave them on the Alpine card only. Read `git -C ~/infra worktree list` and the branches in it, and account for each commit as AGENTS.md asks of a diverged checkout, before the stick is made.
+  - An anonymous volume, `294c1145…`, that no compose file names. Phase 10's measure step finds its owner before anything is removed.
 
 ## The carry-over
 
-What crosses from Alpine to Leap on the stick, and what does not. The third column is the
-design; where it differs from the second, the work is listed under *What `make-stick` and
-the first-boot script need*.
+What crosses from Alpine to Leap on the stick, and what does not. The third column is the design; where it differs from the second, the work is listed under *What `make-stick` and the first-boot script need*.
 
 | Item | Today | For `zero` |
 |---|---|---|
@@ -123,16 +61,11 @@ the first-boot script need*.
 | snapper's snapshots | | nothing to carry; they live on the array |
 | the `~gavin/infra` checkout | cloned fresh from `main` | unchanged; `make-stick` lists any untracked file in it other than `.env`, so nothing is lost silently |
 
-**Where the Tailscale state lands is not proven.** The first-boot script runs inside a
-transactional-update shell that binds only `/root`, `/var/log` and a few `/var` paths, so
-a write to `/var/lib/tailscale` may vanish as writes to `/home` did before
-`mount_subvolumes`. The script mounts `/var` or stages the file and the simulation proves
-it survives the reboot.
+**Where the Tailscale state lands is not proven.** The first-boot script runs inside a transactional-update shell that binds only `/root`, `/var/log` and a few `/var` paths, so a write to `/var/lib/tailscale` may vanish as writes to `/home` did before `mount_subvolumes`. The script mounts `/var` or stages the file and the simulation proves it survives the reboot.
 
 ## The files
 
-Every Leap copy changes its header to `infra-os: leap`, `infra-init: systemd`. The new
-directory is `hosts/zero/leap/`, laid out as `one`'s.
+Every Leap copy changes its header to `infra-os: leap`, `infra-init: systemd`. The new directory is `hosts/zero/leap/`, laid out as `one`'s.
 
 | Alpine file | Leap form |
 |---|---|
@@ -155,260 +88,118 @@ directory is `hosts/zero/leap/`, laid out as `one`'s.
 | none | firewalld: `firewall-offline-cmd --add-service=syncthing` in `combustion/script`, as `three`'s has it (22000 tcp and udp, 21027 udp) |
 | none | `MOVED`, committed on the day once `zero` answers |
 
-**snapper** (the owner's call 13). `three` uses `--no-dbus` because its snapshot follows a
-pull, not a timeline, so Leap's timers have no part in it. `zero`'s snapshots are a plain
-hourly timeline, which is what Leap's timers do. Three consequences, none a reason
-against:
+**snapper** (the owner's call 13). `three` uses `--no-dbus` because its snapshot follows a pull, not a timeline, so Leap's timers have no part in it. `zero`'s snapshots are a plain hourly timeline, which is what Leap's timers do. Three consequences, none a reason against:
 
-- **Cleanup is daily**, not hourly, so up to a day of extra hourly snapshots exists before
-  it runs. That costs little on a filesystem where snapshots share blocks, and it widens
-  the window `three`'s pull has before a snapshot goes (phase 11's `TIMELINE_LIMIT_HOURLY`
-  watch).
-- **No mount check.** With the array missing, `/media/immich` is a bare directory on the
-  read-only root, so the timeline run for `immich` fails and writes nothing. Root's config
-  is unaffected.
-- **SELinux is the one unknown.** Over D-Bus, snapshots are made by `snapperd` in its own
-  confined domain, on a mount labelled `container_file_t`. Nothing on this fleet has run
-  that: `three`'s snapper runs from its own unit, outside `snapperd`. The simulation runs
-  enforcing and checks for a snapshot and for no denial. If `snapperd` is refused, the
-  owner is told, and the fallback is `--no-dbus` from an own timer.
+- **Cleanup is daily**, not hourly, so up to a day of extra hourly snapshots exists before it runs. That costs little on a filesystem where snapshots share blocks, and it widens the window `three`'s pull has before a snapshot goes (phase 11's `TIMELINE_LIMIT_HOURLY` watch).
+- **No mount check.** With the array missing, `/media/immich` is a bare directory on the read-only root, so the timeline run for `immich` fails and writes nothing. Root's config is unaffected.
+- **SELinux is the one unknown.** Over D-Bus, snapshots are made by `snapperd` in its own confined domain, on a mount labelled `container_file_t`. Nothing on this fleet has run that: `three`'s snapper runs from its own unit, outside `snapperd`. The simulation runs enforcing and checks for a snapshot and for no denial. If `snapperd` is refused, the owner is told, and the fallback is `--no-dbus` from an own timer.
 
-The script never runs `snapper create-config`: `.snapshots` exists on the array as
-subvolume 284, and its numbering continues.
+The script never runs `snapper create-config`: `.snapshots` exists on the array as subvolume 284, and its numbering continues.
 
-**The recreate puzzle** (`server-deploy-compose.yml` planning to recreate Immich and
-Syncthing on Alpine, under *Open items*) does not block the move: Leap starts with an
-empty store, so the first deploy creates every container whatever the answer.
+**The recreate puzzle** (`server-deploy-compose.yml` planning to recreate Immich and Syncthing on Alpine, under *Open items*) does not block the move: Leap starts with an empty store, so the first deploy creates every container whatever the answer.
 
-**Deployments.** Immich's binds and Syncthing's are on the array and take the mount's
-`context=`, never `:z`, which would write labels into the data. pearl-wallet's two config
-binds come from the checkout and need `,z`, as the tunnel sidecars did (`decisions.md`,
-calibre-web's row). Immich's `/etc/localtime:ro` bind has no precedent; the simulation
-shows whether SELinux allows it. pearl-wallet's image is built on the box, so it is built
-again on the empty store.
+**Deployments.** Immich's binds and Syncthing's are on the array and take the mount's `context=`, never `:z`, which would write labels into the data. pearl-wallet's two config binds come from the checkout and need `,z`, as the tunnel sidecars did (`decisions.md`, calibre-web's row). Immich's `/etc/localtime:ro` bind has no precedent; the simulation shows whether SELinux allows it. pearl-wallet's image is built on the box, so it is built again on the empty store.
 
-**Docker's store.** Leap's Docker cannot adopt Alpine's store, so `zero` gets a new
-subvolume on `sda2`, as `one` got `var-lib-docker-leap`. It is made under Alpine before
-the day, its id read off and committed (`make-stick` refuses a `FILL-FROM-` placeholder),
-and Alpine's `var-lib-docker` stays for the way back. `sda2` is 64 GiB; phase 10's removal
-of the dev images leaves room for both.
+**Docker's store.** Leap's Docker cannot adopt Alpine's store, so `zero` gets a new subvolume on `sda2`, as `one` got `var-lib-docker-leap`. It is made under Alpine before the day, its id read off and committed (`make-stick` refuses a `FILL-FROM-` placeholder), and Alpine's `var-lib-docker` stays for the way back. `sda2` is 64 GiB; phase 10's removal of the dev images leaves room for both.
 
 ## What `make-stick` and the first-boot script need
 
-- **Carry** the key file, the Tailscale state and the restore key, each with a
-  `check_carry` entry, and refuse when the key file is absent on a host whose `crypttab`
-  names it.
-- **A disk guard for `zero`:** refuse any disk holding a bcache superblock, a LUKS header
-  or a btrfs member, read with `blkid` on the whole disk and on each partition (the
-  backing disks are unpartitioned), before the size cap.
-- **Refuse dev secrets** on a host with no `dev` link, and list untracked files in the
-  checkout.
+- **Carry** the key file, the Tailscale state and the restore key, each with a `check_carry` entry, and refuse when the key file is absent on a host whose `crypttab` names it.
+- **A disk guard for `zero`:** refuse any disk holding a bcache superblock, a LUKS header or a btrfs member, read with `blkid` on the whole disk and on each partition (the backing disks are unpartitioned), before the size cap.
+- **Refuse dev secrets** on a host with no `dev` link, and list untracked files in the checkout.
 - **`--bench`** (§ *The bench boot*) and **`--card <device>`** (§ *One card*).
-- **The first-boot script safe to re-run**, and `leap/README.md` and `firstboot.sh` no
-  longer saying a failed run leaves the image unconfigured: writes to `/home`,
-  `/usr/local`, `/root`, `/var` and the FAT partition survive one (phase 12's
-  prerequisites). Each step checks what it would create (the group, the users, the clone,
-  the fstab lines) and skips it when present.
-- **When the config came from a partition on the boot disk,** the script grows root's
-  filesystem to its partition.
+- **The first-boot script safe to re-run**, and `leap/README.md` and `firstboot.sh` no longer saying a failed run leaves the image unconfigured: writes to `/home`, `/usr/local`, `/root`, `/var` and the FAT partition survive one (phase 12's prerequisites). Each step checks what it would create (the group, the users, the clone, the fstab lines) and skips it when present.
+- **When the config came from a partition on the boot disk,** the script grows root's filesystem to its partition.
 
 ## The plays
 
-- `server-update-leap.yml` pings `zero` as its tailnet peer, so `-e target=zero` pings
-  itself. The peer becomes a host var, `three` for `zero`.
-- `server-create-restore-key.yml` reads `hosts/<host>/system/rsyncd-backup.conf` directly
-  and calls `/usr/local/bin/tailscale`. Both follow `MOVED` and the package's path.
-- `server-install-packages.yml` is gone (2026-12-04): Leap hosts get `leap/packages` at
-  the first boot and from `server-update-leap.yml`, so `zero` needs nothing more here.
-- The tunnel plays and `server-install-tailscale.yml` refuse `zero` through
-  `_alpine-only.yml` once `MOVED` exists.
+- `server-update-leap.yml` pings `zero` as its tailnet peer, so `-e target=zero` pings itself. The peer becomes a host var, `three` for `zero`.
+- `server-create-restore-key.yml` reads `hosts/<host>/system/rsyncd-backup.conf` directly and calls `/usr/local/bin/tailscale`. Both follow `MOVED` and the package's path.
+- `server-install-packages.yml` is gone (2026-12-04): Leap hosts get `leap/packages` at the first boot and from `server-update-leap.yml`, so `zero` needs nothing more here.
+- The tunnel plays and `server-install-tailscale.yml` refuse `zero` through `_alpine-only.yml` once `MOVED` exists.
 
 ## A late or missing array
 
-No guard is added (the owner's call 7). On a boot where the array mounts late, Immich's
-server and its database start against the bare mountpoints, which sit on the read-only
-root, so every write fails and Docker restarts them under `restart: always`. Docker sets
-up a container's bind mounts at each start, so the first restart after the array mounts
-sees it, and Immich comes back without a hand. Syncthing does the same. pearl-wallet does
-not use the array and runs throughout. The simulation proves this by attaching the array
-after Docker has started. Phase 16's gate is this proof: with protection on, every boot is
-a late array until the owner unlocks it.
+No guard is added (the owner's call 7). On a boot where the array mounts late, Immich's server and its database start against the bare mountpoints, which sit on the read-only root, so every write fails and Docker restarts them under `restart: always`. Docker sets up a container's bind mounts at each start, so the first restart after the array mounts sees it, and Immich comes back without a hand. Syncthing does the same. pearl-wallet does not use the array and runs throughout. The simulation proves this by attaching the array after Docker has started. Phase 16's gate is this proof: with protection on, every boot is a late array until the owner unlocks it.
 
 ## One card
 
-The owner's call 14. Combustion reads any filesystem labelled `combustion`, and a
-partition on the SD card itself counts, so the stick's contents can go on the card. The
-visit kept the stick because this was untried (2026-11-04).
+The owner's call 14. Combustion reads any filesystem labelled `combustion`, and a partition on the SD card itself counts, so the stick's contents can go on the card. The visit kept the stick because this was untried (2026-11-04).
 
-- **Layout.** Build 3.17 is a 512 MB `EFI` partition then `ROOT`, with root last, and
-  `kiwi-repart` grows root to fill the card at first boot (CI run 44271041125). A
-  partition after root would block that. So `make-stick --card <device>`, run on a card
-  just flashed with the pinned image, grows root's partition entry to all but the last
-  256 MB and makes an ext4 `combustion` partition there with the same payload a stick
-  gets. It refuses a card that does not read exactly as the image (two partitions, root
-  last, nothing after it) and never erases it.
-- **Root's filesystem** stays at the image's 3.8 GB until the first-boot script grows it
-  with `btrfs filesystem resize max` through a writable subvolume, before its package
-  installs.
-- **The partition goes after the day's checks.** Unlike a stick it cannot be pulled out,
-  and a boot caught by the relabel trap (§ *Traps already known*) would re-run Combustion
-  from it. A handover block deletes it and hands its space to root. The first-boot
-  script's re-run safety is required for this route.
-- **Secrets.** Everything the partition carries also lands on the root filesystem, so it
-  is a second copy, there until it is deleted.
-- **The bench card proves it**, with `make-stick --bench --card`: Combustion ran, root
-  fills the card, the partition went cleanly. Nobody has tested whether `kiwi-repart`
-  leaves a card laid out this way alone. If it refuses instead, its initrd hook fails
-  before Combustion and the box never answers ssh. The tell is the card itself: no
-  `firstboot:` line at all in the raw search (`leap/README.md`) means the initrd stopped
-  before the script, not the script.
+- **Layout.** Build 3.17 is a 512 MB `EFI` partition then `ROOT`, with root last, and `kiwi-repart` grows root to fill the card at first boot (CI run 44271041125). A partition after root would block that. So `make-stick --card <device>`, run on a card just flashed with the pinned image, grows root's partition entry to all but the last 256 MB and makes an ext4 `combustion` partition there with the same payload a stick gets. It refuses a card that does not read exactly as the image (two partitions, root last, nothing after it) and never erases it.
+- **Root's filesystem** stays at the image's 3.8 GB until the first-boot script grows it with `btrfs filesystem resize max` through a writable subvolume, before its package installs.
+- **The partition goes after the day's checks.** Unlike a stick it cannot be pulled out, and a boot caught by the relabel trap (§ *Traps already known*) would re-run Combustion from it. A handover block deletes it and hands its space to root. The first-boot script's re-run safety is required for this route.
+- **Secrets.** Everything the partition carries also lands on the root filesystem, so it is a second copy, there until it is deleted.
+- **The bench card proves it**, with `make-stick --bench --card`: Combustion ran, root fills the card, the partition went cleanly. Nobody has tested whether `kiwi-repart` leaves a card laid out this way alone. If it refuses instead, its initrd hook fails before Combustion and the box never answers ssh. The tell is the card itself: no `firstboot:` line at all in the raw search (`leap/README.md`) means the initrd stopped before the script, not the script.
 
 ## The bench boot
 
-A spare SD card with build 3.17 and a minimal Combustion config, booted on `zero` with
-the Alpine card out, to prove the Pi 5 boots the image and reaches the LAN before the day.
+A spare SD card with build 3.17 and a minimal Combustion config, booted on `zero` with the Alpine card out, to prove the Pi 5 boots the image and reaches the LAN before the day.
 
-- **The config:** `leap/make-stick --bench --card` (§ *One card*) writes only a script
-  that installs gavin's `authorized_keys`, enables sshd and gives the wired port
-  `192.168.86.100`. It carries no host key, password hash, tunnel credential, key file or
-  Tailscale state.
-- **The disks are unplugged** (*agent's call*). The image would not touch them, since
-  nothing names them in its fstab and `bcache-tools`, whose udev rule registers bcache
-  devices, is not in it. Unplugging removes the question. USB power with the disks is
-  already proven under the same firmware.
-- **The owner reaches it** from the LAN with a throwaway host key:
-  `ssh -o UserKnownHostsFile=NUL -o StrictHostKeyChecking=no gavin@192.168.86.100` from
-  Windows, `/dev/null` in place of `NUL` elsewhere. Then a read-only check block: the
-  kernel, the RP1 Ethernet link and whether `rp1_pci` loaded, `modinfo bcache dm_crypt
-  adiantum`, `lsusb`, `dmesg` warnings, health-checker's state, and on one card
-  `lsblk -o NAME,SIZE,FSTYPE,LABEL /dev/mmcblk0` with `journalctl -b | grep -i repart`.
-  `dmesg`, health-checker's state and deleting the partition need root (open question 3).
-- **After it:** power off, the Alpine card back in. The spare card is flashed again for
-  the day, since Combustion runs on a first boot only. `zero`'s services are down for the
-  length of the bench boot.
+- **The config:** `leap/make-stick --bench --card` (§ *One card*) writes only a script that installs gavin's `authorized_keys`, enables sshd and gives the wired port `192.168.86.100`. It carries no host key, password hash, tunnel credential, key file or Tailscale state.
+- **The disks are unplugged** (*agent's call*). The image would not touch them, since nothing names them in its fstab and `bcache-tools`, whose udev rule registers bcache devices, is not in it. Unplugging removes the question. USB power with the disks is already proven under the same firmware.
+- **The owner reaches it** from the LAN with a throwaway host key: `ssh -o UserKnownHostsFile=NUL -o StrictHostKeyChecking=no gavin@192.168.86.100` from Windows, `/dev/null` in place of `NUL` elsewhere. Then a read-only check block: the kernel, the RP1 Ethernet link and whether `rp1_pci` loaded, `modinfo bcache dm_crypt adiantum`, `lsusb`, `dmesg` warnings, health-checker's state, and on one card `lsblk -o NAME,SIZE,FSTYPE,LABEL /dev/mmcblk0` with `journalctl -b | grep -i repart`. `dmesg`, health-checker's state and deleting the partition need root (open question 3).
+- **After it:** power off, the Alpine card back in. The spare card is flashed again for the day, since Combustion runs on a first boot only. `zero`'s services are down for the length of the bench boot.
 
 ## The simulation
 
-`sim/microos/run-host.sh zero` boots `zero`'s real first-boot script, as it does `one`'s
-and `three`'s. New: `sim/microos/host/zero.sh` and `checks-zero.sh`.
+`sim/microos/run-host.sh zero` boots `zero`'s real first-boot script, as it does `one`'s and `three`'s. New: `sim/microos/host/zero.sh` and `checks-zero.sh`.
 
-**The disks** are a partitioned SSD (p1 a bcache cache, p2 btrfs with the store
-subvolume at its committed id, p3 swap), two backing disks attached to p1's cache set,
-LUKS2 `data-luks-4` on one of them opened by a stand-in key file, and btrfs RAID1 over
-`bcache0` and `data-4` with `zero`'s UUID and subvolumes made so their ids come out at 278
-and 281. They are built in a separate first VM boot, inside the guest, as
-`run-late-disks.sh` builds its array, then attached to a fresh VM for the first boot. That
-keeps `make-bcache` and `cryptsetup` off the runner (*agent's call*).
+**The disks** are a partitioned SSD (p1 a bcache cache, p2 btrfs with the store subvolume at its committed id, p3 swap), two backing disks attached to p1's cache set, LUKS2 `data-luks-4` on one of them opened by a stand-in key file, and btrfs RAID1 over `bcache0` and `data-4` with `zero`'s UUID and subvolumes made so their ids come out at 278 and 281. They are built in a separate first VM boot, inside the guest, as `run-late-disks.sh` builds its array, then attached to a fresh VM for the first boot. That keeps `make-bcache` and `cryptsetup` off the runner (*agent's call*).
 
-**The checks:** both bcache devices attached and writethrough; `data-4` open with no
-password prompt; btrfs with two devices; each mount by subvolid with `context=`; Docker on
-the new store; swap on the SSD; gavin at 1001; the `backup` user, its forced command run
-end to end with an `rsync` listing of the `snapshots` module; `snapper-timeline` taking a
-snapshot of `immich` through `snapperd`, with SELinux enforcing and no denial logged;
-Tailscale's state file present after the reboot; no `security.selinux` xattr written to a
-file on the array, so the Alpine card reads the array as it left it; a pearl-wallet volume
-restored; the deploy play's plan for Immich and Syncthing.
+**The checks:** both bcache devices attached and writethrough; `data-4` open with no password prompt; btrfs with two devices; each mount by subvolid with `context=`; Docker on the new store; swap on the SSD; gavin at 1001; the `backup` user, its forced command run end to end with an `rsync` listing of the `snapshots` module; `snapper-timeline` taking a snapshot of `immich` through `snapperd`, with SELinux enforcing and no denial logged; Tailscale's state file present after the reboot; no `security.selinux` xattr written to a file on the array, so the Alpine card reads the array as it left it; a pearl-wallet volume restored; the deploy play's plan for Immich and Syncthing.
 
-**And the failures:** a boot with the key file missing, and one with a backing disk
-missing, to record what the box does. The first-boot relabel trap predicts emergency mode
-on a first boot; the simulation shows what a later boot does.
+**And the failures:** a boot with the key file missing, and one with a backing disk missing, to record what the box does. The first-boot relabel trap predicts emergency mode on a first boot; the simulation shows what a later boot does.
 
-**What it cannot prove:** the Pi 5 boots the image, RP1 Ethernet, USB power with 2.5"
-disks, the Sabrent bridges, aarch64 images, and the real array's ids. A bench boot and a
-paste from the box cover those.
+**What it cannot prove:** the Pi 5 boots the image, RP1 Ethernet, USB power with 2.5" disks, the Sabrent bridges, aarch64 images, and the real array's ids. A bench boot and a paste from the box cover those.
 
 ## Before the day
 
 1. **Phase 10's removal**, so no dev secret reaches the stick and the store has room.
-2. **`zero`'s host checkout accounted for:** the worktrees and commits under
-   `~gavin/infra/.claude/` (above).
+2. **`zero`'s host checkout accounted for:** the worktrees and commits under `~gavin/infra/.claude/` (above).
 3. **The new store subvolume** made on `sda2` under Alpine, its id committed.
 4. **The repo work**: `hosts/zero/leap/`, `make-stick`, the first-boot script, the plays.
 5. **The simulation**, passing in CI.
-6. **`pi-image.yml` checks the Pi 5 and the array's modules**: the `bcm2712` device tree,
-   the `[pi5]` section, the RP1 Ethernet driver in the initramfs, and `bcache`,
-   `dm-crypt`, `adiantum`, `nhpoly1305` and the `xchacha` modules in the kernel, for the
-   build `zero` will boot. Today they are proven only on the x86_64 image the simulation
-   boots.
-7. **`leap/pins` moves to build 3.17** (the owner's call 12), with its SHA-256 from
-   openSUSE's `.sha256` file. `one` and `three` booted 3.16, which openSUSE has
-   withdrawn; the pin records what the next first boot uses.
+6. **`pi-image.yml` checks the Pi 5 and the array's modules**: the `bcm2712` device tree, the `[pi5]` section, the RP1 Ethernet driver in the initramfs, and `bcache`, `dm-crypt`, `adiantum`, `nhpoly1305` and the `xchacha` modules in the kernel, for the build `zero` will boot. Today they are proven only on the x86_64 image the simulation boots.
+7. **`leap/pins` moves to build 3.17** (the owner's call 12), with its SHA-256 from openSUSE's `.sha256` file. `one` and `three` booted 3.16, which openSUSE has withdrawn; the pin records what the next first boot uses.
 8. **The bench boot** (above), on one card.
 
 ## The day
 
-1. On Alpine, after `three`'s last pull has finished: stop Immich, Syncthing and
-   pearl-wallet (`server-stop-deployments.yml`), then `make-stick` on `zero`: with
-   `--card` onto the new card if the bench proved one card, onto a stick otherwise.
-2. Power off. Every disk attached, as a precondition: a missing one sends the first boot
-   to emergency mode. The new card in, and the stick if there is one, power on.
-3. The first boot runs. The owner reaches `zero` over the LAN at `192.168.86.100`, then
-   checks the tunnel and the tailnet answer at the old address.
-4. Checks: the array mounted with both devices, `data-4` open, gavin at 1001, the ssh host
-   key unchanged.
+1. On Alpine, after `three`'s last pull has finished: stop Immich, Syncthing and pearl-wallet (`server-stop-deployments.yml`), then `make-stick` on `zero`: with `--card` onto the new card if the bench proved one card, onto a stick otherwise.
+2. Power off. Every disk attached, as a precondition: a missing one sends the first boot to emergency mode. The new card in, and the stick if there is one, power on.
+3. The first boot runs. The owner reaches `zero` over the LAN at `192.168.86.100`, then checks the tunnel and the tailnet answer at the old address.
+4. Checks: the array mounted with both devices, `data-4` open, gavin at 1001, the ssh host key unchanged.
 5. Restore pearl-wallet's volume. Deploy Immich and Syncthing, then pearl-wallet.
 6. Run `three`'s pull by hand and read its result.
 7. On one card: delete the `combustion` partition and grow root into its space.
 8. Commit `hosts/zero/leap/MOVED`. Slice 4's checks run again later.
 
-**The way back,** at any step: power off, the Alpine card in, power on. Alpine's Docker
-store is untouched, the array carries no labels from Leap, and Immich's database is the
-same version on both. Any snapshot snapper took on Leap stays readable to Alpine's
-snapper, which continues the numbering.
+**The way back,** at any step: power off, the Alpine card in, power on. Alpine's Docker store is untouched, the array carries no labels from Leap, and Immich's database is the same version on both. Any snapshot snapper took on Leap stays readable to Alpine's snapper, which continues the numbering.
 
 ## Traps already known
 
-- A first boot with a data disk missing goes to emergency mode despite `nofail`
-  (`leap/README.md` § *What the November visit's first boots taught*). On `zero` a missing
-  key file does the same, since `data-4` stays shut.
-- A data mount names its subvolume by `subvolid=`, never `subvol=`, or health-checker can
-  strand the box (`plans/microos-cutover.md`). `zero`'s Alpine store line uses `subvol=`.
-- Every array entry needs `context=system_u:object_r:container_file_t:s0`; home-dir binds
-  need `:z` (`decisions.md`, calibre-web's row).
+- A first boot with a data disk missing goes to emergency mode despite `nofail` (`leap/README.md` § *What the November visit's first boots taught*). On `zero` a missing key file does the same, since `data-4` stays shut.
+- A data mount names its subvolume by `subvolid=`, never `subvol=`, or health-checker can strand the box (`plans/microos-cutover.md`). `zero`'s Alpine store line uses `subvol=`.
+- Every array entry needs `context=system_u:object_r:container_file_t:s0`; home-dir binds need `:z` (`decisions.md`, calibre-web's row).
 - The first-boot script is not safe to re-run, and the docs overstate its rollback.
 
 ## Open questions for the owner
 
 The build found three, 2026-11-24:
 
-1. **The pin.** Build 3.17 has been withdrawn since call 12; openSUSE offers only 3.22,
-   same kernel, its SHA-256 from openSUSE's file and checked by CI. The agent's
-   recommendation: pin 3.22 and keep a copy on `two`. The other choice is 3.17, only if
-   the owner kept a copy.
-2. **The Pi 5's first-boot network** (§ *What `zero` has*). The agent's recommendation:
-   split `zero`'s first boot. Combustion does only what needs no network (users, keys,
-   the carried files, fstab), and a one-shot unit in the booted system installs the
-   packages, clones the repo and reboots once. Also a report to openSUSE. Set aside for
-   now: rebuilding the card's initrd by hand; a USB Ethernet adapter whose driver the
-   initrd carries.
-3. **Root on the bench.** The bench gives gavin a key and no password or sudo, so the
-   bench cannot delete the partition, read `dmesg` or health-checker's state. The agent's
-   recommendation: the bench also carries gavin's password hash and `one`'s
-   `sudoers-gavin`, which asks for the password.
+1. **The pin.** Build 3.17 has been withdrawn since call 12; openSUSE offers only 3.22, same kernel, its SHA-256 from openSUSE's file and checked by CI. The agent's recommendation: pin 3.22 and keep a copy on `two`. The other choice is 3.17, only if the owner kept a copy.
+2. **The Pi 5's first-boot network** (§ *What `zero` has*). The agent's recommendation: split `zero`'s first boot. Combustion does only what needs no network (users, keys, the carried files, fstab), and a one-shot unit in the booted system installs the packages, clones the repo and reboots once. Also a report to openSUSE. Set aside for now: rebuilding the card's initrd by hand; a USB Ethernet adapter whose driver the initrd carries.
+3. **Root on the bench.** The bench gives gavin a key and no password or sudo, so the bench cannot delete the partition, read `dmesg` or health-checker's state. The agent's recommendation: the bench also carries gavin's password hash and `one`'s `sudoers-gavin`, which asks for the password.
 
 ## The build
 
-On the branch `zero-leap`, one commit per task, each by a sub-agent and reviewed; then a
-whole-branch Fable review, its findings applied in their own commit, and a merge to
-`main` on the owner's word.
+On the branch `zero-leap`, one commit per task, each by a sub-agent and reviewed; then a whole-branch Fable review, its findings applied in their own commit, and a merge to `main` on the owner's word.
 
-1. **`leap/make-stick`:** the carry-over above, the disk guard, refusing dev secrets,
-   listing untracked files, `--bench`, `--card`; `leap/README.md` to match.
-2. **`leap/firstboot.sh`:** `check_carry` entries and installers for the new items, the
-   Tailscale state staged to survive the transactional-update shell, every step safe to
-   re-run, root grown when the config came from the card, and the rollback claim
-   corrected in it and in `leap/README.md`. `one`'s and `three`'s simulations still pass.
-3. **`hosts/zero/leap/`:** `combustion/script`, `fstab.append` with the store's id as a
-   `FILL-FROM-` placeholder until the subvolume exists, `system/` as § *The files* lists,
-   `volumes`; pearl-wallet's config binds gain `,z`.
-4. **The plays:** `server-update-leap.yml`'s `tailnet_peer` a host var, `three` for
-   `zero`; `server-create-restore-key.yml` reading through `MOVED` with the package's
-   `tailscale` path.
-5. **The image:** `leap/pins` at 3.17; `pi-image.yml` and `sim/pi-image/inspect.sh`
-   checking the Pi 5, the array's modules and that `bcache-tools` is absent;
-   `leap-pins.yml` reconciled with the visit runbook's record of 3.16.
-6. **The simulation:** `host/zero.sh`, `checks-zero.sh`, the disk-building boot, `zero`
-   in `microos-sim.yml`'s matrix, the checks in § *The simulation*, and a second run with
-   the `combustion` partition on the boot disk.
-7. **Docs:** `hosts/zero/system/README.md`'s stale lines and a way-back note, the phase
-   12 row.
+1. **`leap/make-stick`:** the carry-over above, the disk guard, refusing dev secrets, listing untracked files, `--bench`, `--card`; `leap/README.md` to match.
+2. **`leap/firstboot.sh`:** `check_carry` entries and installers for the new items, the Tailscale state staged to survive the transactional-update shell, every step safe to re-run, root grown when the config came from the card, and the rollback claim corrected in it and in `leap/README.md`. `one`'s and `three`'s simulations still pass.
+3. **`hosts/zero/leap/`:** `combustion/script`, `fstab.append` with the store's id as a `FILL-FROM-` placeholder until the subvolume exists, `system/` as § *The files* lists, `volumes`; pearl-wallet's config binds gain `,z`.
+4. **The plays:** `server-update-leap.yml`'s `tailnet_peer` a host var, `three` for `zero`; `server-create-restore-key.yml` reading through `MOVED` with the package's `tailscale` path.
+5. **The image:** `leap/pins` at 3.17; `pi-image.yml` and `sim/pi-image/inspect.sh` checking the Pi 5, the array's modules and that `bcache-tools` is absent; `leap-pins.yml` reconciled with the visit runbook's record of 3.16.
+6. **The simulation:** `host/zero.sh`, `checks-zero.sh`, the disk-building boot, `zero` in `microos-sim.yml`'s matrix, the checks in § *The simulation*, and a second run with the `combustion` partition on the boot disk.
+7. **Docs:** `hosts/zero/system/README.md`'s stale lines and a way-back note, the phase 12 row.

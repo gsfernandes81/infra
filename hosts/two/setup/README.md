@@ -2,8 +2,7 @@
 
 Raspberry Pi 1 B+ · ARMv6 · 512 MB · Alpine · OpenRC · rootless podman.
 
-Run every command as **root** unless a step says otherwise. Steps are ordered; 1–9 are
-one-time, 10 is the deploy.
+Run every command as **root** unless a step says otherwise. Steps are ordered; 1–9 are one-time, 10 is the deploy.
 
 ---
 
@@ -88,9 +87,7 @@ EOF
 chown claude:claude /home/claude/.profile
 ```
 
-Everything `claude` starts from a login shell inherits `oom_score_adj=500`, containers
-included. Non-login invocations (`ssh claude@host 'cmd'`) do not read `.profile` — use
-`ssh claude@host -t 'sh -lc "cmd"'` when it matters.
+Everything `claude` starts from a login shell inherits `oom_score_adj=500`, containers included. Non-login invocations (`ssh claude@host 'cmd'`) do not read `.profile` — use `ssh claude@host -t 'sh -lc "cmd"'` when it matters.
 
 ## 7. Protect cloudflared from the OOM killer
 
@@ -107,8 +104,7 @@ rc-update add local default
 /etc/local.d/oom.start
 ```
 
-Do not use `pgrep -x cloudflared` — busybox `pgrep` matches the full `argv[0]` path, not
-`comm`, and finds nothing.
+Do not use `pgrep -x cloudflared` — busybox `pgrep` matches the full `argv[0]` path, not `comm`, and finds nothing.
 
 ## 8. Firewall
 
@@ -133,9 +129,7 @@ rc-update add iptables default
 
 Do **not** block `169.254.0.0/16` — pasta uses it for container DNS.
 
-To scope egress rules to the deploy account only, append `-m owner --uid-owner claude`
-to each `OUTPUT` rule. Rootless container traffic is emitted by `pasta` running as that
-user, so it matches.
+To scope egress rules to the deploy account only, append `-m owner --uid-owner claude` to each `OUTPUT` rule. Rootless container traffic is emitted by `pasta` running as that user, so it matches.
 
 ## 9. Repo checkout
 
@@ -200,15 +194,13 @@ chown claude:claude /home/claude/.ssh/authorized_keys
 chmod 600 /home/claude/.ssh/authorized_keys
 ```
 
-Connect with `ssh claude@ssh-two.gsrpi.uk` (client needs
-`ProxyCommand cloudflared access ssh --hostname %h`).
+Connect with `ssh claude@ssh-two.gsrpi.uk` (client needs `ProxyCommand cloudflared access ssh --hostname %h`).
 
 ---
 
 ## Environment file
 
-`/srv/infra/deployments/destiny-director/.env` is not in git. Create it from
-`.env.example` as **gavin**, then:
+`/srv/infra/deployments/destiny-director/.env` is not in git. Create it from `.env.example` as **gavin**, then:
 
 ```sh
 chgrp deploy .env && chmod 0640 .env
@@ -230,9 +222,7 @@ podman-compose up -d --no-deps --force-recreate beacon
 podman-compose up -d --no-deps --force-recreate anchor
 ```
 
-`--no-deps` is required. Without it `--force-recreate` destroys `postgres` through
-`depends_on`; on a fresh volume that kills `initdb` mid-run and the cluster is
-unrecoverable.
+`--no-deps` is required. Without it `--force-recreate` destroys `postgres` through `depends_on`; on a fresh volume that kills `initdb` mid-run and the cluster is unrecoverable.
 
 `cd` first. podman-compose reads a `.env` from the current directory and lets it win.
 
@@ -249,8 +239,7 @@ podman stats --no-stream
 podman system df                          # nothing prunes; check periodically
 ```
 
-A bot is online when its log prints `started successfully in approx`. Cold start on this
-board is 5–6 minutes.
+A bot is online when its log prints `started successfully in approx`. Cold start on this board is 5–6 minutes.
 
 ---
 

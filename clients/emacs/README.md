@@ -1,14 +1,9 @@
 # Emacs on the clients
 
-This is the editor for the phone (Termux) and for Arch in WSL on the laptop. It is **Emacs
-Solo** (LionyxML/emacs-solo), a distribution built almost entirely on Emacs's own
-features, with a small private layer of ours in the two files Solo sets aside for that:
+This is the editor for the phone (Termux) and for Arch in WSL on the laptop. It is **Emacs Solo** (LionyxML/emacs-solo), a distribution built almost entirely on Emacs's own features, with a small private layer of ours in the two files Solo sets aside for that:
 
-- `private-early-init.el`: the Catppuccin Mocha theme (one of Solo's own) and a Termux
-  grammar fix.
-- `private.el`: NANO's modeline, Vim keys (`evil`) with a few Helix habits kept, an
-  eager completion popup (`corfu`), ghost-text suggestions from llama-server (`minuet`),
-  and soft wrap marked with `↪` as in Helix.
+- `private-early-init.el`: the Catppuccin Mocha theme (one of Solo's own) and a Termux grammar fix.
+- `private.el`: NANO's modeline, Vim keys (`evil`) with a few Helix habits kept, an eager completion popup (`corfu`), ghost-text suggestions from llama-server (`minuet`), and soft wrap marked with `↪` as in Helix.
 
 Solo's own files are never edited, so updating Solo is a change of its pin in `SOURCE`.
 
@@ -22,38 +17,22 @@ ansible-playbook playbooks/client-home-emacs.yml        # Termux
 ansible-playbook playbooks/client-home-emacs.yml -K     # Arch, when a package is missing
 ```
 
-The play installs Emacs 31 and the tools the config uses, checks Solo out at the pinned
-commit in `~/.emacs.d`, links our two files into it, and installs our four packages. It
-links `emacs.fish` into fish's `conf.d`, and on Termux it installs the `emacsd` service.
-It refuses an existing `~/.emacs.d` that is not Solo, and any `~/.emacs`, printing how to
-move them aside.
+The play installs Emacs 31 and the tools the config uses, checks Solo out at the pinned commit in `~/.emacs.d`, links our two files into it, and installs our four packages. It links `emacs.fish` into fish's `conf.d`, and on Termux it installs the `emacsd` service. It refuses an existing `~/.emacs.d` that is not Solo, and any `~/.emacs`, printing how to move them aside.
 
-A first run downloads about 5 MB after the packages, most of it the package indexes. Later
-runs download only what the pin moved.
+A first run downloads about 5 MB after the packages, most of it the package indexes. Later runs download only what the pin moved.
 
 ## Running it
 
-`emacs FILE` opens FILE in the running Emacs server, in the terminal you typed it in.
-`emacs.fish` makes `emacs` mean `emacsclient -t`, so Emacs starts once and every later
-open is instant. With no server running, the first `emacs` starts one, because the file
-also sets `ALTERNATE_EDITOR` empty. `EDITOR` and `VISUAL` point at the same command.
+`emacs FILE` opens FILE in the running Emacs server, in the terminal you typed it in. `emacs.fish` makes `emacs` mean `emacsclient -t`, so Emacs starts once and every later open is instant. With no server running, the first `emacs` starts one, because the file also sets `ALTERNATE_EDITOR` empty. `EDITOR` and `VISUAL` point at the same command.
 
-- **On Termux** the `emacsd` runit service keeps a server up: `sv status emacsd`, `sv
-  restart emacsd`, and its log in `$PREFIX/var/log/sv/emacsd/current`. termux-services
-  starts its supervisor at login, so after the first install, close every Termux session
-  and open a new one.
+- **On Termux** the `emacsd` runit service keeps a server up: `sv status emacsd`, `sv restart emacsd`, and its log in `$PREFIX/var/log/sv/emacsd/current`. termux-services starts its supervisor at login, so after the first install, close every Termux session and open a new one.
 - **On Arch** there is no service; the first `emacs` starts the server.
 - **The real program** is still there as `command emacs`.
-- **Restarting the server** is how a change to the `LLAMA_*` variables reaches it: the
-  server reads them when it starts. On Termux `sv restart emacsd`, and `sv down emacsd`
-  stops it; on Arch `emacsclient -e '(kill-emacs)'`, and the next `emacs` starts a new
-  one.
+- **Restarting the server** is how a change to the `LLAMA_*` variables reaches it: the server reads them when it starts. On Termux `sv restart emacsd`, and `sv down emacsd` stops it; on Arch `emacsclient -e '(kill-emacs)'`, and the next `emacs` starts a new one.
 
 ## Keys worth knowing
 
-The keys are Vim's, through `evil`, with a few Helix habits kept. Prefix keys show a menu
-of what can follow (which-key), and `M-x` lists every command with its key. Type part of
-what you want, such as `undo` or `refer`, and the key appears beside the match.
+The keys are Vim's, through `evil`, with a few Helix habits kept. Prefix keys show a menu of what can follow (which-key), and `M-x` lists every command with its key. Type part of what you want, such as `undo` or `refer`, and the key appears beside the match.
 
 | Key | Does |
 |---|---|
@@ -73,10 +52,7 @@ what you want, such as `undo` or `refer`, and the key appears beside the match.
 
 ## The completion server
 
-`minuet` asks the laptop's llama-swap, which starts the llama-server a request names, for
-fill-in-the-middle text at `/v1/completions`, and shows it
-as grey text after the cursor. It reads three environment variables, in the server's
-environment, so they are set in fish's `conf.d`:
+`minuet` asks the laptop's llama-swap, which starts the llama-server a request names, for fill-in-the-middle text at `/v1/completions`, and shows it as grey text after the cursor. It reads three environment variables, in the server's environment, so they are set in fish's `conf.d`:
 
 | Set | For |
 |---|---|
@@ -84,19 +60,13 @@ environment, so they are set in fish's `conf.d`:
 | `LLAMA_FIM_MODEL` | llama-swap's name for the completion model, sent with every request. Default `Qwen2.5-Coder-14B` |
 | `LLAMA_API_KEY` | the key, read again on every request. Unset, `none` is sent, which a llama-server without `--api-key` accepts |
 
-With no server reachable, or a wrong key, nothing shows: `minuet` logs the failure and
-gives up after 3 s.
-`docs/ssh-clients.md` § The laptop says how the phone reaches the laptop's llama-server.
+With no server reachable, or a wrong key, nothing shows: `minuet` logs the failure and gives up after 3 s. `docs/ssh-clients.md` § The laptop says how the phone reaches the laptop's llama-server.
 
 ## Updating
 
-- **Solo:** read its changes since the commit in `SOURCE`, try the new commit, then change
-  the sha in `SOURCE` and re-run the play on each client.
-- **Packages:** `M-x package-upgrade-all`. Their versions are not pinned; each client
-  takes what the archives hold when it installs or upgrades. `evil` comes from MELPA, as
-  NonGNU ELPA's release predates Emacs 31.
-- **From hel:** a client set up before 2026-11-01 still has `hel` installed, unused.
-  `M-x package-delete RET hel` removes it.
+- **Solo:** read its changes since the commit in `SOURCE`, try the new commit, then change the sha in `SOURCE` and re-run the play on each client.
+- **Packages:** `M-x package-upgrade-all`. Their versions are not pinned; each client takes what the archives hold when it installs or upgrades. `evil` comes from MELPA, as NonGNU ELPA's release predates Emacs 31.
+- **From hel:** a client set up before 2026-11-01 still has `hel` installed, unused. `M-x package-delete RET hel` removes it.
 
 ## The files
 

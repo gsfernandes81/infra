@@ -1,14 +1,10 @@
 # The management plane
 
-> The phase table below is the record of what is done and what is next; the open items
-> under it are everything filed without a phase. **Done work is struck through**: a
-> struck row says when, and where its record now lives. Settled reasoning is in
-> [`decisions.md`](decisions.md). The text before the 2026-11-20 tidy is at commit `970cbd2`.
+> The phase table below is the record of what is done and what is next; the open items under it are everything filed without a phase. **Done work is struck through**: a struck row says when, and where its record now lives. Settled reasoning is in [`decisions.md`](decisions.md). The text before the 2026-11-20 tidy is at commit `970cbd2`.
 
 ## Phases
 
-Done phases keep their labels and are ordered by date. Future phases are numbered in the
-order they run.
+Done phases keep their labels and are ordered by date. Future phases are numbered in the order they run.
 
 | # | Phase | Touches | Waits on | State |
 |---|---|---|---|---|
@@ -105,35 +101,22 @@ Labels in commit messages and in `decisions.md` before 2026-11-20 are unchanged,
 
 <https://claude.ai/code/artifact/0133f388-9fd7-4392-8d2c-0e1b18610784>
 
-The phase table rendered for reading on a phone. **The table is the record and the board is
-the view**: if they disagree, the board drifted. Update it in place, by passing that URL to
-the Artifact tool as `url`; publishing without it creates a second board.
+The phase table rendered for reading on a phone. **The table is the record and the board is the view**: if they disagree, the board drifted. Update it in place, by passing that URL to the Artifact tool as `url`; publishing without it creates a second board.
 
 ## Why Ansible, in brief
 
-There was no single record of what runs where, so every fact about a host's workloads was
-kept by hand in three to five places and had drifted. Ansible gives placement by playbook,
-read from the target over ssh, with no control plane, no fleet-wide trust domain and no
-scheduler that would have to be told never to schedule. Why not Nomad, how secrets are kept,
-and why there is no identity provider: `decisions.md` § *From the management plane*.
+There was no single record of what runs where, so every fact about a host's workloads was kept by hand in three to five places and had drifted. Ansible gives placement by playbook, read from the target over ssh, with no control plane, no fleet-wide trust domain and no scheduler that would have to be told never to schedule. Why not Nomad, how secrets are kept, and why there is no identity provider: `decisions.md` § *From the management plane*.
 
 ## What is not changing
 
 - **No key on `zero` authorising it to reach `one` or `two`** ([`decisions.md`](decisions.md)).
-- **`check-system-drift` and `hw-inventory` still refuse to operate on a host you are not
-  standing on.** Ansible reads the target over ssh, so it is a different mechanism, not an
-  exception to that rule.
-- ~~Claude dev containers stay in their own app repos.~~ Every dev container is now in one
-  `dev/compose.yaml` here (`decisions.md` § *Dev containers: one compose file*).
-- **`gavin` is not in the `docker` group, and nothing privileged runs from an agent
-  session.** Playbooks are run by a person, from the phone or the laptop, in their own terminal.
+- **`check-system-drift` and `hw-inventory` still refuse to operate on a host you are not standing on.** Ansible reads the target over ssh, so it is a different mechanism, not an exception to that rule.
+- ~~Claude dev containers stay in their own app repos.~~ Every dev container is now in one `dev/compose.yaml` here (`decisions.md` § *Dev containers: one compose file*).
+- **`gavin` is not in the `docker` group, and nothing privileged runs from an agent session.** Playbooks are run by a person, from the phone or the laptop, in their own terminal.
 
 ### A control node inside the fleet: no
 
-The owner's call, 2026-10-25: `infra` stays a development container with no route to the
-fleet. The argument, and what would change it, is in `decisions.md` § *From the management
-plane*. The control nodes are the phone and the laptop (`decisions.md` § *Two control
-nodes*).
+The owner's call, 2026-10-25: `infra` stays a development container with no route to the fleet. The argument, and what would change it, is in `decisions.md` § *From the management plane*. The control nodes are the phone and the laptop (`decisions.md` § *Two control nodes*).
 
 ## Placement
 
@@ -149,8 +132,7 @@ nodes*).
 | ionic-traces (stopped) | none | yes | `decisions.md` § *From the management plane* |
 | The dev hub and every dev container | `one` (`zero`'s stopped copy goes in phase 10) | yes | habit |
 
-What actually runs where is [`fleet-inventory.md`](fleet-inventory.md), which wins over this
-table when they disagree.
+What actually runs where is [`fleet-inventory.md`](fleet-inventory.md), which wins over this table when they disagree.
 
 ## Notes for the phases ahead
 
@@ -163,35 +145,21 @@ table when they disagree.
 | rootful podman on OpenRC | no | yes |
 | rootless podman on systemd (Leap) | **yes** | **yes** |
 
-On OpenRC you pick one; on systemd you get both, because systemd delegates the cgroups.
-Rootless with the `cgroupfs` manager is not a supported path for resource limits, upstream
-says ([podman#8330](https://github.com/containers/podman/issues/8330),
-[discussion #19158](https://github.com/containers/podman/discussions/19158)). Since `one` and
-`three` moved to Leap, the OpenRC rows matter only for `two`. Autostart is a small script
-running `podman start --all` as the user on OpenRC, and a user service on systemd.
+On OpenRC you pick one; on systemd you get both, because systemd delegates the cgroups. Rootless with the `cgroupfs` manager is not a supported path for resource limits, upstream says ([podman#8330](https://github.com/containers/podman/issues/8330), [discussion #19158](https://github.com/containers/podman/discussions/19158)). Since `one` and `three` moved to Leap, the OpenRC rows matter only for `two`. Autostart is a small script running `podman start --all` as the user on OpenRC, and a user service on systemd.
 
 ### The limit that would go quiet
 
-A compose file's `deploy.resources.limits.memory` is enforced by Docker, and would be
-silently ignored by rootless podman without delegation: still in the file, still read as
-protection, enforcing nothing. Any host that converts proves its declared limits bind, or
-deletes them.
+A compose file's `deploy.resources.limits.memory` is enforced by Docker, and would be silently ignored by rootless podman without delegation: still in the file, still read as protection, enforcing nothing. Any host that converts proves its declared limits bind, or deletes them.
 
 ### `oom_score_adj` is a mitigation, not a replacement
 
-It decides who dies once the box is already out of memory; a memory cap makes a runaway fail
-inside its own cgroup first. `two` uses it for the job it is good at, pinning `cloudflared`
-to −1000 to keep the way in alive. Moving the dev containers off the box serving Immich
-(phase 10) removes the constraint without any cgroup configuration.
+It decides who dies once the box is already out of memory; a memory cap makes a runaway fail inside its own cgroup first. `two` uses it for the job it is good at, pinning `cloudflared` to −1000 to keep the way in alive. Moving the dev containers off the box serving Immich (phase 10) removes the constraint without any cgroup configuration.
 
 ### What `one` must answer before `zero` is considered
 
 Two questions, answered on the disposable box before phase 17:
 
-- **Can an existing Postgres data directory be adopted, or does it need a dump and
-  restore?** That is the difference between a migration and a maintenance window on
-  `zero`.
-- **Does `--userns=keep-id` map correctly onto the `/media` bind mounts, or does ownership
-  on disk have to change?** A change of ownership is a change to the data itself.
+- **Can an existing Postgres data directory be adopted, or does it need a dump and restore?** That is the difference between a migration and a maintenance window on `zero`.
+- **Does `--userns=keep-id` map correctly onto the `/media` bind mounts, or does ownership on disk have to change?** A change of ownership is a change to the data itself.
 
 A throwaway Immich on `one` answers both and risks nothing.
