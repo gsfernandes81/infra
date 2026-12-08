@@ -292,6 +292,14 @@ unlock_systemd() {
 	failed)
 		why=$(said "$unit" "$since")
 		systemctl reset-failed "$unit" 2> /dev/null
+		# With the cache on, a wrong answer is cached too, and the unit's last try reads it
+		# back without asking, so it fails instead of making the second request: its journal
+		# is what says the passphrase was wrong. Seen in the simulation, on a second volume
+		# after the first was given a wrong passphrase.
+		if [ -n "$answered" ] && journalctl -u "$unit" --since "@$since" -o cat --no-pager 2> /dev/null |
+			grep -qiE 'passphrase incorrect|too many attempts'; then
+			result wrong "wrong passphrase; still locked"
+		fi
 		result failed "$unit failed: ${why:-it said nothing}"
 		;;
 	*)
