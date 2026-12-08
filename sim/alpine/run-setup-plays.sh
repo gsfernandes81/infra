@@ -490,10 +490,12 @@ says 'make up as uid 0 in /srv/fakeinfra/dev' && pass "make ran as root in dev/,
 
 # ════ server-unlock-arrays.yml ═══════════════════════════════════════════════
 # The full unlock is microos-sim.yml's, on Leap. Here: the box's OpenRC, which the play has
-# no branch for and must refuse without asking; and the runner, `one`, whose systemd it
-# does: a LUKS volume on a loop device with crypttab and fstab lines, a wrong passphrase, a
-# right one at -vv through the default callback, and the units stopped as the lock command
-# stops them, and the passphrase looked for in the runner's journal. play-prompts.py types at
+# no branch for and must refuse, by its init, without asking, for the volume it finds in
+# its crypttab; and the runner, `one`, whose systemd it does: nothing to unlock before any
+# crypttab line, then a LUKS volume on a loop device with crypttab and fstab lines, the
+# fstab line ordered after its unit, a wrong passphrase, a right one at -vv through the
+# default callback, and the units stopped as the lock command stops them, and the
+# passphrase looked for in the runner's journal. play-prompts.py types at
 # the play's prompts in a terminal, as the owner does. The mount is /var/simrun: the
 # runner's /mnt is an fstab mount that fails, which a mount under it requires.
 echo "== the unlock play: OpenRC refused; the runner's systemd unlocks"
@@ -509,15 +511,15 @@ unlock() { # <answers as JSON> [ansible-playbook argument]...
 	tail -n 30 play.log | sed 's/^/    | /'
 	return $rc
 }
-vols='{"unlock_volumes": [{"name": "simrun", "mount": "/var/simrun"}]}'
-if unlock '{}' -l zero -e "$vols"; then fail "the play passed on OpenRC"; else
+on 'printf "simrun /dev/loop7 none luks,noauto\n" >> /etc/crypttab'
+if unlock '{}' -l zero; then fail "the play passed on OpenRC"; else
 	says 'zero simrun: failed: this play unlocks on systemd only so far' && pass "OpenRC is refused, by name" || fail "zero failed, but not as OpenRC"
 fi
 grep -q '^prompted: ' play.log && fail "the play asked on OpenRC" || pass "nothing was asked on OpenRC"
-if unlock '{}' -l one -e "$vols"; then fail "the play passed with no crypttab line"; else
-	says 'one simrun: failed: no systemd-cryptsetup@simrun.service: /etc/crypttab has no line for simrun' &&
-		pass "a volume crypttab does not name is refused, unprivileged" || fail "no crypttab line, but not refused by it"
-fi
+if unlock '{}' -l one; then
+	says 'one: nothing to unlock' && ! grep -q '^prompted: ' play.log &&
+		pass "a host with no passphrase volume in its crypttab says so and asks nothing" || fail "nothing to unlock was not reported as such"
+else fail "the play failed on a host with nothing to unlock"; fi
 sudo apt-get install -y -q --no-install-recommends cryptsetup-bin > /dev/null 2>&1
 sudo apt-get install -y -q --no-install-recommends systemd-cryptsetup > /dev/null 2>&1
 if [ ! -x /usr/lib/systemd/system-generators/systemd-cryptsetup-generator ]; then
@@ -530,15 +532,15 @@ else
 	printf '%s' "$run_pw" | sudo cryptsetup luksFormat -q --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file=- "$loopdev"
 	printf '%s' "$run_pw" | sudo cryptsetup open --key-file=- "$loopdev" simrun && sudo mkfs.ext4 -q /dev/mapper/simrun && sudo cryptsetup close simrun
 	printf 'simrun %s none luks,noauto,password-cache=no\n' "$loopdev" | sudo tee -a /etc/crypttab > /dev/null
-	echo '/dev/mapper/simrun /var/simrun ext4 noauto,nofail,nosuid,nodev 0 0' | sudo tee -a /etc/fstab > /dev/null
+	echo '/dev/mapper/simrun /var/simrun ext4 noauto,nofail,x-systemd.after=systemd-cryptsetup@simrun.service,nosuid,nodev 0 0' | sudo tee -a /etc/fstab > /dev/null
 	sudo mkdir -p /var/simrun && sudo systemctl daemon-reload
-	if unlock '{"simrun on one": "not-it"}' -l one -e "$vols"; then fail "a wrong passphrase passed"; else
-		says 'one simrun: failed: wrong passphrase; still locked' && pass "a wrong passphrase is reported" || fail "a wrong passphrase was not reported as one"
+	if unlock '{"/var/simrun on one": "not-it"}' -l one; then fail "a wrong passphrase passed"; else
+		says 'one /var/simrun: failed: wrong passphrase; still locked' && pass "a wrong passphrase is reported" || fail "a wrong passphrase was not reported as one"
 	fi
-	grep -qx 'prompted: simrun on one' play.log && pass "the locked volume was asked for, by volume and host" || fail "simrun was not asked for"
+	grep -qx 'prompted: /var/simrun on one' play.log && pass "the locked volume was found and asked for, by its mount and host" || fail "/var/simrun was not asked for"
 	[ ! -e /dev/mapper/simrun ] && [ "$(systemctl show -p ActiveState --value systemd-cryptsetup@simrun.service)" = inactive ] &&
 		pass "it is left locked, its unit not failed" || fail "after a wrong passphrase: $(systemctl show -p ActiveState --value systemd-cryptsetup@simrun.service), $(ls /dev/mapper)"
-	if ANSIBLE_STDOUT_CALLBACK=default unlock "{\"simrun on one\": \"$run_pw\"}" -l one -e "$vols" -vv; then
+	if ANSIBLE_STDOUT_CALLBACK=default unlock "{\"/var/simrun on one\": \"$run_pw\"}" -l one -vv; then
 		pass "the right passphrase unlocks, at -vv, with no secret in the transcript"
 	else
 		fail "the right passphrase did not unlock; the runner's journal:"
@@ -546,8 +548,8 @@ else
 	fi
 	systemctl is-active --quiet systemd-cryptsetup@simrun.service && findmnt -no OPTIONS /var/simrun | grep -qw nosuid &&
 		pass "systemd-cryptsetup@simrun.service is active and the volume mounted nosuid" || fail "not unlocked as after a manual unlock"
-	if unlock '{}' -l one -e "$vols"; then pass "a re-run passes"; else fail "a re-run failed"; fi
-	says 'one simrun: already open' && ! grep -q '^prompted: ' play.log && pass "an open volume is reported and not asked for" || fail "an open volume was asked for or misreported"
+	if unlock '{}' -l one; then pass "a re-run passes"; else fail "a re-run failed"; fi
+	says 'one /var/simrun: already open' && ! grep -q '^prompted: ' play.log && pass "an open volume is reported and not asked for" || fail "an open volume was asked for or misreported"
 	sudo journalctl -b --no-pager | grep -qF "$run_pw" && fail "the passphrase is in the runner's journal" ||
 		pass "the passphrase is nowhere in the runner's journal"
 	sudo systemctl stop var-simrun.mount systemd-cryptsetup@simrun.service

@@ -1,16 +1,17 @@
 """Runs one ansible-playbook command in a terminal, as the owner runs it on the phone, and
 answers each passphrase prompt of server-unlock-arrays.yml from SIM_ANSWERS, a JSON object
-keyed "<volume> on <host>". A prompt with no key gets Enter alone, which declines it. host/
+keyed "<mount> on <host>" (a volume no mount names: "<volume> on <host>"). A prompt with no
+key gets Enter alone, which declines it. host/
 three.sh uses it to drive the unlock play against the simulated three; pause asks only when
 stdin is a terminal, so a pipe would prove nothing.
 
-    SIM_ANSWERS='{"backup on three": "..."}' python3 -I play-prompts.py <command>...
+    SIM_ANSWERS='{"/media/backup on three": "..."}' python3 -I play-prompts.py <command>...
 
 Each answer is written only once the terminal's echo is off, so the transcript holds no
 passphrase unless the play itself prints one, which is what the caller checks it for. The
 transcript is printed with terminal escapes removed, from a terminal 400 columns wide so no
 line the caller looks for is wrapped, then one line per prompt, in order,
-"prompted: <volume> on <host>". Exits with the command's own status, or 1 if it outlasts
+"prompted: <mount> on <host>". Exits with the command's own status, or 1 if it outlasts
 the time allowed.
 """
 import fcntl

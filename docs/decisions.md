@@ -965,7 +965,7 @@ The owner's request that day: "All dev containers move into one compose. One cla
 
 **Decided 2026-11-20**, the owner's call: a routine action the owner types on the phone becomes an Ansible play, so the interface to the fleet stays Ansible rather than a set of remembered `ssh -t` lines. Two so far.
 
-- **`server-unlock-arrays.yml` unlocks every encrypted volume a host lists in its `host_vars` file (`unlock_volumes`, a crypttab name and a mount point each)**, because the list is the host's own and the play derives the units from it. `three`'s array is the only entry; `zero`'s joins with an OpenRC branch, which the play refuses to guess at until it is written.
+- **`server-unlock-arrays.yml` unlocks every encrypted volume a host lists in its `host_vars` file (`unlock_volumes`, a crypttab name and a mount point each)**, because the list is the host's own and the play derives the units from it. `three`'s array is the only entry; `zero`'s joins with an OpenRC branch, which the play refuses to guess at until it is written. ⚠︎SUPERSEDED 2026-12-08: the play finds the volumes in each host's crypttab and fstab (§ *The unlock play finds its volumes*).
 - **An empty answer declines that volume**: Enter alone leaves it locked, and the summary says "left locked: no passphrase given". Typing a passphrase is the consent to unlock, so one run can open some volumes and not others, and nobody has to remember a flag to skip one. The summary does not say who declined, because without a terminal `pause` answers empty for every prompt; detecting the terminal was set aside (Fable's review), since a check that cannot be calibrated on Termux from here could refuse the owner abroad.
 - **sudo is checked on each host before any passphrase is asked for**, by a plain become of `true`, because the unlock is `no_log` and a sudo failure there showed only that its output was hidden, after the passphrase had been typed (Fable's review).
 - **On systemd the play answers the request `systemd-cryptsetup@<name>.service` makes**, through `systemd-reply-password`, which reads the passphrase on stdin, because then the unit is the one that unlocks: every crypttab option applies, `password-cache=no` included, and the unit is active afterwards, so the README's lock command, `PartOf=` on Docker and the timers the mount wants behave as after the manual unlock. Set aside: `cryptsetup open` with the passphrase on stdin, which bypasses crypttab's options and leaves the unit inactive unless started after; and a key file for `systemd-cryptsetup attach`, which is a file.
@@ -1043,6 +1043,16 @@ The owner's request that day: "All dev containers move into one compose. One cla
 ## Markdown is not hard-wrapped
 
 **Decided 2026-12-06** (the owner): every reader the owner uses soft-wraps, so a paragraph or list item in a tracked `.md` file is one line. Unwrapped in one commit, each file proved to render identically before and after (CommonMark with tables, whitespace normalised). The generated files keep what their generators write (`docs/fleet-inventory.md`, each host's `hardware.md`). Commit messages keep their 72-column wrap (AGENTS.md), and comments in code keep theirs.
+
+## The unlock play finds its volumes
+
+**Decided 2026-12-08** (the owner), ahead of `three`'s second drive.
+
+- **`server-unlock-arrays.yml` reads the volumes from each host instead of a list in `host_vars`.** A volume is a crypttab line marked `noauto` with no key file, which is exactly a volume that waits for a typed passphrase. Its mount is the fstab line ordered after its unit (`x-systemd.after=systemd-cryptsetup@<name>.service`), read from systemd's own mount unit (`After=`), so systemd's parsing and unit-name escaping are the play's. The list in `host_vars` was a second copy of crypttab and fstab, and a drive swap would have had to change all three.
+- **One mount, every volume behind it.** A btrfs RAID is one mount ordered after several volumes: the play asks once for the mount, opens each volume in turn with that passphrase, and mounts only once all are open. With crypttab's default cache the second volume finds the passphrase the first was given; one that asks anyway is answered with it. A mount with a volume that cannot open (its drive missing) is reported and not asked for. "Mounted" means mounted from any of the mount's volumes, since btrfs names one member in `/proc/mounts`.
+- **A volume no fstab line names is unlocked and not mounted**, and the summary says so.
+- **`-e only=<pattern>` keeps the mounts it matches**, a regular expression searched in each, so one array can be unlocked alone. The simulation sets it per host to split one VM between two inventory names.
+- **Every host is read**, and one with nothing to unlock says so. A host on another init has its crypttab volumes refused by name, as before.
 
 ## From the management plane, moved 2026-11-20
 

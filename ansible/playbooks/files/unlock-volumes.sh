@@ -1,32 +1,45 @@
 # shellcheck shell=sh
-# Reads, unlocks and mounts the encrypted volumes a host lists in `unlock_volumes`. Run on
-# that host as root by server-unlock-arrays.yml, as `sh -c <this file> unlock-volumes
-# <verb> ...`; never by hand, and never with a passphrase on its command line.
+# Finds, reads, unlocks and mounts the encrypted volumes a host keeps behind a typed
+# passphrase. Run on that host by server-unlock-arrays.yml, as `sh -c <this file>
+# unlock-volumes <verb> ...`, as root for unlock and mount; never by hand, and never with a
+# passphrase on its command line.
 #
-#   read   <name> <mount> [<name> <mount>]...   one line per volume: name, need, reason, by tabs
-#   unlock <name> <mount>                       the passphrase on stdin, one line
-#   mount  <name> <mount>                       a volume already open: mount it, ask nothing
+#   discover                                   one line per volume: mount, name, by a tab
+#   read   <name> <mount> [<name> <mount>]...  one line per volume: name, need, reason
+#   unlock <name>                              the passphrase on stdin, one line
+#   mount  <mount> <name>...                   every volume open: mount, ask nothing
 #
-# `need` is what the play does next: `open`, nothing (open and mounted); `mount`, no passphrase
-# (open, not mounted); `ask`, the play asks for the passphrase (locked); `fail`, the reason
-# says why it cannot. unlock and mount end with two lines, result=<word> and reason=<text>,
-# and exit 0 whatever happened, so the play reads the outcome from them; neither line can
-# hold the passphrase, which is never echoed, logged or written anywhere.
+# THE VOLUMES ARE crypttab's, not a list kept beside it: every line marked `noauto` with no
+# key file (`none`, `-` or nothing) waits for a typed passphrase, and nothing else does. A
+# volume's mount is the fstab line ordered after its unit (`x-systemd.after=
+# systemd-cryptsetup@<name>.service`), read from systemd's own unit rather than parsed
+# here; one mount may name several volumes, the members of a btrfs RAID, and all of them
+# are opened before it is mounted. A volume no mount names is `-`, and is unlocked only.
 #
-# ONE BRANCH PER INIT SYSTEM. systemd's is the only one so far (three). A host on another
-# init gets `fail` from read, naming its init, until a branch is written for it here: zero's
-# volumes are added with zero's branch, not before.
+# `need`, in read's lines, is what the play does next: `open`, nothing (open, and its mount
+# mounted); `mount`, no passphrase (open, mount not mounted); `ask`, the play asks (locked);
+# `fail`, the reason says why it cannot. "Mounted" means mounted from any of the mount's
+# volumes, since btrfs names one member in /proc/mounts. unlock and mount end with two
+# lines, result=<word> and reason=<text>, and exit 0 whatever happened, so the play reads
+# the outcome from them; neither line can hold the passphrase, which is never echoed, logged
+# or written anywhere.
+#
+# ONE BRANCH PER INIT SYSTEM. systemd's is the only one so far. On another init discover
+# lists crypttab's volumes with no mount, and read fails each, naming the init.
 #
 # ON SYSTEMD THE UNLOCK IS systemd's OWN. The play starts systemd-cryptsetup@<name>.service,
 # as the manual unlock does, and answers the passphrase request that unit makes, through
 # systemd-reply-password, which reads the passphrase on stdin. So every option in
-# /etc/crypttab applies, password-cache=no included, and the unit is active afterwards: the
-# lock command in hosts/three/leap/README.md, the mount's dependants and the PartOf= on
-# Docker behave exactly as after the owner's own unlock. A second request from the same
-# process after the answer means the passphrase was wrong: it is cancelled, which fails the
-# unit, and the failed state is reset so a later manual unlock starts clean. That reading
-# needs a second try: a crypttab line with tries=1 would fail the unit on a wrong passphrase
-# without asking again, and the play would report a unit failure, not a wrong passphrase.
+# /etc/crypttab applies, and the unit is active afterwards: the lock command in
+# hosts/three/leap/README.md, the mount's dependants and the PartOf= on Docker behave
+# exactly as after the owner's own unlock. With crypttab's default password cache, the
+# second member of an array finds the passphrase the first was given and asks nothing; the
+# play gives every member the same passphrase anyway, so a member that does ask is answered
+# with it. A second request from the same process after the answer means the passphrase was
+# wrong: it is cancelled, which fails the unit, and the failed state is reset so a later
+# manual unlock starts clean. That reading needs a second try: a crypttab line with tries=1
+# would fail the unit on a wrong passphrase without asking again, and the play would report
+# a unit failure, not a wrong passphrase.
 set -u
 
 result() {
@@ -64,27 +77,68 @@ deps() {
 # What the unit said since $2 (seconds since the epoch), on one line.
 said() { journalctl -u "$1" --since "@$2" -o cat --no-pager 2> /dev/null | tail -n 3 | tr '\n' ' '; }
 
+# crypttab's volumes that wait for a typed passphrase: noauto, and no key file.
+passphrase_volumes() {
+	[ -r /etc/crypttab ] || return 0
+	awk '!/^[[:space:]]*(#|$)/ {
+		key = (NF >= 3) ? $3 : "none"; opts = (NF >= 4) ? $4 : ""
+		if ((key == "none" || key == "-") && ("," opts ",") ~ /,noauto,/) print $1
+	}' /etc/crypttab
+}
+
+# Each volume and the fstab mount whose unit is ordered after the volume's, by a tab; "-"
+# where no mount is. systemd has already read both files into units, so the mount units'
+# After= is the link, and their unit names carry systemd's own escaping.
+discover_systemd() {
+	mounts=$(awk '!/^[[:space:]]*(#|$)/ && $3 != "swap" && $2 ~ /^\// { print $2 }' /etc/fstab)
+	for name in $(passphrase_volumes); do
+		unit=$(crypt_unit "$name") found=-
+		for m in $mounts; do
+			case " $(systemctl show -p After --value "$(mount_unit "$m")") " in
+			*" $unit "*)
+				found=$m
+				break
+				;;
+			esac
+		done
+		printf '%s\t%s\n' "$found" "$name"
+	done
+}
+
+# Whether $1 is mounted from any of the volumes after it (/dev/mapper/<name>, resolved).
+mounted_from_any() {
+	at=$(mounted_from "$1")
+	[ -n "$at" ] || return 1
+	shift
+	for n in "$@"; do
+		[ "$at" = "$(readlink -f "/dev/mapper/$n" 2> /dev/null)" ] && return 0
+	done
+	return 1
+}
+
+# read_systemd <name> <mount> <every volume of that mount>...
 read_systemd() {
 	name=$1 mount=$2
+	shift 2
 	unit=$(crypt_unit "$name")
-	at=$(mounted_from "$mount")
+	at=
+	[ "$mount" != - ] && at=$(mounted_from "$mount")
 	if [ -e "/dev/mapper/$name" ]; then
-		dev=$(readlink -f "/dev/mapper/$name")
-		if [ "$at" = "$dev" ]; then
-			printf '%s\topen\topen, and mounted at %s\n' "$name" "$mount"
+		if [ "$mount" = - ]; then
+			printf '%s\topen\topen; no fstab line names it\n' "$name"
+		elif mounted_from_any "$mount" "$@"; then
+			printf '%s\topen\topen, and %s mounted\n' "$name" "$mount"
 		elif [ -n "$at" ]; then
 			printf '%s\tfail\topen, but %s has %s mounted on it\n' "$name" "$mount" "$at"
 		else
-			printf '%s\tmount\topen, not mounted\n' "$name"
+			printf '%s\tmount\topen, %s not mounted\n' "$name" "$mount"
 		fi
 		return
 	fi
 	if [ -n "$at" ]; then
-		printf '%s\tfail\tlocked, but %s has %s mounted on it\n' "$name" "$mount" "$at"
+		printf '%s\tfail\tlocked, but %s has %s mounted on it (mounted degraded?)\n' "$name" "$mount" "$at"
 	elif [ "$(systemctl show -p LoadState --value "$unit")" != loaded ]; then
-		printf '%s\tfail\tno %s: /etc/crypttab has no line for %s\n' "$name" "$unit" "$name"
-	elif [ "$(systemctl show -p LoadState --value "$(mount_unit "$mount")")" != loaded ]; then
-		printf '%s\tfail\tno %s: /etc/fstab mounts nothing at %s\n' "$name" "$(mount_unit "$mount")" "$mount"
+		printf '%s\tfail\tno %s: systemd has not read its crypttab line\n' "$name" "$unit"
 	else
 		# The unit is bound to its drive's device unit, which is active only while the drive
 		# is there: asking for a passphrase for a drive that is not attached would only wait.
@@ -110,9 +164,10 @@ read_systemd() {
 # to inactive after starting. NOTHING HERE STOPS THE LUKS UNIT: one that came up late would
 # close a volume that is open, so a failure is only reset, and a unit still starting after
 # 30 s is reported and left for the owner.
-mount_systemd() {
-	name=$1 mount=$2 since=$(date +%s)
-	unit=$(crypt_unit "$name") munit=$(mount_unit "$mount")
+# The units' wait, for one volume.
+ensure_unit_active() {
+	name=$1 since=$2
+	unit=$(crypt_unit "$name")
 	systemctl start --no-block "$unit" || result failed "systemctl could not start $unit"
 	i=0 started=no
 	while :; do
@@ -137,15 +192,24 @@ mount_systemd() {
 		fi
 		sleep 1
 	done
+}
+
+# mount_systemd <mount> <every volume of that mount>...
+mount_systemd() {
+	mount=$1 since=$(date +%s)
+	shift
+	munit=$(mount_unit "$mount")
+	for n in "$@"; do
+		[ -e "/dev/mapper/$n" ] || result failed "$n is not open, so $mount is not mounted"
+		ensure_unit_active "$n" "$since"
+	done
 	systemctl start "$munit" || result failed "$munit did not start: $(said "$munit" "$since") Its dependencies: $(deps "$munit")"
-	at=$(mounted_from "$mount")
-	if [ -z "$at" ] || [ "$at" != "$(readlink -f "/dev/mapper/$name")" ]; then
-		result failed "$munit started, but $mount is not mounted from /dev/mapper/$name"
-	fi
+	mounted_from_any "$mount" "$@" ||
+		result failed "$munit started, but $mount is not mounted from any of: $*"
 }
 
 unlock_systemd() {
-	name=$1 mount=$2
+	name=$1
 	unit=$(crypt_unit "$name")
 	reply=
 	for r in /usr/lib/systemd/systemd-reply-password /lib/systemd/systemd-reply-password; do
@@ -199,8 +263,10 @@ unlock_systemd() {
 	pw=
 	case $outcome in
 	active)
-		mount_systemd "$name" "$mount"
-		result unlocked "unlocked, and mounted at $mount"
+		if [ -z "$answered" ]; then
+			result unlocked "unlocked with systemd's cached passphrase, asked nothing"
+		fi
+		result unlocked unlocked
 		;;
 	wrong)
 		# The cancelled request fails the unit; wait for that, then clear it.
@@ -237,28 +303,41 @@ verb=${1:-}
 [ $# -gt 0 ] && shift
 init=$(init_system)
 case $verb in
+discover)
+	if [ "$init" = systemd ]; then
+		discover_systemd
+	else
+		for name in $(passphrase_volumes); do printf -- '-\t%s\n' "$name"; done
+	fi
+	;;
 read)
+	# Each volume is read with every volume of its mount, from the whole list of pairs.
+	pairs="$*"
 	while [ $# -ge 2 ]; do
 		if [ "$init" = systemd ]; then
-			read_systemd "$1" "$2"
+			# shellcheck disable=SC2086  # names and mount points carry no spaces (the play checks)
+			members=$(printf '%s\n' $pairs | awk -v m="$2" 'NR % 2 == 1 { n = $0 } NR % 2 == 0 && $0 == m { print n }')
+			# shellcheck disable=SC2086
+			read_systemd "$1" "$2" $members
 		else
 			printf '%s\tfail\tthis play unlocks on systemd only so far, and this host runs %s\n' "$1" "$init"
 		fi
 		shift 2
 	done
 	;;
-unlock | mount)
-	[ $# -eq 2 ] || result failed "usage: $verb <name> <mount>"
+unlock)
+	[ $# -eq 1 ] || result failed "usage: unlock <name>"
 	[ "$init" = systemd ] || result failed "this play unlocks on systemd only so far, and this host runs $init"
-	if [ "$verb" = unlock ]; then
-		unlock_systemd "$1" "$2"
-	else
-		mount_systemd "$1" "$2"
-		result mounted "was open; mounted at $2"
-	fi
+	unlock_systemd "$1"
+	;;
+mount)
+	[ $# -ge 2 ] || result failed "usage: mount <mount> <name>..."
+	[ "$init" = systemd ] || result failed "this play unlocks on systemd only so far, and this host runs $init"
+	mount_systemd "$@"
+	result mounted "$1 mounted"
 	;;
 *)
-	echo "usage: read <name> <mount>... | unlock <name> <mount> | mount <name> <mount>" >&2
+	echo "usage: discover | read <name> <mount>... | unlock <name> | mount <mount> <name>..." >&2
 	exit 2
 	;;
 esac
