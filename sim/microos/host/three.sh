@@ -978,7 +978,7 @@ INV
 		echo "FAIL the play exited 0 after a wrong passphrase"
 
 	echo "-- the array already open; Enter alone for simextra"
-	unlock_run decline '{"simextra on three-b": ""}' -l three,three-b
+	unlock_run decline '{"/var/simextra on three-b": ""}' -l three,three-b
 	unlock_asked decline "/var/simextra on three-b" "an open array is not asked for; the locked mount is"
 	unlock_says decline "three /media/backup: already open" "the open array is reported already open"
 	unlock_says decline "three-b /var/simextra: left locked: no passphrase given" "Enter alone is reported as left locked, no passphrase given"

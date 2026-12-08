@@ -11,7 +11,9 @@
 # with no key file, grouped by the fstab mount ordered after its unit
 # (`x-systemd.after=systemd-cryptsetup@<name>.service`). A btrfs RAID is one mount with
 # several volumes, all opened before it mounts. A volume no fstab line names is unlocked
-# and not mounted. -e only=<pattern> keeps the mounts it matches, and the unmounted
+# and not mounted; a crypttab name with a `-` must be written `\x2d` in that option, since
+# that is its unit's name. A volume behind more than one mount is mounted at the first, and
+# the summary names the rest. -e only=<pattern> keeps the mounts it matches, and the unmounted
 # volumes whose names it matches, as a regular expression searched in each. A host with
 # nothing to unlock says so.
 #
@@ -73,7 +75,8 @@
 
   vars:
     unlock_script: "{{ lookup('ansible.builtin.file', 'files/unlock-volumes.sh') }}"
-    only: ""
+    # No `only` here: a play var outranks the inventory, where the simulation sets it per
+    # host. It is read as `only | default('')`.
 
   tasks:
     # Unprivileged, so --check needs no -K. ignore_unreachable keeps a host it cannot reach in
@@ -105,16 +108,25 @@
           unlocked.
         success_msg: ok
 
-    # One entry per volume: its mount ("-" for none) and name, kept if -e only matches.
+    # One entry per volume: its mount ("-" for none) and name, kept if -e only matches. A
+    # volume behind more than one mount is mounted at the first; discover's "+" lines name
+    # the rest, which the outcome reports and this play does not mount.
     - name: Note the volumes and the mounts they belong to
       ansible.builtin.set_fact:
         unlock_found: >-
           {%- set out = [] -%}
           {%- for line in unlock_discover.stdout_lines | default([]) if line.split('\t') | length == 2 -%}
           {%-   set f = line.split('\t') -%}
-          {%-   if only == '' or (f[0] if f[0] != '-' else f[1]) is search(only) -%}
+          {%-   if only | default('') == '' or (f[0] if f[0] != '-' else f[1]) is search(only) -%}
           {%-     set _ = out.append({'mount': f[0], 'name': f[1], 'g': f[0] if f[0] != '-' else f[1]}) -%}
           {%-   endif -%}
+          {%- endfor -%}
+          {{ out }}
+        unlock_extra: >-
+          {%- set out = {} -%}
+          {%- for line in unlock_discover.stdout_lines | default([]) if line.split('\t') | length == 3 and line.split('\t')[0] == '+' -%}
+          {%-   set f = line.split('\t') -%}
+          {%-   set _ = out.update({f[2]: out.get(f[2], []) + [f[1]]}) -%}
           {%- endfor -%}
           {{ out }}
 
@@ -318,8 +330,12 @@
           {%-   else -%}
           {%-     set o = ['failed', 'failed: ' ~ mounted[g].reason | default('no mount outcome recorded')] -%}
           {%-   endif -%}
+          {%-   set extra = vs | map(attribute='name') | map('extract', unlock_extra) | select('defined') | flatten | unique | list -%}
+          {%-   set hint = '' if vs[0].mount != '-' or '-' not in g else
+                  "; a name with '-' is written \\x2d in fstab's x-systemd.after=, or no mount is found for it" -%}
           {%-   set _ = out.append({'g': g, 'ok': o[0] == 'ok',
-                  'line': g ~ ': ' ~ o[1] ~ ('' if vs[0].mount == '-' else ', volumes ' ~ vs | map(attribute='name') | join(', '))}) -%}
+                  'line': g ~ ': ' ~ o[1] ~ hint ~ ('' if vs[0].mount == '-' else ', volumes ' ~ vs | map(attribute='name') | join(', '))
+                    ~ ('' if not extra else '; also ordered after them, not mounted by this play: ' ~ extra | join(', '))}) -%}
           {%- endfor -%}
           {{ out }}
 
@@ -333,7 +349,7 @@
           {%- for h in ansible_play_hosts_all -%}
           {%-   set hv = hostvars[h] -%}
           {%-   if hv.unlock_outcome is defined and hv.unlock_outcome | length == 0 -%}
-          {%-     set _ = lines.append(h ~ ': nothing to unlock' ~ ('' if only == '' else ' matching only=' ~ only)) -%}
+          {%-     set _ = lines.append(h ~ ': nothing to unlock' ~ ('' if hv.only | default('') == '' else ' matching only=' ~ hv.only)) -%}
           {%-   elif hv.unlock_outcome is defined -%}
           {%-     for o in hv.unlock_outcome -%}
           {%-       set _ = lines.append(h ~ ' ' ~ o.line) -%}

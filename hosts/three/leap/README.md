@@ -76,10 +76,10 @@ The names say "backup" because "mirror" reads as RAID (the owner, 2026-11-19). T
 
 ### Unlocking, after every boot
 
-Every boot leaves the array locked, and nothing waits for it. From the phone, the play, which asks for gavin's password (`-K`) and then for the passphrase of each volume still locked, three's array among them:
+Every boot leaves the array locked, and nothing waits for it. From the phone, the play, which asks for gavin's password (`-K`) and then once for each mount with a volume still locked, three's array among them:
 
 ```fish
-# unlock every listed volume that is locked; Enter alone at a passphrase prompt leaves that one locked
+# unlock every encrypted volume that is locked, found in crypttab; Enter alone at a prompt leaves that mount locked
 cd ~/infra/ansible; and ansible-playbook playbooks/server-unlock-arrays.yml -l three -K
 ```
 

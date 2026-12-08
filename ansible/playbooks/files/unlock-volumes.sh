@@ -4,7 +4,8 @@
 # unlock-volumes <verb> ...`, as root for unlock and mount; never by hand, and never with a
 # passphrase on its command line.
 #
-#   discover                                   one line per volume: mount, name, by a tab
+#   discover                                   one line per volume: mount, name, by a tab;
+#                                              "+", mount, name for each further mount
 #   read   <name> <mount> [<name> <mount>]...  one line per volume: name, need, reason
 #   unlock <name>                              the passphrase on stdin, one line
 #   mount  <mount> <name>...                   every volume open: mount, ask nothing
@@ -39,7 +40,10 @@
 # wrong: it is cancelled, which fails the unit, and the failed state is reset so a later
 # manual unlock starts clean. That reading needs a second try: a crypttab line with tries=1
 # would fail the unit on a wrong passphrase without asking again, and the play would report
-# a unit failure, not a wrong passphrase.
+# a unit failure, not a wrong passphrase. A cached passphrase that fails uses a try too, with
+# no request, so a cached volume needs tries=3 or more (crypttab's default) for the same
+# reading. A volume something else opened between the read and the unlock reads as opened
+# from the cache.
 set -u
 
 result() {
@@ -94,10 +98,15 @@ discover_systemd() {
 	for name in $(passphrase_volumes); do
 		unit=$(crypt_unit "$name") found=-
 		for m in $mounts; do
-			case " $(systemctl show -p After --value "$(mount_unit "$m")") " in
+			# --, since the root's unit is -.mount.
+			case " $(systemctl show -p After --value -- "$(mount_unit "$m")") " in
 			*" $unit "*)
-				found=$m
-				break
+				if [ "$found" = - ]; then
+					found=$m
+				else
+					# A second mount behind the same volume: named, not mounted.
+					printf '+\t%s\t%s\n' "$m" "$name"
+				fi
 				;;
 			esac
 		done
@@ -156,7 +165,7 @@ read_systemd() {
 	fi
 }
 
-# Mounts a volume that is open: the LUKS unit first, then the mount, as the manual unlock
+# Starts an open volume's LUKS unit, before its mount is started, as the manual unlock
 # does. Starting the LUKS unit of an open volume asks for nothing, since systemd-cryptsetup
 # finds the volume active and exits 0; it is started so the unit reads active, which the
 # lock command stops. --no-block and a bounded wait, because a unit that did ask would wait
@@ -164,7 +173,6 @@ read_systemd() {
 # to inactive after starting. NOTHING HERE STOPS THE LUKS UNIT: one that came up late would
 # close a volume that is open, so a failure is only reset, and a unit still starting after
 # 30 s is reported and left for the owner.
-# The units' wait, for one volume.
 ensure_unit_active() {
 	name=$1 since=$2
 	unit=$(crypt_unit "$name")
