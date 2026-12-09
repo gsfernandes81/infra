@@ -80,9 +80,7 @@ The first boot grows root's filesystem to fill its larger partition before it in
 
 ### A new host, or a dead card
 
-A host with no old system, `three` first, gets its config from `make-stick --new <host>
-<device>`, run on any other host of the fleet. `--card` works with it. A host whose SD
-card died gets its config the same way: it comes back with a new identity, and nothing is lost ([`docs/decisions.md`](../docs/decisions.md) § *Secrets wait*). `make-stick` refuses only the host it runs on.
+A host with no old system, `three` first, gets its config from `make-stick --new <host> <device>`, run on any other host of the fleet. `--card` works with it. A host whose SD card died gets its config the same way: it comes back with a new identity, and nothing is lost ([`docs/decisions.md`](../docs/decisions.md) § *Secrets wait*). `make-stick` refuses only the host it runs on.
 
 It makes the new host's ssh host key on the stick and prints its fingerprint, asks for the new host's root password, and takes gavin's password hash and `authorized_keys` from the box it runs on. It carries no tunnel credentials, `.env`, secrets directory, key file or volume, and writes an empty `carry/NEW`, so the first boot does not ask for them. At the end it prints what you remake for that host:
 

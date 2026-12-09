@@ -6,7 +6,9 @@
 #     ansible-playbook playbooks/server-update-leap.yml -e target=one -K
 #
 # WHAT IT DOES, in order, and a failure at any step stops it before the reboot:
-#   1. Refuses a host that is not openSUSE Leap. Alpine hosts update with apk.
+#   1. Refuses a host that is not openSUSE Leap (Alpine hosts update with apk), and one
+#      server-setup-leap.yml has not finished, its locks or Tailscale's repository
+#      missing.
 #   2. Shows what is running there, and asks before going on: the reboot ends every
 #      container and every live session (one carries the dev hub's agents).
 #   3. `transactional-update up`, which builds the update into a new snapshot and touches
@@ -146,6 +148,29 @@
       ansible.builtin.set_fact:
         upd_missing: "{{ (upd_rpm_before.stdout | default('') ~ '\n' ~ upd_rpm_before.stderr | default('')) | regex_findall('no package provides (\\S+)') }}"
 
+    # The locks and Tailscale's repository come from server-setup-leap.yml's package
+    # snapshot, not from the first boot. On a host that play has not finished, an update
+    # would drop that waiting snapshot, move the boot firmware with no lock, and top up
+    # openSUSE's tailscale rather than Tailscale's.
+    - name: Read the locks and Tailscale's repository
+      ansible.builtin.shell: |
+        for l in {{ leap_package_locks | default([]) | map('quote') | join(' ') }}; do
+          grep -qxF "solvable_name: $l" /etc/zypp/locks 2>/dev/null || echo "lock $l"
+        done
+        grep -qs pkgs.tailscale.com /etc/zypp/repos.d/*.repo || echo "Tailscale's repository"
+      register: upd_setup_lack
+      changed_when: false
+      check_mode: false
+
+    - name: Check server-setup-leap.yml has finished there
+      ansible.builtin.assert:
+        that: upd_setup_lack.stdout_lines | default(['?']) | length == 0
+        fail_msg: >-
+          {{ inventory_hostname }} lacks {{ upd_setup_lack.stdout_lines | default(['?']) | join(', ') }}:
+          server-setup-leap.yml has not finished there. Run it, and let it reboot, first.
+          Nothing has been touched.
+        success_msg: the locks and Tailscale's repository are in place
+
     - name: Read the containers running there
       ansible.builtin.command: docker ps --format '{{ "{{" }}.Names{{ "}}" }}'
       register: upd_containers
@@ -194,7 +219,7 @@
     - name: "If leap/packages are missing: add them to the update"
       when: upd_missing | length > 0
       block:
-        - name: Install {{ upd_missing | join(' ') }}
+        - name: Install the declared packages missing
           ansible.builtin.command:
             argv: "{{ ['transactional-update', '--non-interactive', '--continue', 'pkg', 'install'] + upd_missing }}"
           register: upd_pkg
