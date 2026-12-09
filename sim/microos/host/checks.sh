@@ -71,9 +71,8 @@ check "systemd reached running, nothing failed" sh -c '
 	echo "state: $s"; echo "$f"
 	for u in $(echo "$f" | awk "{print \$1}"); do journalctl -b --no-pager -u "$u" | tail -n 12; done
 	[ "$s" = running ] && [ -z "$f" ]'
-# Which address is up is the harness's to judge: the first boot may still run the
-# initramfs's DHCP connection, and from the second boot only the host's sim_address is
-# accepted: one's static address, three's lease.
+# Which address is up is the harness's to judge: from the play's second reboot on, only the
+# host's sim_address is accepted: one's static address, three's lease.
 show ip -4 -br addr
 show nmcli -f NAME,DEVICE,ACTIVE,FILENAME connection show
 show sh -c 'journalctl -b -u NetworkManager --no-pager | grep -iE "policy|activation|keyfile|wired|initrd" | tail -n 15'
@@ -110,6 +109,12 @@ if [ -e /etc/systemd/zram-generator.conf ]; then
 		swapon --show=NAME,PRIO --noheadings | tee /dev/stderr | grep -qE "^/dev/zram0 +100$"'
 fi
 check "the bare /media refuses a write" sh -c '! touch /media/sim-write-test 2>/dev/null'
+# The play makes them in its package snapshot; a service user (three's backup) must reach
+# its mount through them.
+check "the directories above each /media mount are 0755" sh -c '
+	for m in $(awk "\$2 ~ \"^/media/\" { print \$2 }" /etc/fstab); do
+		d=$(dirname "$m"); stat -c "%a %n" "$d"; [ "$(stat -c %a "$d")" = 755 ] || exit 1
+	done'
 show findmnt -no TARGET,OPTIONS /var/lib/docker
 show findmnt -no TARGET,OPTIONS /media/torrents
 check "no mount was refused for differing SELinux options on one superblock" \
@@ -148,12 +153,14 @@ check "the update timer is masked" sh -c '
 check "rebootmgr's strategy is off" sh -c 'rebootmgrctl get-strategy | tee /dev/stderr | grep -q off'
 check "jeos-firstboot is masked" sh -c '[ "$(systemctl is-enabled jeos-firstboot.service)" = masked ]'
 check "the update recipes are there for every login" grep -q 'Updates on this box are by hand' /etc/motd.d/50-infra-updates
-check "the first boot kept its log, from the clock to done" sh -c '
+check "the first boot kept its log, from start to done" sh -c '
 	f=/var/log/infra-firstboot.log; tail -n 3 "$f"
-	grep -q "firstboot: set the clock from download.opensuse.org" "$f" && grep -q "firstboot: done" "$f"'
+	grep -q "firstboot: starting $(hostname)" "$f" && grep -q "firstboot: done" "$f"'
 
 echo "-- the checkout and the carry-over"
 check "the checkout is gavin's" sh -c '[ "$(stat -c %U /home/gavin/infra)" = gavin ] && git -C /home/gavin/infra log --oneline -1'
+# The play moves what Combustion staged into place, then removes the stage.
+check "/root/carry is gone" test ! -e /root/carry
 if [ "${EXPECT_NEW_HOST:-}" = yes ]; then
 	# make-stick --new carries none of these: they belong to the box it ran on.
 	check "a new host carries no .env and no secrets directory" sh -c '
@@ -167,16 +174,17 @@ else
 	# cloudflared image's user, or that deployment's sidecar cannot read it; everything else in
 	# a secrets directory is gavin's. One is required for each of the host's deployments whose
 	# compose.yaml asks for one, so the check cannot pass on a .env it failed to read.
+	# A host whose deployments ask for none (zero) carries no secrets directory at all.
 	check "each tunnel's credentials are 65532's at 0600, all else gavin's" sh -c '
-		ls -ld /home/gavin/.*-secrets || exit 1
 		creds=$(sed -nE "s/^TUNNEL_CREDENTIALS=//p" /home/gavin/infra/deployments/*/.env)
 		want=$(grep -l TUNNEL_CREDENTIALS /home/gavin/infra/hosts/$(hostname)/*/compose.yaml | wc -l)
+		ls -ld /home/gavin/.*-secrets 2>/dev/null || [ "$want" = 0 ] || exit 1
 		[ "$(echo "$creds" | grep -c .)" = "$want" ] || { echo "$want wanted, found: $creds"; exit 1; }
 		for c in $creds; do
 			stat -c "%u %g %a %n" "$c"
 			[ "$(stat -c "%u %g %a" "$c")" = "65532 65532 600" ] || exit 1
 		done
-		for f in $(find /home/gavin/.*-secrets); do
+		for f in $(find /home/gavin/.*-secrets 2>/dev/null); do
 			case " $(echo $creds) " in *" $f "*) continue ;; esac
 			[ "$(stat -c %U "$f")" = gavin ] || { echo "not gavin'"'"'s: $f"; exit 1; }
 		done'

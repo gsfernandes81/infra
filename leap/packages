@@ -1,10 +1,10 @@
 # The packages every Leap host carries, one per line; a line's text after # is ignored.
-# leap/firstboot.sh installs them at the first boot, from the stick, and
-# ansible/playbooks/server-update-leap.yml installs any that are missing into the snapshot
-# its update builds, so a name added here reaches every host at its next update.
+# ansible/playbooks/server-setup-leap.yml installs them on a new host, after Combustion's
+# offline first boot, and server-update-leap.yml installs any that are missing into the
+# snapshot its update builds, so a name added here reaches every host at its next update.
 #
 # Install only: neither ever removes a package, so a name taken off this list stays on
-# every host that has it.
+# every host that has it, and the setup play's extras report names it until it is removed.
 #
 # Every host carries the tools for every disk layer (bcache, LUKS, btrfs), whether or not it
 # uses them, so that any host can take the owner's disk steps as written. bcache-tools
@@ -29,3 +29,10 @@ make
 usbutils            # lsusb -t: the USB tree, which bridge each drive sits behind
 policycoreutils     # restorecon: puts a file's SELinux label back from the policy
 policycoreutils-python-utils  # semanage: the policy's rules for which label a path takes
+netcat-openbsd      # nc, for reaching a fresh Pi's DHCP address through this one, as
+                    # ProxyCommand=ssh <host> nc %h %p; PermitOpen refuses a jump there
+wpa_supplicant      # Wi-Fi, which NetworkManager drives, in case a host has no Ethernet
+bcm43xx-firmware    # the Pi radio's own files; its driver firmware, kernel-firmware-brcm,
+                    # is left to the image, which may carry all firmware in one package
+snapper             # three's backup snapshots and zero's immich ones, named although the
+                    # image carries it for its own root
