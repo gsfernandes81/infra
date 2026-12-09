@@ -26,14 +26,19 @@
 #      and the play stops short of the reboot, so a bad pin never costs the way in.
 #   7. Reboots, and waits for the box to answer this play again.
 #   8. Reports what changed, then is done only once both ways in answer: the tunnel serving
-#      (cloudflared's ready connections) and the tailnet reaching another fleet host
-#      (tailscale ping, a relayed path counting), nothing failed but openSUSE's known
-#      first-boot unit, both pins in place, and every package in leap/packages installed.
-#      On a host with a locked array, the report ends with the unlock command, printed even
-#      when a check after the reboot fails.
+#      (cloudflared's ready connections) and the tailnet reaching another fleet host,
+#      tailnet_peer, which is zero, or three from zero (tailscale ping, a relayed path
+#      counting), nothing failed but openSUSE's known first-boot unit, both pins in place,
+#      and every package in leap/packages installed. On a host with a locked array, one
+#      whose crypttab entry is noauto as three's is, the report ends with the unlock
+#      command, printed even when a check after the reboot fails. An array opened at boot
+#      from a key file is not locked.
 #
 # The update recipes every login shows (leap/motd) are installed before the update, so
 # they are in the snapshot it builds.
+#
+# Steps 5 and 6 are _leap-pins.yml, and the two waits and the failed units in step 8 are
+# _leap-prove.yml, both shared with server-setup-leap.yml.
 #
 # -K IS REQUIRED: every step past the first runs as root.
 #
@@ -70,26 +75,22 @@
   gather_facts: false
 
   vars:
-    pins_file: "{{ control_checkout }}/leap/pins"
-    # One name per line, text after # ignored; leap/firstboot.sh reads the same file. The
-    # simulation passes its own copy with one more name, so the install path runs there.
+    # pins and pins_file are _leap-pins-read.yml's, below.
+    # One name per line, text after # ignored; server-setup-leap.yml reads the same file.
+    # The simulation passes its own copy with one more name, so the install path runs there.
     packages_file: "{{ control_checkout }}/leap/packages"
     declared_packages: >-
       {{ lookup('file', packages_file).splitlines() | map('regex_replace', '#.*', '')
          | map('trim') | reject('equalto', '') | list }}
-    # KEY=value lines, comments and blanks left out, split at the first "=" only; a shell
-    # sources the same file.
-    pins: >-
-      {{ dict(lookup('file', pins_file).splitlines()
-         | reject('match', '^\s*(#|$)') | map('split', '=', 1)) }}
     cloudflared_bin: /usr/local/bin/cloudflared
     cloudflared_previous: /usr/local/lib/cloudflared.previous
     compose_bin: /usr/local/lib/docker/cli-plugins/docker-compose
     # Beside the plugin directory, not in it: Docker reads every docker-* file there as a
     # plugin (leap/README.md § Moving a pin by hand).
     compose_previous: /usr/local/lib/docker/docker-compose.previous
-    # The fleet host the tailnet must reach after the reboot.
-    tailnet_peer: zero
+    # The fleet host the tailnet must reach after the reboot is tailnet_peer, zero by
+    # default and three for zero (group_vars/fleet.yml, host_vars/zero.yml). Not set here:
+    # play vars outrank host_vars and would hide zero's.
     ways_in_check: true
     confirm: ""
 
@@ -107,45 +108,19 @@
           hosts. Nothing has been touched.
         success_msg: "{{ (upd_os.content | b64decode) | regex_search('PRETTY_NAME=\"?([^\"\\n]*)', '\\1') | default(['Leap'], true) | first }}"
 
-    # key=value lines, each printed even when its value is empty, so a missing or odd
-    # binary cannot shift the others. check_mode: false, here and below, on reads that
-    # change nothing: --check would otherwise skip them and have nothing to report.
-    - name: Read the architecture, kernel and pinned versions
-      ansible.builtin.shell: &read_versions |
-        printf 'arch=%s\n' "$(uname -m)"
-        printf 'kernel=%s\n' "$(uname -r)"
-        printf 'cloudflared=%s\n' "$({{ cloudflared_bin }} --version 2>/dev/null | sed -n 's/.*version \([^ ]*\).*/\1/p' | head -n 1)"
-        printf 'compose=%s\n' "$({{ compose_bin }} version --short 2>/dev/null | sed 's/^v//' | head -n 1)"
-        printf 'array=%s\n' "$(grep -qE '^[^#].*noauto' /etc/crypttab 2>/dev/null && echo locked || echo none)"
-      register: upd_before
-      changed_when: false
-      check_mode: false
-
-    - name: Note the pins and what is installed
-      ansible.builtin.set_fact:
-        upd_was: "{{ dict(upd_before.stdout_lines | map('split', '=')) }}"
-
-    - name: Check leap/pins has both pins for this architecture
-      ansible.builtin.assert:
-        that:
-          - upd_was.arch in ['aarch64', 'x86_64']
-          - pins.cloudflared_version | default('') | length > 0
-          - pins['cloudflared_sha256_' ~ upd_was.arch] | default('') | length == 64
-          - pins.compose_version | default('') | length > 0
-          - pins['compose_sha256_' ~ upd_was.arch] | default('') | length == 64
-        fail_msg: "{{ pins_file }} lacks a version or a {{ upd_was.arch }} SHA-256. Nothing has been touched."
-        success_msg: >-
-          cloudflared {{ upd_was.cloudflared or 'missing' }} -> {{ pins.cloudflared_version | default('?') }},
-          Compose {{ upd_was.compose or 'missing' }} -> {{ pins.compose_version | default('?') }}
+    - name: Read the versions and leap/pins
+      ansible.builtin.import_tasks: _leap-pins-read.yml
+      vars:
+        pins_untouched: Nothing has been touched.
 
     - name: Check leap/packages names only packages
       ansible.builtin.assert:
         that:
           - declared_packages | length > 0
-          - declared_packages | reject('match', '^[A-Za-z0-9][A-Za-z0-9._+-]*$') | list | length == 0
+          - declared_packages | reject('match', '^[A-Za-z0-9][A-Za-z0-9_.+-]*$') | list | length == 0
         fail_msg: >-
           {{ packages_file }} lists no package, or a line that is not one package name:
-          {{ declared_packages | reject('match', '^[A-Za-z0-9][A-Za-z0-9._+-]*$') | list }}.
+          {{ declared_packages | reject('match', '^[A-Za-z0-9][A-Za-z0-9_.+-]*$') | list }}.
           Nothing has been touched.
         success_msg: "{{ declared_packages | length }} declared packages"
 
@@ -167,14 +142,9 @@
         is not search('no package provides')
       check_mode: false
 
-    - name: Note the release assets for this architecture
+    - name: Note the declared packages missing
       ansible.builtin.set_fact:
-        upd_asset: >-
-          {{ {'aarch64': {'cloudflared': 'arm64', 'compose': 'aarch64'},
-              'x86_64': {'cloudflared': 'amd64', 'compose': 'x86_64'}}[upd_was.arch] }}
-        upd_cfd_moves: "{{ upd_was.cloudflared != pins.cloudflared_version }}"
         upd_missing: "{{ (upd_rpm_before.stdout | default('') ~ '\n' ~ upd_rpm_before.stderr | default('')) | regex_findall('no package provides (\\S+)') }}"
-        upd_compose_moves: "{{ upd_was.compose != pins.compose_version }}"
 
     - name: Read the containers running there
       ansible.builtin.command: docker ps --format '{{ "{{" }}.Names{{ "}}" }}'
@@ -260,126 +230,15 @@
       check_mode: false
       become: true
 
-    # A two-minute timeout and up to four tries: get_url's own 10 s ended a simulated run when
-    # GitHub was slow to answer, and a Pi's line can be slower. Not under --check, which
-    # touches no network and reports the move it would make.
-    - name: "If cloudflared is off its pin: download it"
-      ansible.builtin.get_url:
-        url: "https://github.com/cloudflare/cloudflared/releases/download/{{ pins.cloudflared_version }}/cloudflared-linux-{{ upd_asset.cloudflared }}"
-        dest: /var/tmp/infra-cloudflared
-        checksum: "sha256:{{ pins['cloudflared_sha256_' ~ upd_was.arch] }}"
-        mode: "0755"
-        force: true
-        timeout: 120
-      register: upd_cfd_get
-      until: upd_cfd_get is succeeded
-      retries: 3
-      delay: 15
-      when: upd_cfd_moves | bool and not ansible_check_mode
-      become: true
-
-    - name: "If cloudflared moves: keep the current as previous"
-      ansible.builtin.copy:
-        src: "{{ cloudflared_bin }}"
-        dest: "{{ cloudflared_previous }}"
-        remote_src: true
-        mode: "0755"
-      when: upd_cfd_moves | bool and upd_was.cloudflared != ''
-      become: true
-
-    - name: "If cloudflared moves: install the pinned binary"
-      ansible.builtin.copy:
-        src: /var/tmp/infra-cloudflared
-        dest: "{{ cloudflared_bin }}"
-        remote_src: true
-        mode: "0755"
-      when: upd_cfd_moves | bool and not ansible_check_mode
-      become: true
-
-    - name: "If Compose is off its pin: download it"
-      ansible.builtin.get_url:
-        url: "https://github.com/docker/compose/releases/download/v{{ pins.compose_version }}/docker-compose-linux-{{ upd_asset.compose }}"
-        dest: /var/tmp/infra-docker-compose
-        checksum: "sha256:{{ pins['compose_sha256_' ~ upd_was.arch] }}"
-        mode: "0755"
-        force: true
-        timeout: 120
-      register: upd_compose_get
-      until: upd_compose_get is succeeded
-      retries: 3
-      delay: 15
-      when: upd_compose_moves | bool and not ansible_check_mode
-      become: true
-
-    - name: "If Compose moves: keep the current as previous"
-      ansible.builtin.copy:
-        src: "{{ compose_bin }}"
-        dest: "{{ compose_previous }}"
-        remote_src: true
-        mode: "0755"
-      when: upd_compose_moves | bool and upd_was.compose != ''
-      become: true
-
-    - name: "If Compose moves: install the pinned binary"
-      ansible.builtin.copy:
-        src: /var/tmp/infra-docker-compose
-        dest: "{{ compose_bin }}"
-        remote_src: true
-        mode: "0755"
-      when: upd_compose_moves | bool and not ansible_check_mode
-      become: true
-
-    - name: Remove the downloads
-      ansible.builtin.file:
-        path: "{{ item }}"
-        state: absent
-      loop: [/var/tmp/infra-cloudflared, /var/tmp/infra-docker-compose]
-      become: true
-
-    # The reboot restarts the tunnel this play may have come in by, so the binary it will
-    # start is proved first (AGENTS.md § Changing the thing you are connected through).
-    - name: Prove the new cloudflared before the reboot
-      when: not ansible_check_mode
-      block:
-        - name: Run the installed cloudflared, and validate the tunnel config
-          ansible.builtin.shell: |
-            set -e
-            v=$({{ cloudflared_bin }} --version | sed -n 's/.*version \([^ ]*\).*/\1/p' | head -n 1)
-            echo "version $v"
-            [ "$v" = '{{ pins.cloudflared_version }}' ]
-            if [ -e /etc/cloudflared/config.yml ]; then
-              {{ cloudflared_bin }} tunnel --config /etc/cloudflared/config.yml ingress validate
-            fi
-            {{ compose_bin }} version --short | grep -qx 'v\{0,1\}{{ pins.compose_version }}'
-          register: upd_proof
-          changed_when: false
-          become: true
-      rescue:
-        - name: "If unproved: put the previous cloudflared back"
-          ansible.builtin.copy:
-            src: "{{ cloudflared_previous }}"
-            dest: "{{ cloudflared_bin }}"
-            remote_src: true
-            mode: "0755"
-          when: upd_cfd_moves | bool and upd_was.cloudflared != ''
-          become: true
-
-        - name: "If unproved: put the previous Compose back"
-          ansible.builtin.copy:
-            src: "{{ compose_previous }}"
-            dest: "{{ compose_bin }}"
-            remote_src: true
-            mode: "0755"
-          when: upd_compose_moves | bool and upd_was.compose != ''
-          become: true
-
-        - name: "If unproved: stop before the reboot"
-          ansible.builtin.fail:
-            msg: >-
-              The pinned binaries did not prove themselves:
-              {{ upd_proof.stdout | default('') }} {{ upd_proof.stderr | default('') }}.
-              The previous ones are back in place and nothing has rebooted. The update's
-              snapshot is built and waits for the next boot; leap/pins is the thing to look at.
+    # leap/pins: download, install on a SHA-256 match, keep the previous, prove cloudflared
+    # before the reboot that starts it, and put the previous back if unproved. Shared with
+    # server-setup-leap.yml.
+    - name: Move cloudflared and Compose to leap/pins
+      ansible.builtin.import_tasks: _leap-pins.yml
+      vars:
+        pins_untouched: >-
+          The update's snapshot is built and waits for the next boot; leap/pins is the
+          thing to look at.
 
     - name: Reboot {{ inventory_hostname }}
       ansible.builtin.reboot:
@@ -388,38 +247,16 @@
       become: true
 
     # ── after the reboot: read everything, report, then judge ────────────────
-    - name: "Ways in: wait for the tunnel's ready connections"
-      ansible.builtin.command: curl -fsS -m 5 http://127.0.0.1:20241/ready
-      register: upd_ready
-      until: upd_ready.rc == 0 and (upd_ready.stdout | from_json).readyConnections | default(0) > 0
-      retries: 18
-      delay: 10
-      changed_when: false
-      failed_when: false
-      when: ways_in_check | bool and not ansible_check_mode
-
-    # --until-direct=false: a relayed path is still a way in, and zero is remote.
-    - name: "Ways in: check Tailscale reaches {{ tailnet_peer }}"
-      ansible.builtin.command: tailscale ping --until-direct=false -c 3 {{ tailnet_peer }}
-      register: upd_tailnet
-      until: upd_tailnet.rc == 0
-      retries: 6
-      delay: 10
-      changed_when: false
-      failed_when: false
-      when: ways_in_check | bool and not ansible_check_mode
-
-    - name: Read the units that failed this boot
-      ansible.builtin.shell: |
-        timeout 600 systemctl is-system-running --wait >/dev/null 2>&1 || true
-        systemctl --failed --no-legend --plain | awk '{print $1}'
-      register: upd_failed
-      changed_when: false
-      become: true
-      when: not ansible_check_mode
+    # The tunnel, the tailnet and the failed units. Shared with server-setup-leap.yml.
+    - name: Prove the ways in, and read the failed units
+      ansible.builtin.import_tasks: _leap-prove.yml
+      vars:
+        prove_tunnel: true
+        prove_tailnet: true
 
     - name: Read the kernel and pinned versions after
-      ansible.builtin.shell: *read_versions
+      # The same command as the read before the reboot.
+      ansible.builtin.shell: "{{ upd_before.cmd }}"
       register: upd_after_raw
       changed_when: false
       when: not ansible_check_mode

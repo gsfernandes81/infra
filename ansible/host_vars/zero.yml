@@ -1,0 +1,31 @@
+---
+# server-update-leap.yml's tailnet check after a reboot pings zero from every other host
+# (group_vars/fleet.yml), so zero pings three.
+tailnet_peer: three
+
+# ── for server-setup-leap.yml, once zero has moved (group_vars/leap.yml) ──────
+# zero is not in the leap group until its move (ansible/inventory), so the play reads none
+# of this yet.
+#
+# The address in zero's tracked profile, hosts/zero/leap/system/wired.nmconnection. A run
+# that came in on another address, a fresh box's DHCP one, reconnects here after the
+# reboot that brings the profile in.
+leap_static_address: 192.168.86.100
+
+# The user three's pull logs in as; its shell and its root-owned home: decisions.md §
+# three's first boot.
+leap_system_users:
+  - name: backup
+    shell: /bin/bash
+    comment: serves zero's snapshots to three
+    home: /home/backup
+
+# Syncthing's sync and discovery ports, for devices on the LAN; its GUI stays on
+# 127.0.0.1. firewalld is on in Leap and allows only ssh and DHCPv6 otherwise.
+leap_firewalld_services:
+  - syncthing
+
+# immich's hourly snapshot, snapper --no-dbus from zero's own timer (decisions.md § The
+# pull, as built).
+leap_extra_units_enabled:
+  - snapper-immich.timer

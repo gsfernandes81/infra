@@ -1,0 +1,70 @@
+---
+# Every Leap Pi, which server-setup-leap.yml sets up from these lists. The packages are
+# leap/packages, one list for every host (decisions.md § Every Leap Pi). A host's own
+# units, users and services are in its host_vars file. INSTALLING IS NOT ENABLING: the
+# units a host runs are leap_units_enabled below and its leap_extra_units_enabled.
+
+# zypper locks, added before the install and kept for every update after it.
+leap_package_locks:
+  # openSUSE's Compose (decisions.md § Leap hosts carry upstream's Compose).
+  - docker-compose
+  # The Pi's boot chain (decisions.md § The Pi's boot firmware is locked). Locked by
+  # name, so the lock holds on an image that ships none of them, as the simulation's x86
+  # one does.
+  - u-boot-rpi*
+  - raspberrypi-firmware*
+  - raspberrypi-eeprom*
+
+# Enabled on every Leap host. Each is one of the five the restart rule leaves to the
+# reboot, so the play starts none. cloudflared waits for its config on a host with no
+# tunnel yet.
+leap_units_enabled:
+  - sshd.service
+  - docker.service
+  - cloudflared.service
+  - tailscaled.service
+
+# Masked, not disabled: systemd applies the image's presets on a first boot, and a disable
+# was undone at the first start.
+leap_units_masked:
+  # Updates are by hand (decisions.md § Rescue mode keeps a way in, the owner's call).
+  - transactional-update.timer
+  # Leap's first-boot wizard waits at a console nobody watches, and powers the box off if it
+  # fails. A successful Combustion run keeps it away already; the mask is in case.
+  - jeos-firstboot.service
+
+# What rescue mode keeps, systemd-user-sessions included (decisions.md § Rescue mode
+# keeps a way in on every Leap host).
+leap_rescue_wants:
+  - sshd.service
+  - NetworkManager.service
+  - cloudflared.service
+  - tailscaled.service
+  - systemd-user-sessions.service
+
+# What a change to a tracked file means, by its name under hosts/<host>/leap/system/. A file
+# in neither list is read when it is used (a sudoers file, a repository), or at boot and
+# waits for the next one (zram-generator.conf, i2c-dev.conf, extraconfig.txt). A new file
+# that a running service reads joins one of these in the commit that adds it.
+#
+# Restarted where running (systemctl try-restart): a stopped unit, such as a oneshot a
+# timer starts, stays stopped. Never a mount unit: a restart would unmount it.
+leap_restart_on_change:
+  argon-fan: argon-fan.service
+  argon-fan.service: argon-fan.service
+  backup-pull.timer: backup-pull.timer
+  backup-scrub.timer: backup-scrub.timer
+  rebootmgr.conf: rebootmgr.service
+  snapper-immich.timer: snapper-immich.timer
+
+# Applied by the reboot the play asks about: crypttab, and the files of the five units the
+# restart rule leaves to the reboot (decisions.md § Every Leap Pi).
+leap_reboot_on_change:
+  - sshd-infra.conf
+  - wired.nmconnection
+  - wired-dhcp.nmconnection
+  - cloudflared-config.yml
+  - cloudflared.service
+  - docker-mounts.conf
+  - docker-backup.conf
+  - crypttab

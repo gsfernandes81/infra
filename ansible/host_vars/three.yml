@@ -1,0 +1,23 @@
+---
+# ── for server-setup-leap.yml, only where three differs (group_vars/leap.yml) ─
+# zero's backup users; their shells and root-owned homes: decisions.md § three's first
+# boot.
+leap_system_users:
+  - name: backup
+    shell: /usr/sbin/nologin
+    comment: pulls zero's backup
+    home: /home/backup
+  - name: restore
+    shell: /bin/bash
+    comment: zero's read-only restores
+    home: /home/restore
+
+# The Argon EON's fan, from the CPU's temperature. Without the I2C bus extraconfig.txt turns
+# on at the next power-on, it waits and retries, running rather than failed.
+leap_extra_units_enabled:
+  - argon-fan.service
+
+# Syncthing's sync and discovery ports, for devices on the same network as three; its GUI
+# stays on 127.0.0.1. firewalld is on in Leap and allows only ssh and DHCPv6 otherwise.
+leap_firewalld_services:
+  - syncthing
