@@ -27,3 +27,5 @@ tailscale
 zram-generator
 make
 usbutils            # lsusb -t: the USB tree, which bridge each drive sits behind
+policycoreutils     # restorecon: puts a file's SELinux label back from the policy
+policycoreutils-python-utils  # semanage: the policy's rules for which label a path takes

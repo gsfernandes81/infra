@@ -1054,6 +1054,15 @@ The owner's request that day: "All dev containers move into one compose. One cla
 - **`-e only=<pattern>` keeps the mounts it matches**, a regular expression searched in each, so one array can be unlocked alone. The simulation sets it per host to split one VM between two inventory names.
 - **Every host is read**, and one with nothing to unlock says so. A host on another init has its crypttab volumes refused by name, as before.
 
+## SELinux labels live on the files, not in fstab
+
+**Decided 2026-12-09** (the owner), for standardisation and portability: a label given by a `context=` mount option belongs to the host's fstab, so moving a workload's disk to another host is one more thing to carry, and get wrong. A label stored on the files travels with them.
+
+- **Data a container uses is labelled `container_file_t` on the files**, by a rule in the policy for its mount point (`semanage fcontext -a -t container_file_t '/media/<mount>(/.*)?'`) and one `restorecon -R` while it is mounted. btrfs keeps each file's label as an extended attribute, new files take their directory's, and the rule survives a full relabel, which a one-off `chcon` does not. Labels can differ by subvolume, which `context=` cannot: the kernel requires the same SELinux options on every mount of one filesystem.
+- **`policycoreutils` and `policycoreutils-python-utils` join `leap/packages`**, for `restorecon` and `semanage`.
+- **The `context=` lines go as each host's mounts next change**: `three`'s with its RAID change, `one`'s data mounts after. Until then they stay; nothing changes on a box until its owner applies it.
+- **Docker's `:z` stays for the tunnel sidecars' two files**, where a relabel at each start costs nothing; it is never used on a data tree, where it would relabel every file at every start.
+
 ## From the management plane, moved 2026-11-20
 
 **Moved here on 2026-11-20**, when `docs/management-plane.md` was cut to its phase table and open items (the owner's call). Each was the only written record of a decision or lesson there. The file's full text before the cut is at commit `970cbd2`.
