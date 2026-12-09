@@ -12,10 +12,10 @@ ansible_python_interpreter: /usr/bin/python3
 
 # ---------------------------------------------------------------- packages
 #
-# The packages every Leap host carries are leap/packages, which a Leap host's first boot
-# installs and server-update-leap.yml tops up at every update. Alpine hosts have no package
-# play any more (docs/decisions.md § Packages are Leap's only); `two`, which stays Alpine,
-# is built by hosts/two/setup/README.md.
+# The packages every Leap host carries are leap/packages, which server-setup-leap.yml
+# installs on a new host and server-update-leap.yml tops up at every update. Alpine hosts
+# have no package play any more (docs/decisions.md § Packages are Leap's only); `two`,
+# which stays Alpine, is built by hosts/two/setup/README.md.
 
 # Images server-prune-images.yml keeps although no container uses them and no tracked
 # compose file names them: whole repositories, every tag. Only what a rebuild needs belongs
