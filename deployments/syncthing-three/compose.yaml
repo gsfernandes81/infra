@@ -14,7 +14,7 @@ name: syncthing-three
 
 services:
   syncthing:
-    image: syncthing/syncthing:2.0.14@sha256:6d2ab058383b533e045cf2c32fc4c6bbe87c612c92bc2aca9f552fb099b2e123
+    image: syncthing/syncthing:2.2.0@sha256:49a99e4b6c1304ecd7b726a0fc04c6481a51aa47b5b1cecfb7b595f2ef4f9078
     container_name: syncthing
     hostname: syncthing-three
     environment:
