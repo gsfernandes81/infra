@@ -105,6 +105,13 @@
         fail_msg: "{{ inventory_hostname }} is not openSUSE Leap. Nothing has been touched."
         quiet: true
 
+    # Printed under --check too, which skips the snapshot and would otherwise not say it.
+    - name: Print what a new snapshot has to add
+      ansible.builtin.debug:
+        msg: "Missing, to go in a new snapshot, with a reboot into it: {{ setup_lacks | join(' ') }}."
+      changed_when: true
+      when: setup_snapshot | bool
+
     # --continue from the first command, so a snapshot already waiting is built on, not
     # dropped. Compose's plugin directory too, which copy will not make for _leap-pins.yml. Then
     # ONE snapshot, so a refused reboot changes nothing running and a rollback undoes it
@@ -336,7 +343,9 @@
     setup_held: "{{ setup_changed | select('in', leap_reboot_on_change) | list }}"
     setup_reasons: >-
       {{ setup_held + (['the fstab entries'] if setup_fstab_added is changed else [])
-         + (['a new snapshot'] if setup_pending.stdout | trim == 'waits' else []) }}
+         + (['a new snapshot'] if setup_pending.stdout | trim == 'waits' else [])
+         + (['the missing packages'] if ansible_check_mode
+            and setup_lack.stdout_lines | select('match', '^(package|lock|repo|mount)=') | list else []) }}
     # A refused reboot leaves the five on their old files, so nothing is proved then.
     setup_waits: "{{ setup_reasons | length > 0 and not reboot_go | bool and not ansible_check_mode }}"
     setup_proved: "{{ ways_in_check | bool and not setup_waits | bool and not ansible_check_mode }}"
@@ -499,6 +508,7 @@
           Nothing was rebooted, so the tunnel still runs its old config. Do not reboot this
           host until the tracked file is fixed and the play has run again.
         quiet: true
+      when: not ansible_check_mode
 
     - name: Reboot if anything needs it
       ansible.builtin.import_tasks: _leap-reboot.yml

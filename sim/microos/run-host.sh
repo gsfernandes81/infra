@@ -421,6 +421,13 @@ setup_again() {
 	[ "$(boot_id)" != "$before" ] || echo "FAIL the box did not reboot into tmux"
 	# A copy of leap/packages with strace, read as the update play's check reads its copy.
 	{ cat "$repo/leap/packages"; echo strace; } > setup-packages.sim
+	before=$(boot_id)
+	setup_run listcheck --check -e "packages_file=$PWD/setup-packages.sim"
+	[ "$setup_rc" = 0 ] && grep -q 'with a reboot into it: package=strace\.' setup-listcheck.log &&
+		grep -q 'Reboot for:.*the missing packages' setup-listcheck.log &&
+		[ "$(boot_id)" = "$before" ] && ! root_sh 'rpm -q strace' > /dev/null &&
+		echo "PASS --check names the missing package and its reboot, and installs nothing" ||
+		echo "FAIL --check did not name strace and its reboot, or changed something (exit $setup_rc)"
 	setup_run list -e confirm=yes -e "packages_file=$PWD/setup-packages.sim"
 	wait_gavin static
 	[ "$setup_rc" = 0 ] && root_sh 'rpm -q strace' > /dev/null &&
