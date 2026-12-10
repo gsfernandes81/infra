@@ -2,7 +2,7 @@
 
 How a Pi moves to, or is set up on, openSUSE Leap 16.1 Immutable ([`docs/decisions.md`](../docs/decisions.md) § *Every Leap Pi: the stock image, an offline Combustion, one play*). Every Leap Pi takes the same routine: openSUSE's stock image on a card, a small offline Combustion config that holds the host's identity and secrets, and one play from the control node that does the rest. [`plans/pi-setup.md`](../plans/pi-setup.md) has the design.
 
-**Where it stands.** The routine is built and green in the simulation. The setup play has not yet run on `one` or `three`, and `zero` has not moved. The first run on `one` and `three` installs what the shared list adds there (at least `netcat-openbsd`, `bcache-tools` and `docker-buildx`), builds a snapshot and asks to reboot. So run it with `--check` first, then read the package list in the reboot question before answering it. Installing `bcache-tools` brings its udev rule, which registers any bcache disk plugged into that host.
+**Where it stands.** The routine is built and green in the simulation, and the setup play ran on `one` on 2026-12-10. It has not run on `three`, and `zero` has not moved. A first run installs what the host lacks from the shared list, builds a snapshot and asks to reboot, so run it with `--check` first, which names what is missing. On `three` that reboot locks the array, and a boot that fails needs someone there. Installing `bcache-tools` brings its udev rule, which registers any bcache disk plugged into that host.
 
 ## The routine
 
