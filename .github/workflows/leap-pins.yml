@@ -26,7 +26,7 @@ jobs:
           . leap/pins
           : "${cloudflared_version:?}" "${cloudflared_sha256_aarch64:?}" "${cloudflared_sha256_x86_64:?}"
           : "${compose_version:?}" "${compose_sha256_aarch64:?}" "${compose_sha256_x86_64:?}"
-          # The URLs as leap/firstboot.sh and server-update-leap.yml build them.
+          # The URLs as ansible/playbooks/_leap-pins.yml builds them.
           cfd=https://github.com/cloudflare/cloudflared/releases/download/$cloudflared_version
           cmp=https://github.com/docker/compose/releases/download/v$compose_version
           check() {

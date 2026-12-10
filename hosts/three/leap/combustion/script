@@ -66,8 +66,8 @@ say "done; $host boots into its configured snapshot next"
 #   so nologin would refuse that too; the key's restrictions keep it from being used as one.
 #   Neither has a password. Both are system users with their own group, homes /home/backup
 #   and /home/restore (0755, with a .ssh each, 0755) owned by root, so neither user can
-#   change its keys, its ssh config or the host key it trusts. A user of either name that
-#   the play did not make stops it; one it made, on an earlier run, is kept.
+#   change its keys, its ssh config or the host key it trusts. The play makes both,
+#   and keeps one that is already there.
 # - Every tracked file for this host, each at the path its header names; notes (*.md,
 #   *.toml) are skipped, a sudoers file is checked with visudo -cf.
 # - The array's mountpoint /media/backup exists only if a snapshot makes it, and while the
