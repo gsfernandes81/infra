@@ -1,0 +1,49 @@
+---
+# NOT A PLAYBOOK YOU RUN. Imported, with import_tasks, by server-setup-leap.yml at one of two
+# places: first of all where the rest of the play needs what is missing, and otherwise after
+# every /etc write, so that one reboot brings in both. A snapshot takes /etc as it is when it
+# is made, so nothing may write to /etc between this and the reboot.
+#
+# Takes:   setup_lack   what the host lacks, one kind=name a line (the play's first read)
+#          setup_repo   Tailscale's repository file, with its infra- header
+#
+# --continue from the first command, so a snapshot already waiting is built on, not dropped.
+# ONE snapshot, so a refused reboot changes nothing running and a rollback undoes it all: the
+# key and repository before zypper reads them, the locks before the install, then the
+# packages and the mountpoints the read-only root refuses outside one. The key and repository
+# are the one place bytes for /etc cross the connection, since there is no checkout before
+# git. raw, since a new image may have no python.
+- name: "If anything is missing: build the package snapshot"
+  ansible.builtin.raw: |
+    set -e
+    # The clock first: a Pi lacks it until NTP syncs, and HTTPS refuses every download
+    # until then. An HTTP Date header needs no certificate, but nothing authenticates
+    # it, so someone on the path could set a wrong time, which at worst lets an expired
+    # certificate pass. Only on a host NTP has not synced; every package after it is
+    # checked by its signature, which the clock does not decide.
+    if [ "$(timedatectl show -p NTPSynchronized --value)" != yes ]; then
+      date -u -s "$(curl -fsSI -m 30 http://download.opensuse.org/ | sed -n 's/^[Dd]ate: *//p' | tr -d '\r')" || true
+    fi
+    trap 'rm -rf /root/infra-bootstrap' EXIT
+    install -d -m 0700 /root/infra-bootstrap
+    printf '%s' {{ lookup('ansible.builtin.file', control_checkout ~ '/leap/tailscale-repo.gpg', rstrip=false) | b64encode | quote }} | base64 -d > /root/infra-bootstrap/key
+    printf '%s' {{ setup_repo | b64encode | quote }} | base64 -d > /root/infra-bootstrap/repo
+    tu='transactional-update --non-interactive'
+    $tu --continue run sh -c {{ snap_inner | quote }}
+    {% if snap_missing %}$tu --continue pkg install {{ snap_missing | map('quote') | join(' ') }}{% endif %}
+
+    {% if snap_nomount %}$tu --continue run mkdir -p {{ snap_nomount | map('quote') | join(' ') }}{% endif %}
+  vars:
+    snap_missing: "{{ setup_lack.stdout_lines | select('match', '^package=') | map('regex_replace', '^package=', '') | list }}"
+    snap_nomount: "{{ setup_lack.stdout_lines | select('match', '^mount=') | map('regex_replace', '^mount=', '') | list }}"
+    snap_dest: >-
+      {{ setup_repo | regex_search('(?m)^# infra-path:\s*(\S+)', '\1') | first }}/{{
+         setup_repo | regex_search('(?m)^# infra-name:\s*(\S+)', '\1') | first }}
+    snap_inner: >-
+      set -e; rpm --import /root/infra-bootstrap/key;
+      install -D -m 0644 /root/infra-bootstrap/repo {{ snap_dest | quote }};
+      for l in {{ leap_package_locks | map('quote') | join(' ') }}; do
+      grep -qxF "solvable_name: $l" /etc/zypp/locks 2>/dev/null ||
+      zypper --non-interactive addlock "$l"; done
+  changed_when: true
+  become: true

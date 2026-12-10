@@ -134,7 +134,7 @@ sudo sh -c "setsid nohup sh -c 'dd if=/dev/sdX2 bs=4M count=1536 2>/dev/null | s
 
 Once the box answers ssh, `ansible/playbooks/server-setup-leap.yml` does the rest from the control node, for a host in the `leap` group with a `hosts/<host>/leap/MOVED`. Its header has the commands. It asks before each of the two reboots a fresh Pi takes, and reconnects at the host's static address after the second, where it has one.
 
-**A running host**, reachable as usual. Its first run lacks packages, so it can reboot twice, and a changed comment in `sshd`'s, the network's or the tunnel's file is enough to ask for the second:
+**A running host**, reachable as usual. It reboots once at most, after asking, and a changed comment in `sshd`'s, the network's or the tunnel's file is enough to ask:
 
 ```fish
 cd ~/infra/ansible
@@ -218,7 +218,7 @@ ansible-playbook playbooks/server-update-leap.yml -e target=one -K
 
 It asks before it reboots, reports any update a lock held back and the Compose openSUSE offers, and is done only once the box answers over the tunnel and the tailnet. Its header says each step. `--check` reads and reports and changes nothing.
 
-A package is added to every host by a commit to `packages`, then that play. It installs any package on the list that the host lacks into the same snapshot as the update, so one reboot brings in both. A second `transactional-update` before the reboot would build from the running system and drop the first's changes, which is why there is no separate package play. The setup play installs the list in a snapshot of its own only because it reboots into that snapshot before anything else.
+A package is added to every host by a commit to `packages`, then that play. It installs any package on the list that the host lacks into the same snapshot as the update, so one reboot brings in both. A second `transactional-update` before the reboot would build from the running system and drop the first's changes, which is why there is no separate package play. The setup play builds its own snapshot after its `/etc` writes, so that they are in it, or reboots into it before writing anything.
 
 `cloudflared` and Compose are pinned binaries in `/usr/local`, outside every snapshot. A pin moves by a commit to `pins`, with the version and both architectures' SHA-256 from the project's own release page, then that play. The play keeps the binary it replaces: `/usr/local/lib/cloudflared.previous` and `/usr/local/lib/docker/docker-compose.previous`.
 

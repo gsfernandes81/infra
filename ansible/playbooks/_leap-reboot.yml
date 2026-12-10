@@ -1,6 +1,6 @@
 ---
 # NOT A PLAYBOOK YOU RUN. Imported, with import_tasks, by server-setup-leap.yml for each of
-# its two reboots: ask first, showing what is running, then reboot and wait for the new
+# its reboots: ask first, showing what is running, then reboot and wait for the new
 # boot. raw throughout, since before the first reboot the box may have no python.
 #
 # Not ansible.builtin.reboot: it runs the setup module first, which needs that python, and

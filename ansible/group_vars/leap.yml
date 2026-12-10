@@ -4,6 +4,17 @@
 # units, users and services are in its host_vars file. INSTALLING IS NOT ENABLING: the
 # units a host runs are leap_units_enabled below and its leap_extra_units_enabled.
 
+# The names in leap/packages that server-setup-leap.yml uses before its end. Where one is
+# missing, as on a new image, the play installs and reboots first; otherwise it installs
+# last and reboots once.
+leap_needed_first:
+  - python3          # every module, and bin/install-system-file
+  - git              # the checkout
+  - jq               # the read of the tailnet's state
+  - fish             # gavin's shell
+  - docker           # its unit, enabled
+  - tailscale        # its unit, enabled
+
 # zypper locks, added before the install and kept for every update after it.
 leap_package_locks:
   # openSUSE's Compose (decisions.md § Leap hosts carry upstream's Compose).

@@ -5,6 +5,9 @@
 #     cd ansible
 #     ansible-playbook playbooks/server-setup-leap.yml -e target=one -K
 #
+# A running host reboots once at most; a new one twice, since the play needs packages the
+# image lacks. Each time it asks first.
+#
 # A fresh Pi has no way in yet: it is reached over the LAN at its DHCP address, through
 # another box's nc (`two`'s, BusyBox's, when the Pi is `one`), and HostKeyAlias checks its
 # carried host key. Not -J: every sshd-infra.conf's PermitOpen names the fleet's static
@@ -54,7 +57,6 @@
          setup_repo | regex_search('(?m)^# infra-name:\s*(\S+)', '\1') | first }}
     setup_mounts: "{{ setup_fstab | map('split') | map(attribute='1') | select('match', '^/media/') | list }}"
     setup_missing: "{{ setup_lack.stdout_lines | select('match', '^package=') | map('regex_replace', '^package=', '') | list }}"
-    setup_nomount: "{{ setup_lack.stdout_lines | select('match', '^mount=') | map('regex_replace', '^mount=', '') | list }}"
     setup_lacks: "{{ setup_lack.stdout_lines | select('match', '^(package|lock|repo|mount)=') | list }}"
     setup_snapshot: "{{ setup_lacks | length > 0 }}"
     cloudflared_bin: /usr/local/bin/cloudflared
@@ -94,6 +96,9 @@
         done
         [ -e {{ setup_repo_dest | quote }} ] || echo repo=absent
         for m in {{ setup_mounts | map('quote') | join(' ') }}; do [ -d "$m" ] || echo "mount=$m"; done
+        cur=$(findmnt -n -o SOURCE / | sed -n 's|.*\[/*\(.*\)\]$|\1|p')
+        def=$(btrfs subvolume get-default / | sed -n 's|.* path /*||p')
+        if [ -n "$cur" ] && [ -n "$def" ] && [ "$cur" != "$def" ]; then echo waiting=snapshot; fi
       register: setup_lack
       changed_when: false
       check_mode: false
@@ -105,57 +110,35 @@
         fail_msg: "{{ inventory_hostname }} is not openSUSE Leap. Nothing has been touched."
         quiet: true
 
+    # A snapshot takes /etc as it is when it is made, and what is written to /etc afterwards
+    # is gone at the reboot. So it is built last, after this play's own /etc writes, and the
+    # host reboots once. It goes first only where it must: a package the rest of the play
+    # needs is missing, or a snapshot already waits, which those writes would not be in.
+    - name: Note whether a reboot has to come first
+      ansible.builtin.set_fact:
+        setup_early: >-
+          {{ 'waiting=snapshot' in setup_lack.stdout_lines
+             or setup_missing | intersect(leap_needed_first) | length > 0 }}
+
     # Printed under --check too, which skips the snapshot and would otherwise not say it.
     - name: Print what a new snapshot has to add
       ansible.builtin.debug:
-        msg: "Missing, to go in a new snapshot, with a reboot into it: {{ setup_lacks | join(' ') }}."
+        msg: >-
+          Missing, to go in a new snapshot, with a reboot into it
+          {{ 'before anything else' if setup_early | bool else 'at the end' }}: {{ setup_lacks | join(' ') }}.
       changed_when: true
       when: setup_snapshot | bool
 
-    # --continue from the first command, so a snapshot already waiting is built on, not
-    # dropped. Compose's plugin directory too, which copy will not make for _leap-pins.yml. Then
-    # ONE snapshot, so a refused reboot changes nothing running and a rollback undoes it
-    # all: the key and repository before zypper reads them, the locks before the install,
-    # then the packages and the mountpoints the read-only root refuses outside one. The key
-    # and repository are the one place bytes for /etc cross the connection, since there is
-    # no checkout before git.
-    - name: "If anything is missing: build the package snapshot"
-      ansible.builtin.raw: |
-        set -e
-        # The clock first: a Pi lacks it until NTP syncs, and HTTPS refuses every download
-        # until then. An HTTP Date header needs no certificate, but nothing authenticates
-        # it, so someone on the path could set a wrong time, which at worst lets an expired
-        # certificate pass. Only on a host NTP has not synced; every package after it is
-        # checked by its signature, which the clock does not decide.
-        if [ "$(timedatectl show -p NTPSynchronized --value)" != yes ]; then
-          date -u -s "$(curl -fsSI -m 30 http://download.opensuse.org/ | sed -n 's/^[Dd]ate: *//p' | tr -d '\r')" || true
-        fi
-        mkdir -p {{ compose_bin | dirname }}
-        trap 'rm -rf /root/infra-bootstrap' EXIT
-        install -d -m 0700 /root/infra-bootstrap
-        printf '%s' {{ lookup('ansible.builtin.file', control_checkout ~ '/leap/tailscale-repo.gpg', rstrip=false) | b64encode | quote }} | base64 -d > /root/infra-bootstrap/key
-        printf '%s' {{ setup_repo | b64encode | quote }} | base64 -d > /root/infra-bootstrap/repo
-        tu='transactional-update --non-interactive'
-        $tu --continue run sh -c {{ setup_inner | quote }}
-        {% if setup_missing %}$tu --continue pkg install {{ setup_missing | map('quote') | join(' ') }}{% endif %}
+    - name: "If needed first: build the package snapshot"
+      ansible.builtin.import_tasks: _leap-snapshot.yml
+      when: setup_early | bool and setup_snapshot | bool and not ansible_check_mode
 
-        {% if setup_nomount %}$tu --continue run mkdir -p {{ setup_nomount | map('quote') | join(' ') }}{% endif %}
-      vars:
-        setup_inner: >-
-          set -e; rpm --import /root/infra-bootstrap/key;
-          install -D -m 0644 /root/infra-bootstrap/repo {{ setup_repo_dest | quote }};
-          for l in {{ leap_package_locks | map('quote') | join(' ') }}; do
-          grep -qxF "solvable_name: $l" /etc/zypp/locks 2>/dev/null ||
-          zypper --non-interactive addlock "$l"; done
-      register: setup_tx
-      changed_when: true
-      when: setup_snapshot | bool and not ansible_check_mode
-      become: true
-
-    - name: Reboot into the package snapshot
+    - name: Reboot into the snapshot, if it comes first
       ansible.builtin.import_tasks: _leap-reboot.yml
       vars:
-        reboot_for: "{{ ['the package snapshot (' ~ setup_lacks | join(' ') ~ ')'] if setup_tx is changed else [] }}"
+        reboot_for: >-
+          {{ (['the package snapshot (' ~ setup_lacks | join(' ') ~ ')'] if setup_early | bool and setup_snapshot | bool else [])
+             + (['a snapshot already waiting'] if 'waiting=snapshot' in setup_lack.stdout_lines else []) }}
         reboot_must: true
 
     # zypper's record of what was installed by request, less what provides each list entry
@@ -183,6 +166,14 @@
       ansible.builtin.import_tasks: _leap-pins-read.yml
       vars:
         pins_untouched: Nothing past the packages was set up.
+
+    # copy will not make Compose's plugin directory, which a new host does not have.
+    - name: Make Compose's plugin directory
+      ansible.builtin.file:
+        path: "{{ compose_bin | dirname }}"
+        state: directory
+        mode: "0755"
+      become: true
 
     - name: Move cloudflared and Compose to leap/pins
       ansible.builtin.import_tasks: _leap-pins.yml
@@ -473,6 +464,13 @@
       loop: "{{ setup_restart }}"
       when: not ansible_check_mode
       become: true
+
+    # After every /etc write above, so the snapshot holds them and one reboot brings in both.
+    - name: "If packages can wait: build the snapshot now"
+      ansible.builtin.import_tasks: _leap-snapshot.yml
+      when: >-
+        not setup_early | bool and not ansible_check_mode
+        and setup_lack.stdout_lines | select('match', '^(package|lock|repo|mount)=') | list | length > 0
 
     # The snapshot root is mounted from, against btrfs's default: one built, not yet booted.
     - name: Read whether a new snapshot waits

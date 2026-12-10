@@ -419,6 +419,10 @@ setup_again() {
 	sleep 30
 	wait_gavin static
 	[ "$(boot_id)" != "$before" ] || echo "FAIL the box did not reboot into tmux"
+	# The motd taken away and rebootmgr.conf edited, so the run has /etc writes to carry
+	# through the one reboot its package needs.
+	root_sh 'rm /etc/motd.d/50-infra-updates && echo "# sim" >> /etc/rebootmgr.conf' > /dev/null ||
+		echo "FAIL could not set up the /etc writes to carry"
 	# A copy of leap/packages with strace, read as the update play's check reads its copy.
 	{ cat "$repo/leap/packages"; echo strace; } > setup-packages.sim
 	before=$(boot_id)
@@ -428,8 +432,15 @@ setup_again() {
 		[ "$(boot_id)" = "$before" ] && ! root_sh 'rpm -q strace' > /dev/null &&
 		echo "PASS --check names the missing package and its reboot, and installs nothing" ||
 		echo "FAIL --check did not name strace and its reboot, or changed something (exit $setup_rc)"
+	boots=$(root_sh 'journalctl --list-boots -q | wc -l')
 	setup_run list -e confirm=yes -e "packages_file=$PWD/setup-packages.sim"
 	wait_gavin static
+	[ "$(root_sh 'journalctl --list-boots -q | wc -l')" = "$((boots + 1))" ] &&
+		echo "PASS a missing package and a changed file take one reboot between them" ||
+		echo "FAIL the run did not reboot exactly once"
+	root_sh 'test -s /etc/motd.d/50-infra-updates && ! grep -qx "# sim" /etc/rebootmgr.conf' > /dev/null &&
+		echo "PASS the /etc writes made before the snapshot are there after the reboot" ||
+		echo "FAIL the reboot lost the play's /etc writes"
 	[ "$setup_rc" = 0 ] && root_sh 'rpm -q strace' > /dev/null &&
 		echo "PASS a package added to the list is installed by the next run" ||
 		echo "FAIL strace, added to the list, was not installed (exit $setup_rc)"
@@ -441,6 +452,20 @@ setup_again() {
 	esac && root_sh 'rpm -q tmux' > /dev/null &&
 		echo "PASS a package installed by hand is reported as an extra and left installed" ||
 		echo "FAIL tmux was not reported as an extra and left, or strace was reported"
+
+	# A snapshot built and not booted, as a hand update leaves one, with a file in it, since an
+	# unchanged one is thrown away. The play must reboot into it before it writes to /etc, or
+	# the reboot would drop the write.
+	root_sh 'transactional-update --non-interactive run touch /usr/share/infra-sim-waiting' > pending.log 2>&1 ||
+		{ echo "FAIL could not leave a snapshot waiting:"; tail -n 5 pending.log | sed 's/^/    /'; }
+	root_sh 'rm /etc/motd.d/50-infra-updates' > /dev/null
+	before=$(boot_id)
+	setup_run pending -e confirm=yes
+	wait_gavin static
+	[ "$setup_rc" = 0 ] && [ "$(boot_id)" != "$before" ] &&
+		root_sh 'test -s /etc/motd.d/50-infra-updates' > /dev/null &&
+		echo "PASS a waiting snapshot is booted first, and the write after it is kept" ||
+		echo "FAIL the waiting snapshot was not booted first, or the write was lost (exit $setup_rc)"
 }
 setup_again 2>&1 | report
 
