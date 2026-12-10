@@ -30,15 +30,18 @@ zero_restore_key=$(grep '^restrict,' "$repo/hosts/three/leap/system/restore-auth
 declare -A standin=(
 	["$zero_host_key"]="$(cut -d' ' -f1,2 zero-host.pub)"
 	["$zero_restore_key"]="$(cat restore-key.pub)"
-	["$zero_addr"]=192.168.86.1
+	["$zero_addr"]=10.0.2.2
 )
 
-# qemu's user network on the UK subnet, so three's static address answers.
-sim_net=192.168.86.0/24
-sim_gateway=192.168.86.1
-sim_dns=192.168.86.3
-sim_address=192.168.86.103
-sim_dhcp_address=192.168.86.15
+# three has no static address: it takes whatever DHCP gives it. So its network here is
+# qemu's own default, not the UK's subnet, and the address it must answer on is the lease,
+# the first one qemu's DHCP hands out. Both forwards then lead to it, and "static" in
+# run-host.sh's names means this address.
+sim_net=10.0.2.0/24
+sim_gateway=10.0.2.2
+sim_dns=10.0.2.3
+sim_address=10.0.2.15
+sim_dhcp_address=$sim_address
 
 tunnel_id=3a3a3a3a-0000-4000-8000-000000000003
 
@@ -651,6 +654,9 @@ migrate_tree() {
 		git -C "$repo" fetch -q --depth=1 origin "$old_commit" || return 1
 	rm -rf old old.tar && mkdir -p old/install
 	for n in $(git -C "$repo" ls-tree --name-only "$old_commit" hosts/three/leap/system/ | sed 's:.*/::'); do
+		# The UK's static profile is not the rename's to put back, and on this box it would
+		# take the network off DHCP at the next boot.
+		[ "$n" = wired.nmconnection ] && continue
 		if [ ! -e "$repo/hosts/three/leap/system/$n" ] || [ "$n" = crypttab ] || [ "$n" = argon-fan ]; then
 			git -C "$repo" show "$old_commit:hosts/three/leap/system/$n" > "old/install/$n" || return 1
 		fi
@@ -1026,6 +1032,10 @@ INV
 }
 
 sim_after_reboot() {
+	# Only after a reboot: the first boot may still run the initramfs's own connection.
+	# shellcheck disable=SC2016  # the box's shell expands it
+	box_check "after a reboot the Ethernet runs on wired-dhcp" \
+		'a=$(nmcli -t -f NAME,TYPE connection show --active); echo "$a"; echo "$a" | grep -qx "wired-dhcp:802-3-ethernet"'
 	echo "===== the array after the reboot, unlocked again"
 	# The fresh box is unlocked by the play, the migrated one by the README's command, which
 	# the fresh box already ran after its first boot.

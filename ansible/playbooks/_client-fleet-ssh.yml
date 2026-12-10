@@ -58,11 +58,11 @@
     ssh_config: "{{ home }}/.ssh/config"
 
     # The LAN addresses, in one place. These are what a jump host resolves, so they are
-    # the fleet's own view of itself rather than anything DNS knows.
+    # the fleet's own view of itself rather than anything DNS knows. three has none: it is
+    # off-site on DHCP, so the block writes it no -local and no path through another box.
     ip_zero: "192.168.86.100"
     ip_one: "192.168.86.101"
     ip_two: "192.168.86.102"
-    ip_three: "192.168.86.103"
 
     # The boxes the tunnel and tailnet entries are written for, in this order. Each gets
     # `<box> <box>-cf`, and `<box>-ts` when tailnet_addresses (group_vars/all.yml) has it.

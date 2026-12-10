@@ -108,4 +108,4 @@ After slice 4 has passed. The move on `zero` copied `media-immich-data` and `med
 
 ## After the visit
 
-Over ssh: the dev hub moves to `one`, at a quiet time and not in a slice; podman later. The tailnet stays allow-all among the boxes (`decisions.md` § *The tailnet stays open between the boxes*). `three` ships to Singapore at a date the owner picks, after [`hosts/three/leap/README.md`](../hosts/three/leap/README.md) § Before three ships.
+Over ssh: the dev hub moves to `one`, at a quiet time and not in a slice; podman later. The tailnet stays allow-all among the boxes (`decisions.md` § *The tailnet stays open between the boxes*).

@@ -90,11 +90,13 @@ mke2fs -q -t ext4 -L combustion -d stick combustion.img 64M
 make_disks | report
 
 # ── boot ─────────────────────────────────────────────────────────────────────
-# The guest must answer on its static address, from the first boot on: the host's script
-# installs its profile in Combustion's prepare stage, so even the initramfs's network uses
-# it. The first address qemu's DHCP hands out is tried as well, so a box that missed its
-# profile is still reached and examined, and reported as a FAIL. The port that answered is
-# kept in a file, because the functions below run inside pipelines.
+# The guest must answer on sim_address, from the first boot on. For one that is its static
+# address: its script installs its profile in Combustion's prepare stage, so even the
+# initramfs's network uses it, and the first address qemu's DHCP hands out is tried as
+# well, so a box that missed its profile is still reached and examined, and reported as a
+# FAIL. three has no static address, so its sim_address is that DHCP lease (host/three.sh).
+# "static" below means sim_address. The port that answered is kept in a file, because the
+# functions below run inside pipelines.
 static_port=$ssh_port
 dhcp_port=$((ssh_port + 1))
 ssh_as() {

@@ -13,10 +13,12 @@
 #   <host>-s24                    through the phone, over USB - for when only it has a network
 {% endif %}
 #
-# Every box is reachable through each of the others. That mesh exists because on
-# 2026-08-23 `two`'s tunnel was stopped while it was the only configured route to it.
-# `three`'s LAN paths work only while it is on this LAN; off-site, its tunnel is the way,
-# and `three-ts` the other, while the client is on the tailnet.
+# zero, one and two are each reachable through each of the others. That mesh exists
+# because on 2026-08-23 `two`'s tunnel was stopped while it was the only configured route
+# to it. `three` is off-site on DHCP, with no LAN address here, so it has no `-local` and
+# no path through another box: its tunnel is the way in, and `three-ts` the other, while
+# the client is on the tailnet. The `-three` paths, through it to the others, work only
+# while it is on their LAN.
 #
 # ORDERING: ssh takes the FIRST value it obtains for each keyword, so this block sits
 # ABOVE `Host *`. The playbook inserts it there rather than appending.
@@ -31,9 +33,6 @@ Host one-local
 Host two-local
   HostName {{ ip_two }}
 
-Host three-local
-  HostName {{ ip_three }}
-
 # -- through another box, over the LAN -----------------------------------------
 # HostName is resolved ON the jump host, so these are LAN addresses as it sees them.
 Host zero-one zero-two zero-three
@@ -44,9 +43,6 @@ Host one-zero one-two one-three
 
 Host two-zero two-one two-three
   HostName {{ ip_two }}
-
-Host three-zero three-one three-two
-  HostName {{ ip_three }}
 
 # -- the jump rules ------------------------------------------------------------
 # THESE DEPEND ON hosts/*/system/sshd-infra.conf, which sets AllowTcpForwarding yes with
@@ -163,7 +159,7 @@ Host zero zero-cf{% if 'zero' in tailnet_addresses %} zero-ts{% endif %} zero-lo
 Host one one-cf{% if 'one' in tailnet_addresses %} one-ts{% endif %} one-local one-zero one-two one-three one-s24
   HostKeyAlias one
 
-Host three three-cf{% if 'three' in tailnet_addresses %} three-ts{% endif %} three-local three-zero three-one three-two three-s24
+Host three three-cf{% if 'three' in tailnet_addresses %} three-ts{% endif %} three-s24
   HostKeyAlias three
 
 # ChaCha20 first: `two` is an ARM1176 with no AES acceleration, where software AES is both

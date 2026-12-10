@@ -34,7 +34,7 @@ It makes `three`'s ssh host key on the stick and prints its fingerprint: check i
 
 ## After the first boot: the tunnel
 
-The first boot leaves `cloudflared` installed and enabled, and skipped until its config exists. On the LAN, from the phone:
+The first boot leaves `cloudflared` installed and enabled, and skipped until its config exists. `three` takes whatever address DHCP gives it, so until its tunnel answers, the phone's plays reach it with `-e ansible_host=<address>`. On the LAN, from the phone:
 
 1. The infra agent adds `three` to `ansible/inventory`'s `[fleet]` and `[containerized]` groups, which it joins only once it answers, since every fleet-wide play would otherwise stop on it.
 2. `server-create-host-tunnel.yml -e target=three -K` writes `/etc/cloudflared/three.json` and prints the tunnel id.
@@ -473,17 +473,14 @@ sudo systemctl stop argon-fan.service
 sudo python3 -c 'import fcntl, os; f = os.open("/dev/i2c-1", os.O_RDWR); fcntl.ioctl(f, 0x0703, 0x1a); os.write(f, bytes([3]))'
 ```
 
-## Before three ships
+## Wi-Fi
 
-In the UK, `three` uses the static `.103`, which would also connect in Singapore and leave no route out. So the last thing before the shipping power-off, after `ssh three`:
+`three` is wired, and takes its address from DHCP (`system/wired-dhcp.nmconnection`). The first boot installs `wpa_supplicant` and the radio's files but no Wi-Fi password, so a Wi-Fi network is added by hand if `three` ever has to use one. After `ssh three`:
 
 ```fish
-# Singapore: the static UK profile stops connecting, so the DHCP one takes over next boot
-sudo nmcli connection modify wired connection.autoconnect no
-# Wi-Fi only if Singapore has no Ethernet for it. The password is asked for and reaches the
-# root-only profile on stdin, never on a command line, which sudo would log to the journal
+# add a Wi-Fi network on three: the password is asked for and reaches the root-only profile on
+# stdin, never on a command line, which sudo would log to the journal
 read -s -P 'Wi-Fi password: ' psk; and printf '[connection]\nid=wifi\ntype=wifi\n\n[wifi]\nssid=%s\n\n[wifi-security]\nkey-mgmt=wpa-psk\npsk=%s\n\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n' 'THE-SSID' $psk | sudo sh -c 'umask 077; cat > /etc/NetworkManager/system-connections/wifi.nmconnection'; and sudo nmcli connection reload; set -e psk
-sudo systemctl poweroff
 ```
 
-Put Singapore's network name in place of `THE-SSID`. The Wi-Fi lines are untested until then, because the simulation has no radio. The tracked `wired.nmconnection` then describes `three` as it was in the UK. Back in the UK, `sudo nmcli connection modify wired connection.autoconnect yes` undoes the flip.
+Put the network's name in place of `THE-SSID`. These lines are untested, because the simulation has no radio.

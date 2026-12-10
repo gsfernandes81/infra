@@ -72,7 +72,8 @@ check "systemd reached running, nothing failed" sh -c '
 	for u in $(echo "$f" | awk "{print \$1}"); do journalctl -b --no-pager -u "$u" | tail -n 12; done
 	[ "$s" = running ] && [ -z "$f" ]'
 # Which address is up is the harness's to judge: the first boot may still run the
-# initramfs's DHCP connection, and from the second boot only the static one is accepted.
+# initramfs's DHCP connection, and from the second boot only the host's sim_address is
+# accepted: one's static address, three's lease.
 show ip -4 -br addr
 show nmcli -f NAME,DEVICE,ACTIVE,FILENAME connection show
 show sh -c 'journalctl -b -u NetworkManager --no-pager | grep -iE "policy|activation|keyfile|wired|initrd" | tail -n 15'
