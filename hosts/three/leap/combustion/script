@@ -1,5 +1,5 @@
 #!/bin/bash
-# combustion: prepare network
+# combustion: network
 #
 # three's first-boot script for Leap 16.1 Immutable, run once by Combustion from the stick
 # `leap/make-stick --new three` builds (leap/README.md). Reviewed like any boot-path file;
@@ -13,17 +13,9 @@
 # unlocked by hand after every boot (hosts/three/leap/README.md).
 set -euo pipefail
 
-# Combustion runs this first with --prepare, in the initramfs, before any network is up.
-# three's UK profile goes in there, so the first boot's network, which Combustion needs for
-# the packages, already runs on 192.168.86.103; the same profile is installed into the
-# system below. The initramfs carries few tools (no `install`), so this uses mkdir and cp,
-# with a umask that gives the 0600 NetworkManager requires of a profile.
-if [ "${1-}" = --prepare ]; then
-	umask 077
-	mkdir -p /etc/NetworkManager/system-connections
-	cp host/system/wired.nmconnection /etc/NetworkManager/system-connections/wired.nmconnection
-	exit 0
-fi
+# No --prepare step, which one's script has: three carries no static address, so the network
+# Combustion brings up for the packages is a DHCP lease from whatever it is plugged into,
+# and system/wired-dhcp.nmconnection, installed below, keeps it on DHCP afterwards.
 
 host=three
 # gavin's uid and gid, the fleet's usual, which Syncthing's PUID and PGID name.

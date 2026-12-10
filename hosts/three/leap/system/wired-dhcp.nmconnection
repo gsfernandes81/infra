@@ -4,11 +4,12 @@
 # infra-name: wired-dhcp.nmconnection
 # infra-mode: 0600
 #
-# three's Ethernet anywhere but the UK: an address from whatever network it is plugged
-# into, for Singapore. Below wired.nmconnection in priority, and a static profile never
-# fails to connect, so in the UK this one never runs; it takes over once the owner turns
-# the static profile's autoconnect off before shipping (hosts/three/leap/README.md).
-# Reached then through the tunnel and Tailscale, which need no fixed address.
+# three's Ethernet, the only wired profile this repo gives it: an address from whatever
+# network it is plugged into. No static profile sits beside it, because a static profile
+# connects on any network and, on the wrong one, leaves the box with no route out
+# (docs/decisions.md). three is reached through its tunnel and Tailscale, which need no
+# fixed address. No interface name, so it holds on whatever Leap calls the Pi's port.
+# NetworkManager reads only a root-owned file at mode 0600.
 [connection]
 id=wired-dhcp
 type=ethernet

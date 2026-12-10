@@ -65,8 +65,11 @@ check "nothing of the old push is left: no rsync-backup.conf, no mirror-snapshot
 check "/rsyncd-munged does not exist, so no munged symlink leads anywhere" test ! -e /rsyncd-munged
 
 echo "-- networks"
-check "the DHCP profile for Singapore waits below the static one" sh -c '
+check "wired-dhcp is installed and connects by itself" sh -c '
 	nmcli -t -f NAME,AUTOCONNECT,AUTOCONNECT-PRIORITY connection show | tee /dev/stderr | grep -qx "wired-dhcp:yes:50"'
+check "no profile on the box sets a static address" sh -c '
+	d=/etc/NetworkManager/system-connections; ls $d
+	grep -q "^method=auto" $d/wired-dhcp.nmconnection && ! grep -rE "^(method=manual|address[0-9]*=)" $d'
 check "NetworkManager can drive Wi-Fi" sh -c '
 	rpm -q wpa_supplicant && ls /usr/lib*/NetworkManager/*/libnm-device-plugin-wifi.so'
 check "firewalld lets Syncthing in, and not its GUI" sh -c '

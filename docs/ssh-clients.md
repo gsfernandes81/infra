@@ -19,7 +19,7 @@ Three blocks land in `~/.ssh/config`, each edited in place on re-runs:
 
 | Marker | Written by | Holds |
 |---|---|---|
-| `# BEGIN infra-fleet` | `client-home-ssh-config.yml` (its fleet half) → `templates/ssh-fleet-block.j2` | the four Pis: the tunnel, the tailnet where a box has an address, the LAN and the mesh; the tunnel's ProxyCommand is `~/.config/fleet/access-ssh` |
+| `# BEGIN infra-fleet` | `client-home-ssh-config.yml` (its fleet half) → `templates/ssh-fleet-block.j2` | the four Pis: the tunnel, the tailnet where a box has an address, and for `zero`, `one` and `two` the LAN and the mesh; the tunnel's ProxyCommand is `~/.config/fleet/access-ssh` |
 | `# BEGIN <alias>` | `client-home-ssh-config.yml` (its dev half, once per alias) → `templates/ssh-dev-block.j2` | `dev`, the hub; `or3-dev`, for the phone's vessel tunnel; and the others' old blocks until they are retired after the cutover |
 | `# BEGIN infra-laptop` | `client-home-ssh-config.yml` (its laptop half) → `templates/ssh-laptop-block.j2` | `g14`, the tunnel to the laptop's llama-server, first in the file; not written on WSL |
 
@@ -94,8 +94,8 @@ ssh -t <host> 'cd ~/infra/dev && make claude'         # the hub's menu, as ssh d
 <host>                        the default path: today the same entry as <host>-cf
 <host>-cf                     via that box's own cloudflared tunnel
 <host>-ts                     over the tailnet, to the box's address; only for a box with one
-<host>-local                  direct on the LAN
-<host>-zero|-one|-two|-three  through another box, over the LAN
+<host>-local                  direct on the LAN; zero, one and two only
+<host>-zero|-one|-two|-three  through another box, over the LAN; into zero, one or two
 ```
 
 **`<host>` is a second name on the `-cf` entry, and that is what makes it movable.** The block writes `Host zero zero-cf` with the tunnel's `HostName` and `ProxyCommand`, and `Host zero-ts` with the tailnet address and no `ProxyCommand`. Everything that says `ssh zero`, the Ansible inventory included, follows whichever line carries the bare name.
@@ -104,9 +104,9 @@ ssh -t <host> 'cd ~/infra/dev && make claude'         # the hub's menu, as ssh d
 
 **Moving the fleet off Cloudflare** is one edit to `ansible/templates/ssh-fleet-block.j2`: move `{{ h }}` from the `Host {{ h }} {{ h }}-cf` line to the `Host {{ h }}-ts` line, then re-run the play on each client. The bare name then means the tailnet, `-cf` still names the tunnel while it lasts, and no command or tool that says `ssh <host>` changes. A box with no tailnet address would be left with no bare name, so every box needs its line in `tailnet_addresses` first. The jump aliases (`*-zero` and the rest) use `ProxyJump <host>`, so they follow the bare name too.
 
-**Why the mesh exists.** On 2026-08-23 `two`'s tunnel was stopped while it was the only configured route to it. There was no `two-zero` to fall back to and no key on zero or one that reaches it, so the box was unreachable until a ProxyCommand was assembled by hand under pressure. Every box is now reachable through each of the others.
+**Why the mesh exists.** On 2026-08-23 `two`'s tunnel was stopped while it was the only configured route to it. There was no `two-zero` to fall back to and no key on zero or one that reaches it, so the box was unreachable until a ProxyCommand was assembled by hand under pressure. `zero`, `one` and `two` are now each reachable through each of the others.
 
-`three` joined the mesh at the November 2026 visit. It is the off-site backup, so its LAN paths, and the paths through it, work only while it is on this LAN; away from it, `ssh three` through its tunnel is the one way in. The paths into it through the others need each one's `PermitOpen` to name `.103`.
+**`three` has no LAN aliases.** It is the off-site backup, on DHCP, so no fixed LAN address names it: the block writes no `three-local`, `three-zero`, `three-one` or `three-two`. `ssh three` reaches it through its tunnel, and `ssh three-ts` over the tailnet. From `three`'s own network, `ssh -o HostKeyAlias=three gavin@<address>` reaches it directly and checks the same host key; on `three`, `ip -4 -br addr` prints the address. `zero-three`, `one-three` and `two-three` go through `three` to the others, so they work only while `three` is on their LAN.
 
 `HostName` on the `-zero|-one|-two|-three` aliases is resolved **on the jump host**, so those are LAN addresses as it sees them.
 
