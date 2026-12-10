@@ -6,6 +6,8 @@ This directory holds the CI simulations behind [`plans/microos-cutover.md`](../.
 
 `.github/workflows/microos-sim.yml` runs `run-probe.sh` on a GitHub runner with KVM. The script downloads Leap 16.1's Immutable VM image for x86_64 and checks it against the published checksum. It boots the image with a Combustion config drive built from `probe/combustion/`, and runs `probe/checks.sh` over ssh. It then reboots the VM once and checks again. The report records which image it tested, because the image changes.
 
+Both kinds of download avoid a failure that is not the test's. An image that cannot be fetched through `download.opensuse.org`, which redirects to a mirror, is fetched from `downloadcontent.opensuse.org` instead. The test containers come from `mirror.gcr.io`, a copy of Docker Hub's official images, because Docker Hub refuses anonymous pulls from shared runner addresses when there are too many.
+
 The probe answers:
 
 - whether SELinux enforces, and whether Docker refuses a bind mount from an unlabelled btrfs at `/media`, as every compose file here makes them, and whether `:z` fixes it;

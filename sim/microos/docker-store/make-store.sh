@@ -19,7 +19,7 @@ sudo mount -o loop "$img" "$mnt"
 
 # Alpine's dockerd inside a privileged Alpine container, writing straight into the image.
 # No bridge and no iptables: the store is the point, not the network.
-docker run --rm --privileged -v "$mnt:/var/lib/docker" docker.io/library/alpine:3.24 sh -euxc '
+docker run --rm --privileged -v "$mnt:/var/lib/docker" mirror.gcr.io/library/alpine:3.24 sh -euxc '
 	apk add --no-cache docker >/dev/null
 	mkdir -p /etc/docker
 	echo "{\"features\": {\"containerd-snapshotter\": true}}" > /etc/docker/daemon.json
@@ -28,11 +28,11 @@ docker run --rm --privileged -v "$mnt:/var/lib/docker" docker.io/library/alpine:
 	docker version --format "alpine docker: server {{.Server.Version}}"
 	containerd --version
 	docker info --format "alpine docker: driver={{.Driver}} {{.DriverStatus}}"
-	docker pull -q docker.io/library/alpine:3.20
+	docker pull -q mirror.gcr.io/library/alpine:3.20
 	docker volume create simvol
-	docker run --rm --network none -v simvol:/v docker.io/library/alpine:3.20 \
+	docker run --rm --network none -v simvol:/v mirror.gcr.io/library/alpine:3.20 \
 		sh -c "echo from-alpine-docker > /v/f"
-	docker run --network none --name keep docker.io/library/alpine:3.20 \
+	docker run --network none --name keep mirror.gcr.io/library/alpine:3.20 \
 		sh -c "echo made-locally > /made && echo keep-ran"
 	docker commit keep local/sim:1
 	docker images

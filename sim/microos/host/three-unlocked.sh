@@ -36,10 +36,10 @@ check "the mount started Docker and both timers" sh -c '
 		for i in $(seq 1 30); do systemctl is-active --quiet "$u" && break; sleep 2; done
 		systemctl is-active "$u" || exit 1
 	done'
-check "a container runs from a fresh pull" docker run --rm docker.io/library/alpine:3.22 true
+check "a container runs from a fresh pull" docker run --rm mirror.gcr.io/library/alpine:3.22 true
 check "a container reads and writes the array through the context= mount" sh -c '
 	echo marker > /media/backup/syncthing/marker; rm -f /media/backup/syncthing/written
-	docker run --rm -v /media/backup/syncthing:/d docker.io/library/alpine:3.22 sh -c "cat /d/marker && touch /d/written" &&
+	docker run --rm -v /media/backup/syncthing:/d mirror.gcr.io/library/alpine:3.22 sh -c "cat /d/marker && touch /d/written" &&
 	test -e /media/backup/syncthing/written'
 check "Compose is upstream's, from /usr/local" sh -c "
 	docker info --format '{{range .ClientInfo.Plugins}}{{.Name}} {{.Version}} {{.Path}}{{println}}{{end}}' |
