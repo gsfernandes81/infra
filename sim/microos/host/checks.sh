@@ -24,10 +24,10 @@ show() { printf '$ %s\n' "$*"; "$@" 2>&1 | sed 's/^/  /'; }
 # the Compose binary.
 docker_checks() {
 	check "a container runs from a fresh pull into that store" \
-		docker run --rm docker.io/library/alpine:3.22 true
+		docker run --rm mirror.gcr.io/library/alpine:3.22 true
 	check "a container reads the data through the context= mount" sh -c '
 		f=$(find /media -maxdepth 2 -name marker | head -n1); [ -n "$f" ] || exit 1
-		docker run --rm -v "$(dirname "$f"):/d:ro" docker.io/library/alpine:3.22 cat /d/marker'
+		docker run --rm -v "$(dirname "$f"):/d:ro" mirror.gcr.io/library/alpine:3.22 cat /d/marker'
 	check "Compose is upstream's, from /usr/local" sh -c "
 		docker info --format '{{range .ClientInfo.Plugins}}{{.Name}} {{.Version}} {{.Path}}{{println}}{{end}}' |
 		tee /dev/stderr | grep -q '^compose .* /usr/local/lib/docker/cli-plugins/docker-compose$'"

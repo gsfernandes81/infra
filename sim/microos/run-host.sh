@@ -273,7 +273,7 @@ set -e
 docker volume create --label com.docker.compose.project=${vol%%_*} --label com.docker.compose.volume=${vol#*_} $vol >/dev/null
 tar --numeric-owner -C "\$(docker volume inspect -f '{{.Mountpoint}}' $vol)" -xpf /root/volumes/$vol.tar
 docker volume inspect -f '{{index .Labels "com.docker.compose.project"}}/{{index .Labels "com.docker.compose.volume"}}' $vol
-docker run --rm -v $vol:/v:ro docker.io/library/alpine:3.22 cat /v/marker
+docker run --rm -v $vol:/v:ro mirror.gcr.io/library/alpine:3.22 cat /v/marker
 rm /root/volumes/$vol.tar
 RESTORE
 			tail -n 2 "restore-$vol.log" | sed 's/^/    /'

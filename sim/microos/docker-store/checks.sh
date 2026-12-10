@@ -16,7 +16,7 @@ run docker info --format 'driver={{.Driver}} {{.DriverStatus}}'
 run docker images
 run docker volume ls
 run docker ps -a
-run docker run --rm --network none -v simvol:/v docker.io/library/alpine:3.20 cat /v/f
+run docker run --rm --network none -v simvol:/v mirror.gcr.io/library/alpine:3.20 cat /v/f
 run docker run --rm --network none local/sim:1 cat /made
 run docker start -a keep
 echo "-- after restorecon gives the store the policy's labels:"
@@ -25,7 +25,7 @@ run sh -c 'restorecon -R /var/lib/docker && echo relabelled'
 run ls -dZ /var/lib/docker /var/lib/docker/volumes
 run systemctl start docker.service
 run docker images
-run docker run --rm --network none -v simvol:/v docker.io/library/alpine:3.20 cat /v/f
+run docker run --rm --network none -v simvol:/v mirror.gcr.io/library/alpine:3.20 cat /v/f
 run docker run --rm --network none local/sim:1 cat /made
 run docker start -a keep
 run sh -c 'journalctl -u docker --no-pager | grep -iE "error|fail|migrat" | tail -n 15'
@@ -33,8 +33,8 @@ echo "-- the same, with a fresh copy of the pulled image: is it the store or its
 run sh -c 'dmesg | grep -iE "segfault|avc:.*denied" | tail -n 5'
 # ausearch reads stdin when it is not a terminal, and stdin here is this script.
 run sh -c 'ausearch --input-logs -m avc -ts recent < /dev/null 2>&1 | tail -n 5'
-run docker run --rm --network none docker.io/library/alpine:3.20 true
-run docker rmi -f docker.io/library/alpine:3.20
-run docker pull -q docker.io/library/alpine:3.20
-run docker run --rm --network none -v simvol:/v docker.io/library/alpine:3.20 cat /v/f
-run docker run --rm --network none docker.io/library/busybox:1.37 cat /proc/version
+run docker run --rm --network none mirror.gcr.io/library/alpine:3.20 true
+run docker rmi -f mirror.gcr.io/library/alpine:3.20
+run docker pull -q mirror.gcr.io/library/alpine:3.20
+run docker run --rm --network none -v simvol:/v mirror.gcr.io/library/alpine:3.20 cat /v/f
+run docker run --rm --network none mirror.gcr.io/library/busybox:1.37 cat /proc/version

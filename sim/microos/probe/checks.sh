@@ -32,16 +32,16 @@ echo from-host > /media/simtest/f
 mkdir -p /media/simtest/z && echo from-host > /media/simtest/z/f
 run ls -dZ /media/simtest /media/simtest/f
 echo "-- without a label, as every compose file here mounts:"
-run docker run --rm -v /media/simtest:/data docker.io/library/alpine:3.20 \
+run docker run --rm -v /media/simtest:/data mirror.gcr.io/library/alpine:3.20 \
 	sh -c 'cat /data/f && echo from-container > /data/g && echo write-ok'
 echo "-- with :z, which relabels the host path:"
-run docker run --rm -v /media/simtest/z:/data:z docker.io/library/alpine:3.20 \
+run docker run --rm -v /media/simtest/z:/data:z mirror.gcr.io/library/alpine:3.20 \
 	sh -c 'cat /data/f && echo from-container > /data/g && echo write-ok'
 run ls -dZ /media/simtest/z /media/simtest/z/f
 echo "-- labelled by chcon, which writes the label into the data disk's xattrs:"
 mkdir -p /media/simtest/c && echo from-host > /media/simtest/c/f
 run chcon -R -t container_file_t /media/simtest/c
-run docker run --rm -v /media/simtest/c:/data docker.io/library/alpine:3.20 \
+run docker run --rm -v /media/simtest/c:/data mirror.gcr.io/library/alpine:3.20 \
 	sh -c 'cat /data/f && echo from-container > /data/g && echo write-ok'
 run ls -dZ /media/simtest/c/f /media/simtest/c/g
 echo "-- labelled by the context= mount option, which writes nothing to the disk:"
@@ -53,7 +53,7 @@ echo from-host > /media/simtest/f
 run umount /media/simtest
 run mount -o loop,context=system_u:object_r:container_file_t:s0 /var/tmp/simctx.img /media/simtest
 run ls -dZ /media/simtest /media/simtest/f
-run docker run --rm -v /media/simtest:/data docker.io/library/alpine:3.20 \
+run docker run --rm -v /media/simtest:/data mirror.gcr.io/library/alpine:3.20 \
 	sh -c 'cat /data/f && echo from-container > /data/g && echo write-ok'
 run umount /media/simtest
 run mount -o loop /var/tmp/simctx.img /media/simtest
@@ -63,7 +63,7 @@ run ls -dZ /media/simtest/f /media/simtest/g
 section "the bare mountpoint, with nothing mounted on it"
 run umount /media/simtest
 run touch /media/simtest/should-fail
-run docker run --rm -v /media/simtest:/data docker.io/library/alpine:3.20 \
+run docker run --rm -v /media/simtest:/data mirror.gcr.io/library/alpine:3.20 \
 	sh -c 'echo x > /data/should-fail && echo WRITE-SUCCEEDED'
 run ls -la /media/simtest
 
@@ -74,15 +74,15 @@ name: simstack
 services:
   web:
     # Alpine's busybox has no httpd applet, so the first try at this exited at once.
-    image: docker.io/library/nginx:1.27-alpine
+    image: mirror.gcr.io/library/nginx:1.27-alpine
     ports: ["127.0.0.1:18080:80"]
   client:
     # Reaches web by its service name over the project network, as stacks here do.
-    image: docker.io/library/alpine:3.20
+    image: mirror.gcr.io/library/alpine:3.20
     command: sh -c 'sleep 3; wget -qO- http://web/ && sleep 3600'
   sidecar:
     # Shares web's network namespace, as qBittorrent shares gluetun's.
-    image: docker.io/library/alpine:3.20
+    image: mirror.gcr.io/library/alpine:3.20
     network_mode: "service:web"
     command: sh -c 'sleep 3; wget -qO- http://127.0.0.1/ && sleep 3600'
 YAML
@@ -125,7 +125,7 @@ run docker compose -f /root/stack/compose.yaml ps -a
 run docker compose -f /root/stack/compose.yaml down
 echo "-- a build, which Compose 5 hands to buildx:"
 mkdir -p /root/buildstack
-printf 'FROM docker.io/library/alpine:3.20\nRUN echo built > /built\n' > /root/buildstack/Dockerfile
+printf 'FROM mirror.gcr.io/library/alpine:3.20\nRUN echo built > /built\n' > /root/buildstack/Dockerfile
 cat > /root/buildstack/compose.yaml <<'YAML'
 name: simbuild
 services:

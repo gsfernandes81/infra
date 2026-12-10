@@ -60,7 +60,7 @@ tail -n 1 /etc/fstab
 # array bind-mounted: systemd never starts it, so only Docker can bring it back.
 mount /media/array
 docker run -d --restart always --name simapp -v /media/array:/data \
-	docker.io/library/alpine:3.20 sh -c 'cat /data/f && sleep 3600'
+	mirror.gcr.io/library/alpine:3.20 sh -c 'cat /data/f && sleep 3600'
 sleep 5
 docker logs simapp
 umount /media/array || { docker stop simapp; umount /media/array; docker start simapp; }
