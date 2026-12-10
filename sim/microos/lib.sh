@@ -12,12 +12,21 @@ microos) image_url=https://download.opensuse.org/tumbleweed/appliances/openSUSE-
 esac
 ssh_port=2222
 
+# download <url> <file>. download.opensuse.org redirects to a mirror it picks, and GitHub's
+# runners are at times sent to one they cannot connect to (ftp.funet.fi, 2026-12).
+# downloadcontent.opensuse.org is openSUSE's own server, which redirects nowhere.
+download() {
+	curl -fsSL --connect-timeout 30 -o "$2" "$1" ||
+		curl -fsSL --connect-timeout 30 --retry 3 -o "$2" \
+			"${1/download.opensuse.org/downloadcontent.opensuse.org}"
+}
+
 # Downloads the image, checks it against the published checksum, and prints which build it
 # is, because both change: MicroOS daily, Leap with each maintenance update.
 fetch_image() {
 	local want have
-	curl -fsSL -o base.qcow2 "$image_url"
-	curl -fsSL -o base.qcow2.sha256 "$image_url.sha256"
+	download "$image_url" base.qcow2
+	download "$image_url.sha256" base.qcow2.sha256
 	want=$(awk '{print $1; exit}' base.qcow2.sha256)
 	have=$(sha256sum base.qcow2 | awk '{print $1}')
 	if [ "$want" != "$have" ]; then
@@ -25,7 +34,7 @@ fetch_image() {
 		return 1
 	fi
 	echo "image: $(awk '{print $2; exit}' base.qcow2.sha256) sha256 $have," \
-		"$(curl -fsSIL "$image_url" | sed -n 's/^last-modified: //Ip' | tr -d '\r' | tail -n 1)"
+		"$(curl -fsSIL --connect-timeout 30 "$image_url" | sed -n 's/^last-modified: //Ip' | tr -d '\r' | tail -n 1)"
 	# The overlay must be at least the image's own size: a smaller one cuts the root
 	# partition off the end of the disk, and the guest finds no root. Leap's image is 32 GiB
 	# and MicroOS's 20, so 40G suits both; the overlay is sparse and costs nothing.
