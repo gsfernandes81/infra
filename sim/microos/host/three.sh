@@ -169,7 +169,7 @@ TUNNEL
 # their headers name, and serves three's key with its own sshd on the runner's port 22,
 # which the VM reaches at qemu's host address. Its snapshots are the tracked hourly
 # script's, run by hand.
-pg_image=docker.io/library/postgres:16-alpine
+pg_image=mirror.gcr.io/library/postgres:16-alpine
 zero_image=$(sed -n 's/^FROM //p' "$repo/sim/alpine/host/Dockerfile")
 ztop=$PWD/zero-top
 zimm=$PWD/zero-immich
