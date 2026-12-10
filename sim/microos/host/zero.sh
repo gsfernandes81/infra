@@ -30,7 +30,6 @@ if [ -z "$three_pull_key" ] || [ -z "$three_addr" ]; then
 	exit 1
 fi
 declare -A standin=(
-	[FILL-FROM-ZERO-STORE-SUBVOLID]=$store_id
 	["$three_pull_key"]="$(cat pull-key.pub)"
 	["$three_addr"]=192.168.86.1
 )

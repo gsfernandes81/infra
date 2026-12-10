@@ -166,8 +166,8 @@ Built: `sim/microos/run-host.sh zero` sets `zero` up as the routine does, as it 
 ## Before the day
 
 1. **Phase 10's removal**, so no dev secret reaches the stick and the store has room.
-2. **`zero`'s host checkout accounted for:** the worktrees and commits under `~gavin/infra/.claude/` (above).
-3. **The new store subvolume** made on `sda2` under Alpine, its id committed.
+2. ~~**`zero`'s host checkout accounted for:** the worktrees and commits under `~gavin/infra/.claude/` (above).~~ Nothing there needs keeping (the owner, 2026-12-10).
+3. ~~**The new store subvolume** made on `sda2` under Alpine, its id committed.~~ Done 2026-12-10: `var-lib-docker-leap`, id 257.
 4. ~~**The repo work**: `hosts/zero/leap/`, `make-stick`, the first-boot script, the plays.~~ Done (§ *The build*); `MOVED` and the inventory's `leap` group wait for the day.
 5. ~~**The simulation**, passing in CI.~~ Done, run 45875926818.
 6. **`pi-image.yml` checks the Pi 5 and the array's modules**: the `bcm2712` device tree, the `[pi5]` section, the RP1 Ethernet driver in the initramfs, and `bcache`, `dm-crypt`, `adiantum`, `nhpoly1305` and the `xchacha` modules in the kernel, for the build `zero` will boot. Today they are proven only on the x86_64 image the simulation boots.
@@ -229,6 +229,6 @@ On the branch `zero-leap`, one commit per task, each by a sub-agent and reviewed
 
 **What the owner does**, each on the owner's word and nothing before it:
 
-- **Before the day:** the items in § *Before the day* still open: phase 10's removal, the host checkout accounted for, the store subvolume made under Alpine and its id committed in place of `FILL-FROM-ZERO-STORE-SUBVOLID`, the newest build on `two`.
+- **Before the day:** the items in § *Before the day* still open: the newest build on `two` and the bench boot.
 - **The bench boot** (§ *The bench boot*): `make-stick --bench --card` on the spare card, `zero` booted from it with the Alpine card and the disks out, the read-only check block, then power off and the Alpine card back.
 - **The day** (§ *The day*): the stick or card, the offline first boot, the commit of `MOVED` and the `leap` group, the play from the control node, then the restores and deploys.
