@@ -1,6 +1,6 @@
 ---
 # SET UP ONE LEAP PI after Combustion's offline first boot, or again to put back what
-# drifted (plans/pi-setup.md; decisions.md § Every Leap Pi). For hosts in `leap`:
+# drifted (leap/README.md; decisions.md § Every Leap Pi). For hosts in `leap`:
 #
 #     cd ansible
 #     ansible-playbook playbooks/server-setup-leap.yml -e target=one -K

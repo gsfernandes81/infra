@@ -283,7 +283,7 @@ jobs:
           if-no-files-found: warn
 
   host:
-    # Each Leap host set up as the routine sets up a Pi (plans/pi-setup.md): its real
+    # Each Leap host set up as the routine sets up a Pi (leap/README.md): its real
     # first-boot script (hosts/<host>/leap/combustion/script), booted offline from a stick
     # laid out as leap/make-stick lays it out, with stand-ins for the carry-over and the
     # host's disks; then server-setup-leap.yml from the runner as the control node. Then its

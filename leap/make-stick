@@ -558,7 +558,7 @@ if [ -n "$new" ]; then
 	ssh-keygen -l -f "$c/ssh/ssh_host_ed25519_key.pub"
 	# What a new host does not have until the owner remakes it, for a host whose card died
 	# as for one that never ran. Read from the same tracked files the first boot reads.
-	echo "make-stick: for $host, after the first boot and the play (plans/pi-setup.md § When a card dies):"
+	echo "make-stick: for $host, after the first boot and the play (leap/README.md § A new host, or a dead card):"
 	if [ -e "$hostdir/system/cloudflared-config.yml" ]; then
 		echo "    - a new tunnel: server-create-host-tunnel.yml"
 	fi

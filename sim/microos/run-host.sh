@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets a Leap 16.1 Immutable VM up as the routine sets up a Leap Pi (plans/pi-setup.md):
+# Sets a Leap 16.1 Immutable VM up as the routine sets up a Leap Pi (leap/README.md):
 # boots the host's real first-boot script (hosts/<host>/leap/combustion/script) from a
 # stick laid out as leap/make-stick lays it out but filled with stand-ins, then runs
 # server-setup-leap.yml against it from the runner as the control node. Then it checks the

@@ -6,7 +6,7 @@
 # host are in leap/firstboot.sh; what follows is one's own.
 #
 # No `# combustion:` line on purpose: Combustion brings up no network, so everything here
-# is offline work, and the rest is the play's (plans/pi-setup.md). The wired port is on
+# is offline work, and the rest is the play's (leap/README.md). The wired port is on
 # DHCP until the play installs one's static profile.
 set -euo pipefail
 

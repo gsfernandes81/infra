@@ -1074,7 +1074,7 @@ The owner's request that day: "All dev containers move into one compose. One cla
 
 ## Every Leap Pi: the stock image, an offline Combustion, one play
 
-**Decided 2026-11-25**, by the owner. Every Leap Pi, `zero` included, is set up the same way; [`plans/pi-setup.md`](../plans/pi-setup.md) carries it out. The owner could not review the shell that built a Pi, and wanted less of it.
+**Decided 2026-11-25**, by the owner. Every Leap Pi, `zero` included, is set up the same way; [`leap/README.md`](../leap/README.md) has the routine. The owner could not review the shell that built a Pi, and wanted less of it.
 
 - **The stock image, with no pin of ours.** The card is openSUSE's Leap 16.1 Immutable Pi image, the newest at download and checked against openSUSE's `.sha256`. The file stays on `two`, so `zero`'s bench boot and the day use one download, and the bench is the gate for `zero` (`plans/zero-leap.md`, call 12). Because openSUSE replaces builds within days, a pin broke whenever the owner downloaded late, and moving it was work for nothing.
 - **Combustion needs no network.** It sets the identity, puts the carried secrets in `/root/carry` and writes `/etc/infra/image-packages`. So the Pi 5's initrd lacking `rp1_pci` stops mattering: nothing in the initrd waits for a network.

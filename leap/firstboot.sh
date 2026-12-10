@@ -35,7 +35,7 @@
 # and the secrets staged in /root/carry. Combustion brings up no network, so nothing here
 # downloads, installs a package or reads the clock. The rest is the play's, over ssh once
 # the box is up: packages and locks, the pinned binaries, every other tracked file, the
-# fstab entries, the units, the checkout and the network profile (plans/pi-setup.md,
+# fstab entries, the units, the checkout and the network profile (leap/README.md,
 # ansible/playbooks/server-setup-leap.yml).
 #
 # Nothing here is generated: each file it installs is a reviewed file from the repo,

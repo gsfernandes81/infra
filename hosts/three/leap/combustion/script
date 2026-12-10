@@ -12,7 +12,7 @@
 # unlocked by hand after every boot (hosts/three/leap/README.md).
 #
 # No `# combustion:` line on purpose: Combustion brings up no network, so everything here
-# is offline work, and the rest is the play's (plans/pi-setup.md). The wired port stays on
+# is offline work, and the rest is the play's (leap/README.md). The wired port stays on
 # DHCP: three has no static address, and the play installs wired-dhcp.nmconnection.
 set -euo pipefail
 
