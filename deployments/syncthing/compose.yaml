@@ -5,7 +5,7 @@ name: syncthing
 
 services:
   syncthing:
-    image: syncthing/syncthing:2.1.1@sha256:775c4aac486263ca8653055bba7d3061799281974b706695e17bc798da3f4e92
+    image: syncthing/syncthing:2.2.0@sha256:49a99e4b6c1304ecd7b726a0fc04c6481a51aa47b5b1cecfb7b595f2ef4f9078
     container_name: syncthing
     hostname: syncthing.gsrpi.uk
     environment:
