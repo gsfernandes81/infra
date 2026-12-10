@@ -36,6 +36,7 @@ Done phases keep their labels and are ordered by date. Future phases are numbere
 
 ### Open items, no phase
 
+- **A flaky check in `three`'s simulation** (2026-12-10, once): the upload through the restore key failed with rsync exit 1 and no output, so `sim/microos/host/three.sh` could not read "read only" in it. Nothing was accepted, and the same commit passed in its other run. If it recurs, the check needs to say what the connection did.
 One line each; each says where its detail is. Struck when closed, deleted at the next tidy.
 
 **`zero`**
