@@ -134,7 +134,7 @@ sudo sh -c "setsid nohup sh -c 'dd if=/dev/sdX2 bs=4M count=1536 2>/dev/null | s
 
 Once the box answers ssh, `ansible/playbooks/server-setup-leap.yml` does the rest from the control node, for a host in the `leap` group with a `hosts/<host>/leap/MOVED`. Its header has the commands. It asks before each of the two reboots a fresh Pi takes, and reconnects at the host's static address after the second, where it has one.
 
-**A running host**, reachable as usual. It reboots once at most, after asking, and a changed comment in `sshd`'s, the network's or the tunnel's file is enough to ask:
+**A running host**, reachable as usual. It reboots once, after asking (twice if a snapshot already waits there, or it lacks a package the play itself uses), and a changed comment in `sshd`'s, the network's or the tunnel's file is enough to ask:
 
 ```fish
 cd ~/infra/ansible

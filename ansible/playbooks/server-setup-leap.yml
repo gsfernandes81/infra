@@ -5,8 +5,8 @@
 #     cd ansible
 #     ansible-playbook playbooks/server-setup-leap.yml -e target=one -K
 #
-# A running host reboots once at most; a new one twice, since the play needs packages the
-# image lacks. Each time it asks first.
+# A running host reboots once; twice only where it lacks a package the play itself uses or
+# has a snapshot already waiting, as a new one does the former. Each time it asks first.
 #
 # A fresh Pi has no way in yet: it is reached over the LAN at its DHCP address, through
 # another box's nc (`two`'s, BusyBox's, when the Pi is `one`), and HostKeyAlias checks its
@@ -78,6 +78,7 @@
     # checkout, never from the box, so --check reads them as a real run does.
     - name: Note the host's repository and fstab entries
       ansible.builtin.set_fact:
+        setup_key: "{{ lookup('ansible.builtin.file', control_checkout ~ '/leap/tailscale-repo.gpg', rstrip=false) | b64encode }}"
         setup_repo: "{{ lookup('ansible.builtin.file', setup_leap ~ '/system/tailscale.repo', rstrip=false) }}"
         setup_fstab: >-
           {{ (lookup('ansible.builtin.file', setup_leap ~ '/fstab.append', errors='ignore') or '').splitlines()
@@ -131,6 +132,8 @@
 
     - name: "If needed first: build the package snapshot"
       ansible.builtin.import_tasks: _leap-snapshot.yml
+      vars:
+        snap_place: first
       when: setup_early | bool and setup_snapshot | bool and not ansible_check_mode
 
     - name: Reboot into the snapshot, if it comes first
@@ -465,27 +468,10 @@
       when: not ansible_check_mode
       become: true
 
-    # After every /etc write above, so the snapshot holds them and one reboot brings in both.
-    - name: "If packages can wait: build the snapshot now"
-      ansible.builtin.import_tasks: _leap-snapshot.yml
-      when: >-
-        not setup_early | bool and not ansible_check_mode
-        and setup_lack.stdout_lines | select('match', '^(package|lock|repo|mount)=') | list | length > 0
-
-    # The snapshot root is mounted from, against btrfs's default: one built, not yet booted.
-    - name: Read whether a new snapshot waits
-      ansible.builtin.shell: |
-        cur=$(findmnt -n -o SOURCE / | sed -n 's|.*\[/*\(.*\)\]$|\1|p')
-        def=$(btrfs subvolume get-default / | sed -n 's|.* path /*||p')
-        [ -n "$cur" ] && [ -n "$def" ] && [ "$cur" != "$def" ] && echo waits || echo none
-      register: setup_pending
-      changed_when: false
-      check_mode: false
-      become: true
-
     # The reboot starts the tunnel on what the system files play installed, which
     # install-system-file does not check, so cloudflared does (AGENTS.md § Changing the thing
-    # you are connected through). Every real run: a file refused here stays on the box, and
+    # you are connected through). Before the snapshot is built, so a refused file is in none.
+    # Every real run: a file refused here stays on the box, and
     # a later run would otherwise count it unchanged and reboot into it.
     - name: Validate the tunnel config before any reboot
       ansible.builtin.shell: |
@@ -503,10 +489,31 @@
         fail_msg: >-
           cloudflared refuses /etc/cloudflared/config.yml:
           {{ setup_ingress.stderr | default('') | trim }} {{ setup_ingress.stdout | default('') | trim }}
-          Nothing was rebooted, so the tunnel still runs its old config. Do not reboot this
+          Nothing was rebooted and no snapshot was built from it, so the tunnel still runs its old
+          config. Do not reboot this
           host until the tracked file is fixed and the play has run again.
         quiet: true
       when: not ansible_check_mode
+
+    # After every /etc write above, so the snapshot holds them and one reboot brings in both.
+    - name: "If packages can wait: build the snapshot now"
+      ansible.builtin.import_tasks: _leap-snapshot.yml
+      vars:
+        snap_place: last
+      when: >-
+        not setup_early | bool and not ansible_check_mode
+        and setup_lack.stdout_lines | select('match', '^(package|lock|repo|mount)=') | list | length > 0
+
+    # The snapshot root is mounted from, against btrfs's default: one built, not yet booted.
+    - name: Read whether a new snapshot waits
+      ansible.builtin.shell: |
+        cur=$(findmnt -n -o SOURCE / | sed -n 's|.*\[/*\(.*\)\]$|\1|p')
+        def=$(btrfs subvolume get-default / | sed -n 's|.* path /*||p')
+        [ -n "$cur" ] && [ -n "$def" ] && [ "$cur" != "$def" ] && echo waits || echo none
+      register: setup_pending
+      changed_when: false
+      check_mode: false
+      become: true
 
     - name: Reboot if anything needs it
       ansible.builtin.import_tasks: _leap-reboot.yml

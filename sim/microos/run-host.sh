@@ -419,26 +419,26 @@ setup_again() {
 	sleep 30
 	wait_gavin static
 	[ "$(boot_id)" != "$before" ] || echo "FAIL the box did not reboot into tmux"
-	# The motd taken away and rebootmgr.conf edited, so the run has /etc writes to carry
-	# through the one reboot its package needs.
-	root_sh 'rm /etc/motd.d/50-infra-updates && echo "# sim" >> /etc/rebootmgr.conf' > /dev/null ||
+	# The motd taken away, and sshd's file edited, which only a reboot applies: the run has a
+	# package and a file that each need one, and /etc writes to carry through it.
+	root_sh 'rm /etc/motd.d/50-infra-updates && echo "# sim" >> /etc/ssh/sshd_config.d/10-infra.conf' > /dev/null ||
 		echo "FAIL could not set up the /etc writes to carry"
 	# A copy of leap/packages with strace, read as the update play's check reads its copy.
 	{ cat "$repo/leap/packages"; echo strace; } > setup-packages.sim
 	before=$(boot_id)
 	setup_run listcheck --check -e "packages_file=$PWD/setup-packages.sim"
-	[ "$setup_rc" = 0 ] && grep -q 'with a reboot into it: package=strace\.' setup-listcheck.log &&
+	[ "$setup_rc" = 0 ] && grep -q 'with a reboot into it at the end: package=strace\.' setup-listcheck.log &&
 		grep -q 'Reboot for:.*the missing packages' setup-listcheck.log &&
 		[ "$(boot_id)" = "$before" ] && ! root_sh 'rpm -q strace' > /dev/null &&
 		echo "PASS --check names the missing package and its reboot, and installs nothing" ||
 		echo "FAIL --check did not name strace and its reboot, or changed something (exit $setup_rc)"
-	boots=$(root_sh 'journalctl --list-boots -q | wc -l')
+	before=$(boot_id)
 	setup_run list -e confirm=yes -e "packages_file=$PWD/setup-packages.sim"
 	wait_gavin static
-	[ "$(root_sh 'journalctl --list-boots -q | wc -l')" = "$((boots + 1))" ] &&
+	[ "$(root_sh 'journalctl --list-boots -q | tail -n 2 | head -n 1' | awk '{print $2}')" = "${before//-/}" ] &&
 		echo "PASS a missing package and a changed file take one reboot between them" ||
 		echo "FAIL the run did not reboot exactly once"
-	root_sh 'test -s /etc/motd.d/50-infra-updates && ! grep -qx "# sim" /etc/rebootmgr.conf' > /dev/null &&
+	root_sh 'test -s /etc/motd.d/50-infra-updates && ! grep -qx "# sim" /etc/ssh/sshd_config.d/10-infra.conf' > /dev/null &&
 		echo "PASS the /etc writes made before the snapshot are there after the reboot" ||
 		echo "FAIL the reboot lost the play's /etc writes"
 	[ "$setup_rc" = 0 ] && root_sh 'rpm -q strace' > /dev/null &&
@@ -456,9 +456,11 @@ setup_again() {
 	# A snapshot built and not booted, as a hand update leaves one, with a file in it, since an
 	# unchanged one is thrown away. The play must reboot into it before it writes to /etc, or
 	# the reboot would drop the write.
+	# The motd goes first, so the waiting snapshot lacks it and only a write after booting that
+	# snapshot can bring it back.
+	root_sh 'rm /etc/motd.d/50-infra-updates' > /dev/null
 	root_sh 'transactional-update --non-interactive run touch /usr/share/infra-sim-waiting' > pending.log 2>&1 ||
 		{ echo "FAIL could not leave a snapshot waiting:"; tail -n 5 pending.log | sed 's/^/    /'; }
-	root_sh 'rm /etc/motd.d/50-infra-updates' > /dev/null
 	before=$(boot_id)
 	setup_run pending -e confirm=yes
 	wait_gavin static

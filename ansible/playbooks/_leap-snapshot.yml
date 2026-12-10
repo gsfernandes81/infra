@@ -6,6 +6,8 @@
 #
 # Takes:   setup_lack   what the host lacks, one kind=name a line (the play's first read)
 #          setup_repo   Tailscale's repository file, with its infra- header
+#          setup_key    its signing key, base64, read with the other bytes sent from here
+#          snap_place   first or last, for the task's name
 #
 # --continue from the first command, so a snapshot already waiting is built on, not dropped.
 # ONE snapshot, so a refused reboot changes nothing running and a rollback undoes it all: the
@@ -13,7 +15,7 @@
 # packages and the mountpoints the read-only root refuses outside one. The key and repository
 # are the one place bytes for /etc cross the connection, since there is no checkout before
 # git. raw, since a new image may have no python.
-- name: "If anything is missing: build the package snapshot"
+- name: "Build the package snapshot, {{ snap_place }}"
   ansible.builtin.raw: |
     set -e
     # The clock first: a Pi lacks it until NTP syncs, and HTTPS refuses every download
@@ -26,7 +28,7 @@
     fi
     trap 'rm -rf /root/infra-bootstrap' EXIT
     install -d -m 0700 /root/infra-bootstrap
-    printf '%s' {{ lookup('ansible.builtin.file', control_checkout ~ '/leap/tailscale-repo.gpg', rstrip=false) | b64encode | quote }} | base64 -d > /root/infra-bootstrap/key
+    printf '%s' {{ setup_key | quote }} | base64 -d > /root/infra-bootstrap/key
     printf '%s' {{ setup_repo | b64encode | quote }} | base64 -d > /root/infra-bootstrap/repo
     tu='transactional-update --non-interactive'
     $tu --continue run sh -c {{ snap_inner | quote }}
