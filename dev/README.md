@@ -319,7 +319,7 @@ It survives a broken tunnel, Access application or token, and a hub whose sshd i
 
 ## Claude Code in here
 
-**It is pinned at one version, and does not update itself** (owner, 2026-11-01). Every container runs `CLAUDE_CODE_VERSION` from `Dockerfile.base`, 2.1.311 today, the version claude-sessions' agent chose and checked. So what claude-sessions reads from Claude Code is the same in every container, and it changes only when someone decides it should. Two keys in `claude-managed-settings.json` hold the pin:
+**It is pinned at one version, and does not update itself** (owner, 2026-11-01). Every container runs `CLAUDE_CODE_VERSION` from `Dockerfile.base`, 2.1.332 today, the version claude-sessions' agent chose and checked. So what claude-sessions reads from Claude Code is the same in every container, and it changes only when someone decides it should. Two keys in `claude-managed-settings.json` hold the pin:
 
 - `env.DISABLE_UPDATES` turns off the background updater, and makes `claude update` refuse.
 - `requiredMaximumVersion` stops any newer claude from starting, however it arrived. Seen on 2026-11-07 in `infra`: 2.1.316, unpacked from npm and run with no login, exited at start with "newer than the maximum version allowed by your organization (2.1.311)", while 2.1.311 run the same way went on to "Not logged in". `--version` still answers on a newer claude.

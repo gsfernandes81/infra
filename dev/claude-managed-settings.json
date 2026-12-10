@@ -1,7 +1,7 @@
 {
   "disableAgentView": true,
   "autoUpdatesChannel": "stable",
-  "requiredMaximumVersion": "2.1.311",
+  "requiredMaximumVersion": "2.1.332",
   "env": {
     "DISABLE_UPDATES": "1"
   },

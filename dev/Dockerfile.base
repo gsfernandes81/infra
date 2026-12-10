@@ -223,7 +223,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # and the fallback is trixie's own `nodejs` (20.x), which costs an EBADENGINE warning
 # from the claude-code package and nothing else, because that package's payload is a
 # native binary that does not run on node.
-ARG CLAUDE_CODE_VERSION=2.1.311
+ARG CLAUDE_CODE_VERSION=2.1.332
 ENV NPM_CONFIG_PREFIX=/opt/npm-global \
     PATH=/home/dev/.local/bin:/opt/npm-global/bin:/opt/claude-sessions/bin:$PATH
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
