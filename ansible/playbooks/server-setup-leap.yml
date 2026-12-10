@@ -11,8 +11,8 @@
 # addresses only, and governs a jump, not a session running nc. The vars go as JSON, since
 # -e key=value splits at the spaces; in fish, as given:
 #
-#     ansible-playbook playbooks/server-setup-leap.yml -e target=three -K -e ansible_host=192.168.86.57 \
-#       -e '{"ansible_ssh_common_args": "-o ProxyCommand=\"ssh one nc %h %p\" -o HostKeyAlias=three"}'
+#     ansible-playbook playbooks/server-setup-leap.yml -e target=one -K -e ansible_host=192.168.86.57 \
+#       -e '{"ansible_ssh_common_args": "-o ProxyCommand=\"ssh two nc %h %p\" -o HostKeyAlias=one"}'
 #
 # If the router gives a fresh Pi another DHCP address at its first reboot, the play times
 # out waiting for it; running it again with the new address is safe.
@@ -105,7 +105,8 @@
         fail_msg: "{{ inventory_hostname }} is not openSUSE Leap. Nothing has been touched."
         quiet: true
 
-    # Compose's plugin directory too, which copy will not make for _leap-pins.yml. Then
+    # --continue from the first command, so a snapshot already waiting is built on, not
+    # dropped. Compose's plugin directory too, which copy will not make for _leap-pins.yml. Then
     # ONE snapshot, so a refused reboot changes nothing running and a rollback undoes it
     # all: the key and repository before zypper reads them, the locks before the install,
     # then the packages and the mountpoints the read-only root refuses outside one. The key
@@ -128,7 +129,7 @@
         printf '%s' {{ lookup('ansible.builtin.file', control_checkout ~ '/leap/tailscale-repo.gpg', rstrip=false) | b64encode | quote }} | base64 -d > /root/infra-bootstrap/key
         printf '%s' {{ setup_repo | b64encode | quote }} | base64 -d > /root/infra-bootstrap/repo
         tu='transactional-update --non-interactive'
-        $tu run sh -c {{ setup_inner | quote }}
+        $tu --continue run sh -c {{ setup_inner | quote }}
         {% if setup_missing %}$tu --continue pkg install {{ setup_missing | map('quote') | join(' ') }}{% endif %}
 
         {% if setup_nomount %}$tu --continue run mkdir -p {{ setup_nomount | map('quote') | join(' ') }}{% endif %}
@@ -372,6 +373,29 @@
           again. No fstab line was written.
         quiet: true
 
+    - name: Read /etc/fstab
+      ansible.builtin.slurp:
+        src: /etc/fstab
+      register: setup_fstab_live
+      become: true
+
+    # An edited line would not match, and appending the tracked one would give its mount
+    # point two entries.
+    - name: Check no mount point has another entry already
+      ansible.builtin.assert:
+        that: setup_clash | length == 0
+        fail_msg: >-
+          /etc/fstab already has a different line for {{ setup_clash | join(' ') }}. Make the
+          line on the box and the one in hosts/{{ inventory_hostname }}/leap/fstab.append
+          agree, then run the play again. No fstab line was written.
+        quiet: true
+      vars:
+        setup_lines: "{{ (setup_fstab_live.content | b64decode).splitlines() }}"
+        setup_clash: >-
+          {{ setup_fstab | reject('in', setup_lines) | map('split') | map(attribute='1') | select('match', '^/')
+             | select('in', setup_lines | reject('match', '^\s*(#|$)') | map('split') | map(attribute='1') | list)
+             | list }}
+
     # Each line appended if missing; no markers or comments, since the fstab is entries only.
     - name: Add fstab.append's entries to /etc/fstab
       ansible.builtin.lineinfile:
@@ -451,6 +475,30 @@
       changed_when: false
       check_mode: false
       become: true
+
+    # The reboot starts the tunnel on what the system files play installed, which
+    # install-system-file does not check, so cloudflared does (AGENTS.md § Changing the thing
+    # you are connected through). Every real run: a file refused here stays on the box, and
+    # a later run would otherwise count it unchanged and reboot into it.
+    - name: Validate the tunnel config before any reboot
+      ansible.builtin.shell: |
+        [ ! -e /etc/cloudflared/config.yml ] ||
+          /usr/local/bin/cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
+      register: setup_ingress
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+      become: true
+
+    - name: Check cloudflared accepts the tunnel config
+      ansible.builtin.assert:
+        that: setup_ingress.rc | default(0) == 0
+        fail_msg: >-
+          cloudflared refuses /etc/cloudflared/config.yml:
+          {{ setup_ingress.stderr | default('') | trim }} {{ setup_ingress.stdout | default('') | trim }}
+          Nothing was rebooted, so the tunnel still runs its old config. Do not reboot this
+          host until the tracked file is fixed and the play has run again.
+        quiet: true
 
     - name: Reboot if anything needs it
       ansible.builtin.import_tasks: _leap-reboot.yml

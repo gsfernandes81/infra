@@ -161,6 +161,7 @@
       register: upd_setup_lack
       changed_when: false
       check_mode: false
+      become: true
 
     - name: Check server-setup-leap.yml has finished there
       ansible.builtin.assert:
