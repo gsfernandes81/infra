@@ -412,6 +412,12 @@ class CallbackModule(CallbackBase):
     def _is_debug(self, result):
         return self._task_of(result).action.split('.')[-1] == 'debug'
 
+    def _add_message(self, result):
+        """A debug's message, a line to a detail: for a task marked changed it is the point."""
+        msg = self._message(result)
+        for line in (msg if isinstance(msg, (list, tuple)) else str(msg).split('\n')):
+            self._add(result, None, line)
+
     def _failure(self, result, ignored, label=None):
         res = self._res(result)
         self._set(result, 'ignored' if ignored else 'failed')
@@ -475,9 +481,7 @@ class CallbackModule(CallbackBase):
         if self._is_debug(result):
             self._set(result, 'done')
             if res.get('changed'):           # a debug marked changed: its message is the point
-                msg = self._message(result)
-                for line in (msg if isinstance(msg, (list, tuple)) else str(msg).split('\n')):
-                    self._add(result, None, line)
+                self._add_message(result)
             return
         if res.get('changed'):
             self._set(result, 'changed')
@@ -496,6 +500,8 @@ class CallbackModule(CallbackBase):
         self._set(result, 'done')
         if res.get('changed'):
             self._add(result, 'yellow', f'~ {self._get_item_label(res)}')
+            if self._is_debug(result):       # looped or not, a debug is run to be read
+                self._add_message(result)
 
     def v2_runner_on_failed(self, result, ignore_errors=False):
         res = self._res(result)
