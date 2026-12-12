@@ -1071,6 +1071,7 @@ The owner's request that day: "All dev containers move into one compose. One cla
 - **`policycoreutils` and `policycoreutils-python-utils` join `leap/packages`**, for `restorecon` and `semanage`.
 - **The `context=` lines go as each host's mounts next change**: `three`'s with its RAID change, `one`'s data mounts after. Until then they stay; nothing changes on a box until its owner applies it.
 - **Docker's `:z` stays for the tunnel sidecars' two files**, where a relabel at each start costs nothing; it is never used on a data tree, where it would relabel every file at every start.
+- **`zero` keeps `context=` through its move to Leap and drops it after** (the owner, 2026-12-12). The relabel (`semanage fcontext` rules, `restorecon -RF`) is then its own step on a running Leap `zero`, not part of its first Leap boot, and until it runs the Alpine card, `zero`'s way back, still reads the array as it was left, with no label on any file.
 
 ## Every Leap Pi: the stock image, an offline Combustion, one play
 

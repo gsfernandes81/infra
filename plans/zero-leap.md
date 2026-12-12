@@ -144,7 +144,9 @@ A spare SD card with the newest build, as downloaded to `two`, and a minimal Com
 
 - **The config:** `leap/make-stick --bench --card` (§ *One card*) writes only a script that installs gavin's `authorized_keys` and password hash, a sudo rule that asks for that password, enables sshd and gives the wired port `192.168.86.100` (call 15). It carries no host key, root password, tunnel credential, key file or Tailscale state.
 - **The disks are unplugged** (*agent's call*). The image would not touch them, since nothing names them in its fstab and `bcache-tools`, whose udev rule registers bcache devices, is not in it. Unplugging removes the question. USB power with the disks is already proven under the same firmware.
-- **The owner reaches it** from the LAN with a throwaway host key: `ssh -o UserKnownHostsFile=NUL -o StrictHostKeyChecking=no gavin@192.168.86.100` from Windows, `/dev/null` in place of `NUL` elsewhere. Then a read-only check block: the kernel, the RP1 Ethernet link and whether `rp1_pci` loaded, `modinfo bcache dm_crypt adiantum`, `lsusb`, `dmesg` warnings, health-checker's state, and on one card `lsblk -o NAME,SIZE,FSTYPE,LABEL /dev/mmcblk0` with `journalctl -b | grep -i repart`. `dmesg`, health-checker's state and deleting the partition need `sudo`.
+- **The owner reaches it** from the LAN with a throwaway host key: `ssh -o UserKnownHostsFile=NUL -o StrictHostKeyChecking=no gavin@192.168.86.100` from Windows, `/dev/null` in place of `NUL` elsewhere. Then a read-only check block: the kernel, the RP1 Ethernet link and whether `rp1_pci` loaded, `modinfo bcache dm_crypt adiantum`, `lsusb`, `dmesg` warnings, health-checker's state, and on one card `lsblk -o NAME,SIZE,FSTYPE,LABEL /dev/mmcblk0` with `journalctl -b | grep -i repart`. `dmesg`, `modinfo`, `journalctl` (gavin is not in `systemd-journal`), health-checker's state and deleting the partition need `sudo`, and `lsusb` is not on the image. Paste one line at a time: a multi-line paste lost output around the `sudo` prompt.
+
+**What it showed, 2026-12-12.** Leap 16.1 Build 3.49, kernel `6.12.0-160100.9-default`, booted on `zero`'s Pi 5 (4 GB). `eth0` came up at `192.168.86.100` with `rp1_pci`, `macb`, `clk_rp1` and `pinctrl_rp1` loaded, so the Ethernet behind RP1 works in the booted system. The one-card route worked: Combustion ran from the `combustion` partition, the card's layout came through intact (the repart log was not read), and root grew to 22.5 GB. The card reads 119 GB in the Pi's slot, but `make-stick` laid it out against the 23.2 GB its reader showed, so root is 23 GB and the rest is unused. `bcache`, `dm_crypt`, `adiantum`, `nhpoly1305` and `chacha_generic` exist as modules. The clock synced by NTP (no RTC), and health-checker exited 0. The kernel warnings were dummy regulators, HDMI audio, SPI DMA, the Wi-Fi firmware file and the SD voltage switch. **Unverified:** the fan. `cooling_fan` was still deferred at 12.5 s, waiting for RP1's PWM, and `/sys/kernel/debug` was not mounted to read the list; Alpine's kernel has a `pwm-fan` cooling device. No disk was looked at on the bench (`lsusb` is missing and only the card was listed), so USB and the array are untested on Leap's kernel.
 - **After it:** power off, the Alpine card back in. The spare card is erased whole and flashed again for the day, since Combustion runs on a first boot only, and a new image leaves the card's last 256 MB, with gavin's hash in it, as they were. `zero`'s services are down for the length of the bench boot.
 
 ## The simulation
@@ -165,14 +167,14 @@ Built: `sim/microos/run-host.sh zero` sets `zero` up as the routine does, as it 
 
 ## Before the day
 
-1. **Phase 10's removal**, so no dev secret reaches the stick and the store has room.
+1. ~~**Phase 10's removal**, so no dev secret reaches the stick and the store has room.~~ Checked 2026-12-12: no `~gavin/.*-secrets`, no dev container, and the two volumes left are `immich_model-cache` and `pearl-wallet_wallet`. The `infra-dev` and `or3-dev` images (about 6 GB) remain and do not block the move: 54 GB is free on `/var/lib/docker`, and Leap gets its own store.
 2. ~~**`zero`'s host checkout accounted for:** the worktrees and commits under `~gavin/infra/.claude/` (above).~~ Nothing there needs keeping (the owner, 2026-12-10).
 3. ~~**The new store subvolume** made on `sda2` under Alpine, its id committed.~~ Done 2026-12-10: `var-lib-docker-leap`, id 257.
 4. ~~**The repo work**: `hosts/zero/leap/`, `make-stick`, the first-boot script, the plays.~~ Done (§ *The build*); `MOVED` and the inventory's `leap` group wait for the day.
 5. ~~**The simulation**, passing in CI.~~ Done, run 45875926818.
 6. **`pi-image.yml` checks the Pi 5 and the array's modules**: the `bcm2712` device tree, the `[pi5]` section, the RP1 Ethernet driver in the initramfs, and `bcache`, `dm-crypt`, `adiantum`, `nhpoly1305` and the `xchacha` modules in the kernel, for the build `zero` will boot. Today they are proven only on the x86_64 image the simulation boots.
-7. **The newest build downloaded to `two` and checked** (call 12), against openSUSE's `.sha256`, as `plans/visit-runbook.md` § The Pi image says. It is the file the bench and the day both use.
-8. **The bench boot** (above), on one card.
+7. ~~**The newest build downloaded to `two` and checked** (call 12), against openSUSE's `.sha256`, as `plans/visit-runbook.md` § The Pi image says.~~ Done 2026-12-12: Build 3.49, the only one listed, `sha256sum` OK. It is the file the bench and the day both use; an old Build 3.16 still sits beside it in `~` and is deleted.
+8. ~~**The bench boot** (above), on one card.~~ Passed 2026-12-12 (§ *The bench boot*, what it showed). Still to do: the bench card is erased whole, since it holds gavin's password hash.
 
 ## The day
 
@@ -229,6 +231,5 @@ On the branch `zero-leap`, one commit per task, each by a sub-agent and reviewed
 
 **What the owner does**, each on the owner's word and nothing before it:
 
-- **Before the day:** the items in § *Before the day* still open: the newest build on `two` and the bench boot.
-- **The bench boot** (§ *The bench boot*): `make-stick --bench --card` on the spare card, `zero` booted from it with the Alpine card and the disks out, the read-only check block, then power off and the Alpine card back.
+- **Before the day:** erase the bench card whole. Item 6, the Pi 5 check in `pi-image.yml`, is the agent's.
 - **The day** (§ *The day*): the stick or card, the offline first boot, the commit of `MOVED` and the `leap` group, the play from the control node, then the restores and deploys.
