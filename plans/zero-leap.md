@@ -205,6 +205,8 @@ The routine every Leap Pi now takes (`leap/README.md` § The routine), with `zer
 
 ## Traps already known
 
+- **A USB change on `zero` while the array is mounted can drop the WD Elements.** On 2026-12-12 the owner jostled its cable while plugging in the card reader. The disk came back under a new name, bcache stayed bound to the old one, and every write to `bcache0` failed until a reboot, with btrfs running on `data-4` alone (phase 12 row, **(j)**). The reader stays plugged in until the day, and the day plugs nothing in or out while the array is mounted.
+
 - A first boot with a data disk missing goes to emergency mode despite `nofail` (`leap/README.md` § *What the November visit's first boots taught*): the relabel units Combustion's boot makes, one per fstab entry. Under the routine that boot's fstab has no data entry, since the play appends them, so the trap has nothing to wait for there. Whether a boot the play reboots into relabels as well is not shown, so every disk stays attached on the day.
 - A data mount names its subvolume by `subvolid=`, never `subvol=`, or health-checker can strand the box (`plans/microos-cutover.md`). `zero`'s Alpine store line uses `subvol=`; its Leap line names the new subvolume by id.
 - Every array entry needs `context=system_u:object_r:container_file_t:s0`; home-dir binds need `:z` (`decisions.md`, calibre-web's row).
