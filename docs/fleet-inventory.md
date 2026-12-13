@@ -18,13 +18,13 @@
   complete one by hand either.
 -->
 
-Generated 2026-11-30T06:11:29Z — from the hosts, not from this repo.
+Generated 2026-12-13T01:24:02Z — from the hosts, not from this repo.
 
 Asked this run: zero, one, two, three.
 
 ## `zero`
 
-Alpine 3.24.4 · kernel 6.18.60-0-rpi
+SL-Micro 16.1 · kernel 6.12.0-160100.9-default
 <!-- No arch or RAM here: hosts/<host>/system/hardware.md owns what does not change,
      this file owns what does. Reporting both in two formats is what started this. -->
 
@@ -32,25 +32,26 @@ Alpine 3.24.4 · kernel 6.18.60-0-rpi
 
 | Container | Image | State | Restart | Compose project | Published |
 |---|---|---|---|---|---|
-| `immich_server` | ghcr.io/immich-app/immich-server:v3.3.5@sha256:485d546a2e31d6a8b4db8423fcba5c109de8c218d93410af115fd1ccfc4352a6 | running | always | immich | 0.0.0.0:2283->2283/tcp |
-| `immich_postgres` | ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23 | running | always | immich | — |
-| `immich_machine_learning` | ghcr.io/immich-app/immich-machine-learning:v3.3.5@sha256:5b28c9352c8374b8a1ed96fbdd8d6755fea6e43510ec43fdf6538aa02ea40f56 | running | always | immich | — |
-| `immich_redis` | docker.io/valkey/valkey:9@sha256:c123e3715db63d06d4ad6964884037aa0d5d4d703939b9929954112889708e1d | running | always | immich | — |
 | `pearl-wallet` | pearl-wallet:v1.5.5 | running | unless-stopped | pearl-wallet | — |
 | `syncthing` | syncthing/syncthing:2.1.1@sha256:775c4aac486263ca8653055bba7d3061799281974b706695e17bc798da3f4e92 | running | unless-stopped | syncthing | host net — see Listening |
+| `immich_server` | ghcr.io/immich-app/immich-server:v3.3.5@sha256:485d546a2e31d6a8b4db8423fcba5c109de8c218d93410af115fd1ccfc4352a6 | running | always | immich | 0.0.0.0:2283->2283/tcp |
+| `immich_machine_learning` | ghcr.io/immich-app/immich-machine-learning:v3.3.5@sha256:5b28c9352c8374b8a1ed96fbdd8d6755fea6e43510ec43fdf6538aa02ea40f56 | running | always | immich | — |
+| `immich_redis` | docker.io/valkey/valkey:9@sha256:c123e3715db63d06d4ad6964884037aa0d5d4d703939b9929954112889708e1d | running | always | immich | — |
+| `immich_postgres` | ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23 | running | always | immich | — |
 
 ### Listening
 
 ```
-LISTEN 0      4096                                127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=3523,fd=10))
-LISTEN 0      4096                100.121.158.58%tailscale0:62699 0.0.0.0:* users:(("tailscaled",pid=3727,fd=20))
-LISTEN 0      4096                                  0.0.0.0:2283  0.0.0.0:* users:(("docker-proxy",pid=4988,fd=8))
-LISTEN 0      128                                   0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=3694,fd=6))
-LISTEN 0      4096   [fd7a:115c:a1e0::2f2b:9e3b]%tailscale0:48803    [::]:* users:(("tailscaled",pid=3727,fd=21))
-LISTEN 0      4096                                        *:22000       *:* users:(("syncthing",pid=4905,fd=28))
-LISTEN 0      4096                                        *:8384        *:* users:(("syncthing",pid=4905,fd=22))
-LISTEN 0      4096                                     [::]:2283     [::]:* users:(("docker-proxy",pid=4994,fd=8))
-LISTEN 0      128                                      [::]:22       [::]:* users:(("sshd",pid=3694,fd=7))
+LISTEN 0      4096                                127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=2212,fd=10))
+LISTEN 0      4096                                  0.0.0.0:2283  0.0.0.0:* users:(("docker-proxy",pid=5033,fd=8))
+LISTEN 0      4096                100.121.158.58%tailscale0:62699 0.0.0.0:* users:(("tailscaled",pid=1930,fd=31)) 
+LISTEN 0      128                                   0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=1944,fd=6))        
+LISTEN 0      4096                                     [::]:2283     [::]:* users:(("docker-proxy",pid=5039,fd=8))
+LISTEN 0      4096                                        *:8384        *:* users:(("syncthing",pid=6676,fd=29))  
+LISTEN 0      128                                      [::]:22       [::]:* users:(("sshd",pid=1944,fd=7))        
+LISTEN 0      4096                                        *:9090        *:* users:(("systemd",pid=1,fd=83))       
+LISTEN 0      4096                                        *:22000       *:* users:(("syncthing",pid=6676,fd=26))  
+LISTEN 0      4096   [fd7a:115c:a1e0::2f2b:9e3b]%tailscale0:48803    [::]:* users:(("tailscaled",pid=1930,fd=33))
 ```
 
 ### Volumes
@@ -59,6 +60,43 @@ LISTEN 0      128                                      [::]:22       [::]:* user
 - `pearl-wallet_wallet`
 
 ### Btrfs subvolumes
+
+Filesystem `259475b1-1221-909d-2c14-1bdfed4aba48`, listed through `/`:
+
+| ID | Subvolume | Mounted at |
+|---|---|---|
+| 256 | `@` | — |
+| 257 | `@/.snapshots` | `/.snapshots` |
+| 258 | `@/.snapshots/1/snapshot` | — |
+| 259 | `@/home` | `/home` |
+| 260 | `@/opt` | `/opt` |
+| 261 | `@/root` | `/root` |
+| 262 | `@/srv` | `/srv` |
+| 263 | `@/var` | `/var` |
+| 264 | `@/boot/writable` | `/boot/writable` |
+| 265 | `@/usr/local` | `/usr/local` |
+| 266 | `@/boot/grub2/arm64-efi` | `/boot/grub2/arm64-efi` |
+| 267 | `@/.snapshots/1/snapshot/etc` | — |
+| 268 | `@/.snapshots/2/snapshot` | — |
+| 269 | `@/.snapshots/2/snapshot/etc` | — |
+| 271 | `@/var/lib/machines` | — |
+| 272 | `@/.snapshots/3/snapshot` | — |
+| 273 | `@/.snapshots/3/snapshot/etc` | — |
+| 278 | `@/.snapshots/4/snapshot` | — |
+| 279 | `@/.snapshots/4/snapshot/etc` | — |
+| 280 | `@/.snapshots/4/snapshot/etc/etc.syncpoint` | — |
+| 281 | `@/.snapshots/5/snapshot` | — |
+| 282 | `@/.snapshots/5/snapshot/etc` | — |
+| 283 | `@/.snapshots/5/snapshot/etc/etc.syncpoint` | — |
+| 284 | `@/.snapshots/6/snapshot` | `/` |
+| 285 | `@/.snapshots/6/snapshot/etc` | `/etc` |
+
+Filesystem `7bebb62b-62b1-444c-a602-38d11022781a`, listed through `/var/lib/docker`:
+
+| ID | Subvolume | Mounted at |
+|---|---|---|
+| 256 | `var-lib-docker` | — |
+| 257 | `var-lib-docker-leap` | `/var/lib/docker` |
 
 Filesystem `813c830a-0892-41e8-b39b-32d661c79e2c`, listed through `/media/immich`:
 
@@ -71,42 +109,35 @@ Filesystem `813c830a-0892-41e8-b39b-32d661c79e2c`, listed through `/media/immich
 | 282 | `immich/data/thumbs` | — |
 | 283 | `immich/data/encoded-video` | — |
 | 284 | `immich/.snapshots` | — |
-| 370 | `immich/.snapshots/86/snapshot` | — |
-| 394 | `immich/.snapshots/110/snapshot` | — |
-| 418 | `immich/.snapshots/134/snapshot` | — |
-| 442 | `immich/.snapshots/158/snapshot` | — |
-| 466 | `immich/.snapshots/182/snapshot` | — |
-| 490 | `immich/.snapshots/206/snapshot` | — |
-| 497 | `immich/.snapshots/213/snapshot` | — |
-| 498 | `immich/.snapshots/214/snapshot` | — |
-| 499 | `immich/.snapshots/215/snapshot` | — |
-| 500 | `immich/.snapshots/216/snapshot` | — |
-| 501 | `immich/.snapshots/217/snapshot` | — |
-| 502 | `immich/.snapshots/218/snapshot` | — |
-| 503 | `immich/.snapshots/219/snapshot` | — |
-| 504 | `immich/.snapshots/220/snapshot` | — |
-| 505 | `immich/.snapshots/221/snapshot` | — |
-| 506 | `immich/.snapshots/222/snapshot` | — |
-| 507 | `immich/.snapshots/223/snapshot` | — |
-| 508 | `immich/.snapshots/224/snapshot` | — |
-| 509 | `immich/.snapshots/225/snapshot` | — |
-| 510 | `immich/.snapshots/226/snapshot` | — |
-| 511 | `immich/.snapshots/227/snapshot` | — |
-| 512 | `immich/.snapshots/228/snapshot` | — |
-| 513 | `immich/.snapshots/229/snapshot` | — |
-| 514 | `immich/.snapshots/230/snapshot` | — |
-| 515 | `immich/.snapshots/231/snapshot` | — |
-| 516 | `immich/.snapshots/232/snapshot` | — |
-| 517 | `immich/.snapshots/233/snapshot` | — |
-| 518 | `immich/.snapshots/234/snapshot` | — |
-| 519 | `immich/.snapshots/235/snapshot` | — |
-| 520 | `immich/.snapshots/236/snapshot` | — |
-
-Filesystem `7bebb62b-62b1-444c-a602-38d11022781a`, listed through `/var/lib/docker`:
-
-| ID | Subvolume | Mounted at |
-|---|---|---|
-| 256 | `var-lib-docker` | `/var/lib/docker` |
+| 682 | `immich/.snapshots/398/snapshot` | — |
+| 706 | `immich/.snapshots/422/snapshot` | — |
+| 730 | `immich/.snapshots/446/snapshot` | — |
+| 754 | `immich/.snapshots/470/snapshot` | — |
+| 778 | `immich/.snapshots/494/snapshot` | — |
+| 794 | `immich/.snapshots/510/snapshot` | — |
+| 795 | `immich/.snapshots/511/snapshot` | — |
+| 796 | `immich/.snapshots/512/snapshot` | — |
+| 797 | `immich/.snapshots/513/snapshot` | — |
+| 798 | `immich/.snapshots/514/snapshot` | — |
+| 799 | `immich/.snapshots/515/snapshot` | — |
+| 800 | `immich/.snapshots/516/snapshot` | — |
+| 801 | `immich/.snapshots/517/snapshot` | — |
+| 802 | `immich/.snapshots/518/snapshot` | — |
+| 803 | `immich/.snapshots/519/snapshot` | — |
+| 804 | `immich/.snapshots/520/snapshot` | — |
+| 805 | `immich/.snapshots/521/snapshot` | — |
+| 806 | `immich/.snapshots/522/snapshot` | — |
+| 807 | `immich/.snapshots/523/snapshot` | — |
+| 808 | `immich/.snapshots/524/snapshot` | — |
+| 809 | `immich/.snapshots/525/snapshot` | — |
+| 810 | `immich/.snapshots/526/snapshot` | — |
+| 811 | `immich/.snapshots/527/snapshot` | — |
+| 812 | `immich/.snapshots/528/snapshot` | — |
+| 813 | `immich/.snapshots/529/snapshot` | — |
+| 814 | `immich/.snapshots/530/snapshot` | — |
+| 815 | `immich/.snapshots/531/snapshot` | — |
+| 816 | `immich/.snapshots/532/snapshot` | — |
+| 817 | `immich/.snapshots/533/snapshot` | — |
 
 
 ## `one`
@@ -121,38 +152,36 @@ SL-Micro 16.1 · kernel 6.12.0-160100.9-default
 |---|---|---|---|---|---|
 | `destiny-director` | destiny-director | running | no | dev | — |
 | `dossier` | dossier | running | no | dev | — |
-| `invective` | invective | running | no | dev | — |
 | `ionic-traces` | ionic-traces | running | no | dev | — |
+| `dev-cloudflared` | cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39 | running | unless-stopped | dev | — |
 | `or3` | or3 | running | no | dev | — |
+| `invective` | invective | running | no | dev | — |
+| `nibbles` | nibbles | running | no | dev | — |
 | `infra` | infra | running | no | dev | — |
 | `claude-sessions` | claude-sessions | running | no | dev | — |
-| `nibbles` | nibbles | running | no | dev | — |
-| `dev-cloudflared` | cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39 | running | unless-stopped | dev | — |
-| `dd-postgres` | postgres:17-alpine | running | no | dev | — |
 | `dev-hub` | dev-hub | running | unless-stopped | dev | — |
+| `dd-postgres` | postgres:17-alpine | running | no | dev | — |
 | `torrent` | linuxserver/qbittorrent:5.1.4-r2-ls442@sha256:065792d2b11f0facff340210fc1cf13623b029a94ecdf08b02d06d922205f618 | running | always | torrents | net of `torrents-gluetun-1` |
 | `torrents-gluetun-1` | qmcgaw/gluetun:latest@sha256:a70a461a9c86966193f543009cfedf57e51d2f4880f0d834d7b3c0091c9250d1 | running | always | torrents | 0.0.0.0:8080->8080/tcp |
-| `syncthing` | syncthing/syncthing:2.0.14@sha256:6d2ab058383b533e045cf2c32fc4c6bbe87c612c92bc2aca9f552fb099b2e123 | running | unless-stopped | torrents | host net — see Listening |
-| `send2ereader` | ghcr.io/gsfernandes81/send2ereader:f7fc0d243e0715670d8d1d2e399f6029cad60370@sha256:65c4e478fbf9a6a27606e44eeb9432a042eab877aa49f57a5bdc83cf5d861385 | running | unless-stopped | send2ereader | — |
-| `send2ereader-cloudflared` | cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39 | running | unless-stopped | send2ereader | — |
-| `garmin-mcp-cloudflared` | cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39 | running | unless-stopped | garmin-mcp | — |
-| `garmin-mcp` | garmin-mcp-remote:0cf102c | running | unless-stopped | garmin-mcp | — |
-| `calibre-web-cloudflared` | cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39 | running | unless-stopped | calibre-web | — |
-| `calibre-web` | lscr.io/linuxserver/calibre-web:0.6.27-ls406@sha256:b206b791d77b731203fb47b5733d055c8d4ebd7c9fa59a4569a5d6a2b3ebda54 | running | unless-stopped | calibre-web | — |
+| `syncthing` | syncthing/syncthing:2.0.14@sha256:6d2ab058383b533e045cf2c32fc4c6bbe87c612c92bc2aca9f552fb099b2e123 | exited | unless-stopped | torrents | host net — see Listening |
+| `send2ereader` | ghcr.io/gsfernandes81/send2ereader:f7fc0d243e0715670d8d1d2e399f6029cad60370@sha256:65c4e478fbf9a6a27606e44eeb9432a042eab877aa49f57a5bdc83cf5d861385 | exited | unless-stopped | send2ereader | — |
+| `send2ereader-cloudflared` | cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39 | exited | unless-stopped | send2ereader | — |
+| `garmin-mcp-cloudflared` | cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39 | exited | unless-stopped | garmin-mcp | — |
+| `garmin-mcp` | garmin-mcp-remote:0cf102c | exited | unless-stopped | garmin-mcp | — |
+| `calibre-web-cloudflared` | cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39 | exited | unless-stopped | calibre-web | — |
+| `calibre-web` | lscr.io/linuxserver/calibre-web:0.6.27-ls406@sha256:b206b791d77b731203fb47b5733d055c8d4ebd7c9fa59a4569a5d6a2b3ebda54 | exited | unless-stopped | calibre-web | — |
 
 ### Listening
 
 ```
-LISTEN 0      4096                                  0.0.0.0:8080  0.0.0.0:* users:(("docker-proxy",pid=2684,fd=8))
-LISTEN 0      4096                 100.98.28.101%tailscale0:36566 0.0.0.0:* users:(("tailscaled",pid=1510,fd=22)) 
-LISTEN 0      128                                   0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=1544,fd=6))        
-LISTEN 0      4096                                127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=1606,fd=10))
-LISTEN 0      4096                                     [::]:8080     [::]:* users:(("docker-proxy",pid=2707,fd=8))
-LISTEN 0      4096   [fd7a:115c:a1e0::fe2b:1c66]%tailscale0:59683    [::]:* users:(("tailscaled",pid=1510,fd=24)) 
-LISTEN 0      4096                                        *:22000       *:* users:(("syncthing",pid=2513,fd=15))  
-LISTEN 0      128                                      [::]:22       [::]:* users:(("sshd",pid=1544,fd=7))        
-LISTEN 0      4096                                        *:8384        *:* users:(("syncthing",pid=2513,fd=19))  
-LISTEN 0      4096                                        *:9090        *:* users:(("systemd",pid=1,fd=79))
+LISTEN 0      128                                   0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=1536,fd=6))        
+LISTEN 0      4096                                127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=1684,fd=10))
+LISTEN 0      4096                 100.98.28.101%tailscale0:36566 0.0.0.0:* users:(("tailscaled",pid=1507,fd=21)) 
+LISTEN 0      4096                                  0.0.0.0:8080  0.0.0.0:* users:(("docker-proxy",pid=2381,fd=8))
+LISTEN 0      128                                      [::]:22       [::]:* users:(("sshd",pid=1536,fd=7))        
+LISTEN 0      4096                                        *:9090        *:* users:(("systemd",pid=1,fd=82))       
+LISTEN 0      4096   [fd7a:115c:a1e0::fe2b:1c66]%tailscale0:59683    [::]:* users:(("tailscaled",pid=1507,fd=22)) 
+LISTEN 0      4096                                     [::]:8080     [::]:* users:(("docker-proxy",pid=2389,fd=8))
 ```
 
 ### Volumes
@@ -254,8 +283,13 @@ Filesystem `259475b1-1221-909d-2c14-1bdfed4aba48`, listed through `/`:
 | 281 | `@/.snapshots/6/snapshot` | — |
 | 282 | `@/.snapshots/6/snapshot/etc` | — |
 | 283 | `@/.snapshots/6/snapshot/etc/etc.syncpoint` | — |
-| 284 | `@/.snapshots/7/snapshot` | `/` |
-| 285 | `@/.snapshots/7/snapshot/etc` | `/etc` |
+| 284 | `@/.snapshots/7/snapshot` | — |
+| 285 | `@/.snapshots/7/snapshot/etc` | — |
+| 287 | `@/.snapshots/8/snapshot` | — |
+| 288 | `@/.snapshots/8/snapshot/etc` | — |
+| 289 | `@/.snapshots/8/snapshot/etc/etc.syncpoint` | — |
+| 290 | `@/.snapshots/9/snapshot` | `/` |
+| 291 | `@/.snapshots/9/snapshot/etc` | `/etc` |
 
 Filesystem `adc3a286-d7c1-4fef-885f-b3ca6f790a86`, listed through `/media/calibre/config`:
 
@@ -284,9 +318,9 @@ Not audited for containers by design — see `ansible/inventory`.
 ### Listening
 
 ```
-LISTEN 0      4096   127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=22171,fd=9))
-LISTEN 0      128      0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=11570,fd=6))
-LISTEN 0      128         [::]:22       [::]:* users:(("sshd",pid=11570,fd=7))
+LISTEN 0      4096   127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=1965,fd=7))
+LISTEN 0      128      0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=2052,fd=6))
+LISTEN 0      128         [::]:22       [::]:* users:(("sshd",pid=2052,fd=7))
 ```
 
 ### Volumes
@@ -305,22 +339,29 @@ SL-Micro 16.1 · kernel 6.12.0-160100.9-default
 
 ### Containers
 
-**UNREADABLE.** The container runtime could not be queried (`Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?`). This is not the same as "no containers" — treat it as unknown.
+| Container | Image | State | Restart | Compose project | Published |
+|---|---|---|---|---|---|
+| `samba` | dockurr/samba:4.23.10@sha256:2a0452a12b7a244a22f18d0f233101bb8d4952b5500ae263905e3b9dad3bf2ae | running | unless-stopped | samba | host net — see Listening |
+| `syncthing` | syncthing/syncthing:2.0.14@sha256:6d2ab058383b533e045cf2c32fc4c6bbe87c612c92bc2aca9f552fb099b2e123 | running | unless-stopped | syncthing-three | host net — see Listening |
 
 ### Listening
 
 ```
-LISTEN 0      4096                 100.101.45.78%tailscale0:59041 0.0.0.0:* users:(("tailscaled",pid=1434,fd=21))
-LISTEN 0      128                                   0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=1465,fd=6))       
-LISTEN 0      4096                                127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=1596,fd=9))
+LISTEN 0      50                                  127.0.0.1:445   0.0.0.0:* users:(("smbd",pid=2497,fd=26))      
+LISTEN 0      4096                                127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=1667,fd=9))
+LISTEN 0      50                              192.168.68.54:445   0.0.0.0:* users:(("smbd",pid=2497,fd=25))      
+LISTEN 0      128                                   0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=1469,fd=6))       
+LISTEN 0      4096                                127.0.0.1:8384  0.0.0.0:* users:(("syncthing",pid=2517,fd=12)) 
+LISTEN 0      4096                 100.101.45.78%tailscale0:59041 0.0.0.0:* users:(("tailscaled",pid=1434,fd=23))
 LISTEN 0      4096                                        *:9090        *:* users:(("systemd",pid=1,fd=83))      
-LISTEN 0      4096   [fd7a:115c:a1e0::1d2b:2d4f]%tailscale0:63229    [::]:* users:(("tailscaled",pid=1434,fd=22))
-LISTEN 0      128                                      [::]:22       [::]:* users:(("sshd",pid=1465,fd=7))
+LISTEN 0      4096                                        *:22000       *:* users:(("syncthing",pid=2517,fd=9))  
+LISTEN 0      4096   [fd7a:115c:a1e0::1d2b:2d4f]%tailscale0:63229    [::]:* users:(("tailscaled",pid=1434,fd=25))
+LISTEN 0      128                                      [::]:22       [::]:* users:(("sshd",pid=1469,fd=7))
 ```
 
 ### Volumes
 
-**UNREADABLE.**
+None.
 
 ### Btrfs subvolumes
 
@@ -345,6 +386,32 @@ Filesystem `259475b1-1221-909d-2c14-1bdfed4aba48`, listed through `/`:
 | 271 | `@/var/lib/machines` | — |
 | 272 | `@/.snapshots/3/snapshot` | `/` |
 | 273 | `@/.snapshots/3/snapshot/etc` | `/etc` |
+
+Filesystem `309b0353-9345-45aa-ab64-4a7adadebcd3`, listed through `/media/backup`:
+
+| ID | Subvolume | Mounted at |
+|---|---|---|
+| 5 | *(top level)* | `/media/backup` |
+| 257 | `syncthing` | — |
+| 260 | `immich/current` | — |
+| 261 | `immich/current/.snapshots` | — |
+| 262 | `immich/current/.snapshots/1/snapshot` | — |
+| 263 | `immich/current/.snapshots/2/snapshot` | — |
+| 264 | `immich/current/.snapshots/3/snapshot` | — |
+| 265 | `immich/current/.snapshots/4/snapshot` | — |
+| 266 | `immich/current/.snapshots/5/snapshot` | — |
+| 267 | `immich/current/.snapshots/6/snapshot` | — |
+| 268 | `immich/current/.snapshots/7/snapshot` | — |
+| 269 | `samba` | — |
+| 270 | `immich/current/.snapshots/8/snapshot` | — |
+| 271 | `immich/current/.snapshots/9/snapshot` | — |
+| 272 | `immich/current/.snapshots/10/snapshot` | — |
+| 273 | `immich/current/.snapshots/11/snapshot` | — |
+| 274 | `immich/current/.snapshots/12/snapshot` | — |
+| 275 | `immich/current/.snapshots/13/snapshot` | — |
+| 276 | `immich/current/.snapshots/14/snapshot` | — |
+| 277 | `immich/current/.snapshots/15/snapshot` | — |
+| 278 | `immich/current/.snapshots/16/snapshot` | — |
 
 
 ---
