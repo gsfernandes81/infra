@@ -22,7 +22,7 @@ On a filesystem that keeps no Unix modes, such as the Pi's FAT boot partition at
 
 The table below is a summary for humans. **The header is what the checker reads** — a missing or malformed one is a hard failure, never a guess at the path. The previous checker inferred `/etc/<filename>`, so it looked for `/etc/bcache-register` and `/etc/cloudflared`, found neither, and reported three failures out of four tracked files; it passed on `one` only because `one` tracks nothing but `fstab`.
 
-**Which directory is a host's** is one rule, `system_dir()` in `bin/_infra.py`: a host's copies are in `hosts/<host>/system/`, or in `hosts/<host>/leap/system/` once `hosts/<host>/leap/MOVED` records that it runs Leap ([`leap/README.md`](../../../leap/README.md)). `zero` has no `MOVED`, so its copies are these. `server-install-system-files.yml` asks `install-system-file --list` on the host for the files rather than finding them itself, so the play and the tools always read the same directory.
+**Which directory is a host's** is one rule, `system_dir()` in `bin/_infra.py`: a host's copies are in `hosts/<host>/system/`, or in `hosts/<host>/leap/system/` once `hosts/<host>/leap/MOVED` records that it runs Leap ([`leap/README.md`](../../../leap/README.md)). `zero` has had a `MOVED` since 2026-12-13, so the tools read `hosts/zero/leap/system/`, and these are the Alpine card's copies. `server-install-system-files.yml` asks `install-system-file --list` on the host for the files rather than finding them itself, so the play and the tools always read the same directory.
 
 `check-system-drift` is Python, so a host with tracked files needs `python3`. `zero` has it, and **`one` was verified 2026-08-23** — it runs there and reports correctly. `two` tracks no `/etc` files yet; when it does, it needs an interpreter or an exemption, which is a real cost on a 512 MB armv6 box running diskless.
 
@@ -50,7 +50,7 @@ The table below is a summary for humans. **The header is what the checker reads*
 
 ## After `zero` moves to Leap
 
-These copies stay as the Alpine card's record. The tools read them until `hosts/zero/leap/MOVED` is committed on the day, and read `hosts/zero/leap/system/` from then on. `make-stick` reads the live files and writes only the stick or the new card, so the Alpine card's `/etc` is as this table describes it throughout. Going back is the way back in [`plans/zero-leap.md`](../../../plans/zero-leap.md) § *The day*: power off, the Alpine card in, power on, and revert the `MOVED` commit so `check-system-drift` and `install-system-file` read this directory again. Leap leaves no label on the array's files and does not touch Alpine's Docker store, so Alpine finds both as it left them.
+These copies are the Alpine card's record and `zero`'s way back. Since `hosts/zero/leap/MOVED` was committed on 2026-12-13 the tools read `hosts/zero/leap/system/` instead. `make-stick` read the live files and wrote only the new card, so the Alpine card's `/etc` is as this table describes it. Going back is the way back in [`docs/decisions.md`](../../../docs/decisions.md) § *`zero` moves to Leap 16.1 Immutable*, *The day*: power off, the Alpine card in, power on, and revert the `MOVED` commit so `check-system-drift` and `install-system-file` read this directory again. Leap leaves no label on the array's files and does not touch Alpine's Docker store, so Alpine finds both as it left them.
 
 ## The backup
 

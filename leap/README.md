@@ -61,7 +61,7 @@ It refuses any `~gavin/.*-secrets` directory on a host with no `hosts/<host>/dev
 
 ### One card
 
-With `--card`, `make-stick` writes onto the host's new SD card, in a USB reader, instead of erasing a stick, so the day needs no stick (`plans/zero-leap.md` § One card):
+With `--card`, `make-stick` writes onto the host's new SD card, in a USB reader, instead of erasing a stick, so the day needs no stick (`docs/decisions.md` § One card):
 
 ```fish
 cd ~/infra; and git pull
@@ -76,7 +76,7 @@ The first boot grows root's filesystem to fill its larger partition before it in
 
 ### The bench boot
 
-`make-stick --bench <device>`, with or without `--card`, writes only `bench/` and two things of `gavin`'s from the box it runs on: his `authorized_keys` and his password hash. The script makes `gavin` with them, gives him sudo that asks for that password, enables sshd and gives the wired port `192.168.86.100`. It carries no host key, root password, tunnel credential, key file or Tailscale state, and no fstab entry. The hash is the one secret on a bench card, so the card is erased whole before it is flashed again, as a stick is (below). It runs on any box of the fleet (`plans/zero-leap.md` § The bench boot).
+`make-stick --bench <device>`, with or without `--card`, writes only `bench/` and two things of `gavin`'s from the box it runs on: his `authorized_keys` and his password hash. The script makes `gavin` with them, gives him sudo that asks for that password, enables sshd and gives the wired port `192.168.86.100`. It carries no host key, root password, tunnel credential, key file or Tailscale state, and no fstab entry. The hash is the one secret on a bench card, so the card is erased whole before it is flashed again, as a stick is (below). It runs on any box of the fleet (`docs/decisions.md` § The bench boot).
 
 ### A new host, or a dead card
 

@@ -151,7 +151,7 @@ sim_pull() {
 }
 
 # ── a late array ─────────────────────────────────────────────────────────────
-# The owner's call 7 (plans/zero-leap.md § A late or missing array): no guard, Docker's
+# The owner's call 7 (docs/decisions.md § A late or missing array): no guard, Docker's
 # restart loop brings a container back once the array mounts. A stand-in container under
 # restart: always that exits without the array's marker, then zero powered off and booted
 # with the SSD alone, so Docker and the container start on the bare mountpoints, then both

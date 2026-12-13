@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs as root in the VM host/zero.sh's make_disks boots, with the three USB disks attached
-# and the run's key file at /root/data.key: builds zero's disks as plans/zero-leap.md §
+# and the run's key file at /root/data.key: builds zero's disks as docs/decisions.md §
 # The simulation describes them, with zero's own UUIDs, names and subvolume ids. STORE_ID is
 # the id the Docker store's subvolume must get, the stand-in for fstab.append's placeholder.
 #
@@ -68,7 +68,7 @@ mount -o "$ctx" /dev/mapper/data-4 /mnt
 # Subvolume ids are handed out in order from 256 and never reused, so fillers take the ids
 # below zero's: 278 media-syncthing, 279 and 280 the old Immich subvolumes, 281 immich, with
 # data/thumbs, data/encoded-video and .snapshots nested in it at 282 to 284, as the paste
-# from zero showed (plans/zero-leap.md). The fillers stay; nothing names them.
+# from zero showed (docs/decisions.md). The fillers stay; nothing names them.
 for i in $(seq 256 277); do btrfs subvolume create "/mnt/filler-$i" > /dev/null; done
 btrfs subvolume create /mnt/media-syncthing
 btrfs subvolume create /mnt/old-immich-279 /mnt/old-immich-280

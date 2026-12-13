@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # zero's first-boot script for Leap 16.1 Immutable, run once by Combustion from the stick
-# or card leap/make-stick builds (leap/README.md, plans/zero-leap.md). Reviewed like any
+# or card leap/make-stick builds (leap/README.md, docs/decisions.md). Reviewed like any
 # boot-path file; it carries no secret, and reads the carry-over from the stick. The steps
 # it shares with every Leap host are in leap/firstboot.sh; what follows is zero's own.
 #
@@ -14,7 +14,7 @@ set -euo pipefail
 host=zero
 # gavin's uid and gid on zero's Alpine system, kept so his files on the array stay his.
 # Syncthing's data is 1000's, an old Alpine account; no account is made for 1000 here, and
-# the container needs none (plans/zero-leap.md § What zero has).
+# the container needs none (docs/decisions.md § What zero has).
 gavin_uid=1001
 gavin_gid=1001
 
@@ -74,7 +74,7 @@ say "done; $host boots into its configured snapshot next"
 #   makes them, and while nothing is mounted there the read-only root refuses every write.
 #   Then fstab.append's entries, each appended only if that exact line is missing.
 # - snapper-immich.timer, zero's own, which takes the hourly snapshot with snapper
-#   --no-dbus, as three's snapshots are taken (plans/zero-leap.md § snapper). Never
+#   --no-dbus, as three's snapshots are taken (docs/decisions.md § The files, snapper). Never
 #   `snapper create-config`: .snapshots is already on the array, and its numbering
 #   continues.
 # - Syncthing's sync and discovery ports in firewalld, for devices on the LAN; its GUI

@@ -1,4 +1,4 @@
-# The bench boot's sudo rule for gavin (plans/zero-leap.md § The bench boot), installed by
+# The bench boot's sudo rule for gavin (docs/decisions.md § The bench boot), installed by
 # leap/bench/script at /etc/sudoers.d/50-gavin, mode 0440. The same rule as each Leap
 # host's tracked copy (hosts/one/leap/system/sudoers-gavin): Leap ships `Defaults
 # targetpw` with `ALL ALL=(ALL) ALL`, so sudo asks for ROOT's password, which the bench

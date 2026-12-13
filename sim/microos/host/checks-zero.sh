@@ -61,7 +61,7 @@ check "firewalld lets Syncthing through" sh -c 'firewall-cmd --list-services | t
 # immich is in no SNAPPER_CONFIGS: snapperd is refused a directory on the array's
 # container_file_t mount, which this check's first run, on 2026-11-26, read in the audit
 # log below with immich listed. So zero's own unit takes the snapshot with --no-dbus, as
-# three's does (plans/zero-leap.md § snapper).
+# three's does (docs/decisions.md § The files, snapper).
 check "immich is in no SNAPPER_CONFIGS, so snapperd leaves it alone" sh -c '
 	grep "^SNAPPER_CONFIGS=" /etc/sysconfig/snapper | tee /dev/stderr | grep -vqw immich'
 check "zero's hourly snapshot timer is enabled and waiting" sh -c '

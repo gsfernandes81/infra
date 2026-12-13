@@ -1,5 +1,5 @@
 #!/bin/bash
-# The bench boot's whole first-boot script (plans/zero-leap.md § The bench boot), run by
+# The bench boot's whole first-boot script (docs/decisions.md § The bench boot), run by
 # Combustion from what `leap/make-stick --bench` writes, on a stick or on the card itself.
 # It makes gavin with the authorized_keys and password hash of the box make-stick ran on,
 # gives him sudo that asks for that password, enables sshd, and puts the wired port on
