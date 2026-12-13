@@ -1,0 +1,6 @@
+zero runs Leap, since its move from Alpine on 2026-12-13.
+
+This file is the record that it does: bin/install-system-file, bin/check-system-drift and
+the plays read hosts/zero/leap/system/ while it exists. hosts/zero/system/ keeps the Alpine
+copies for the way back to the Alpine card, which is that card and a commit deleting this
+file. docs/decisions.md § "A host's move to Leap is a file in the repo".
