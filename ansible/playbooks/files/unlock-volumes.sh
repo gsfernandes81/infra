@@ -71,10 +71,15 @@ mounted_from() {
 crypt_unit() { systemd-escape --template=systemd-cryptsetup@.service "$1"; }
 mount_unit() { systemd-escape -p --suffix=mount "$1"; }
 state_of() { systemctl show -p ActiveState --value "$1"; }
+# The names in unit $2's property $1, one per line, as the units are called. systemctl quotes
+# a name that holds a backslash and doubles it ("systemd-cryptsetup@data\\x2d4.service"), which
+# is every name with a dash in its escaped part, so no comparison with the real name matches
+# until it is undone. A volume called data-4 was found by none of its mounts for that reason.
+units_of() { systemctl show -p "$1" --value -- "$2" | tr ' ' '\n' | sed 's/^"//; s/"$//; s/\\\\/\\/g'; }
 # Each unit $1 requires, with its state, on one line: which one failed, when a start fails
 # for a dependency.
 deps() {
-	for d in $(systemctl show -p Requires -p BindsTo -p Requisite --value "$1"); do
+	for d in $(units_of Requires "$1") $(units_of BindsTo "$1") $(units_of Requisite "$1"); do
 		printf '%s=%s ' "$d" "$(state_of "$d")"
 	done
 }
@@ -99,7 +104,7 @@ discover_systemd() {
 		unit=$(crypt_unit "$name") found=-
 		for m in $mounts; do
 			# --, since the root's unit is -.mount.
-			case " $(systemctl show -p After --value -- "$(mount_unit "$m")") " in
+			case " $(units_of After "$(mount_unit "$m")" | tr '\n' ' ') " in
 			*" $unit "*)
 				if [ "$found" = - ]; then
 					found=$m
@@ -151,7 +156,7 @@ read_systemd() {
 	else
 		# The unit is bound to its drive's device unit, which is active only while the drive
 		# is there: asking for a passphrase for a drive that is not attached would only wait.
-		for d in $(systemctl show -p BindsTo --value "$unit"); do
+		for d in $(units_of BindsTo "$unit"); do
 			case $d in
 			*.device)
 				if ! systemctl is-active --quiet "$d"; then
