@@ -27,7 +27,14 @@
 # and the same key file, named by its serial and found by its LUKS label (docs/decisions.md
 # § `three`'s drives are named by serial). data-4 keeps the name it was made with.
 #
+# The second line opens after the first (x-systemd.after=). Two members opened in the same
+# second raced on 2026-12-17: udev's btrfs check stamps SYSTEMD_READY=0 on whichever member
+# it sees first, and when the by-uuid link ended up pointing at that one, systemd never saw
+# the array's device and the /media mounts failed after 180 s with "Dependency failed".
+# One open at a time makes the second always the later event (docs/decisions.md § *Two
+# members of one array open one after the other*). A name with a - is written \x2d here.
+#
 # Turning protection on (phase 16) makes these entries noauto, or removes them, BEFORE the
 # key file's keyslot is killed: without a working key the boot would wait at the console.
 data-4	UUID=c00f99a6-20ba-4fdc-af80-b6fde37131f1	/etc/keys/data.key	luks,nofail,x-systemd.device-timeout=180s
-WX12D96442JJ	LABEL=WX12D96442JJ	/etc/keys/data.key	luks,nofail,x-systemd.device-timeout=180s
+WX12D96442JJ	LABEL=WX12D96442JJ	/etc/keys/data.key	luks,nofail,x-systemd.device-timeout=180s,x-systemd.after=systemd-cryptsetup@data\x2d4.service
