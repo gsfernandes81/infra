@@ -4,23 +4,29 @@
 #
 # zero has not moved, so run-host.sh tests a commit with hosts/zero/leap/MOVED and these
 # stand-ins committed on top of the one under test, as the owner commits both before the
-# day. Its stick is a moved box's, with zero's own carry-over besides: the array's key file,
-# the Tailscale state, root's restore key with three's host key, Immich's .env and
-# pearl-wallet's volume, and no secrets directory, which make-stick refuses on zero. Its
-# disks are built in a VM of their own first (make_disks). After the play, the hooks below
-# pull zero's snapshots as three would, and boot zero once with its array late.
+# day. Its stick is a moved box's, with zero's own carry-over besides: the Tailscale state,
+# root's restore key with three's host key, Immich's .env and pearl-wallet's volume, and no
+# secrets directory, which make-stick refuses on zero. Its disks are built in a VM of their
+# own first (make_disks). Its array is LOCKED at every boot, as crypttab leaves it, and the
+# hooks below open it with server-unlock-arrays.yml, from the runner, before each run of the
+# box's checks; the first time, with a container waiting on the bare mountpoint, which must
+# come back by itself. After the play they pull zero's snapshots as three would.
 
 # What the run makes up for zero's values: the run's key for three's pull, in the one key
 # line backup-authorized-keys holds, and qemu's host address for three's tailnet address in
 # its from=, since the runner's connections into the VM arrive from it (as in host/three.sh,
 # where the same address stands in for zero's); a key for root's restore and one for
-# three's host key in its known_hosts; the array's key file; and the Docker store's
-# subvolume id, which make_disks gives the new store.
+# three's host key in its known_hosts; the array's passphrase, which the disks are formatted
+# with and the unlock play is given; and the Docker store's subvolume id, which make_disks
+# gives the new store.
 rm -f pull-key pull-key.pub restore-key restore-key.pub three-host three-host.pub data.key
 ssh-keygen -q -t ed25519 -N '' -C 'sim three backup-pull' -f pull-key
 ssh-keygen -q -t ed25519 -N '' -C 'sim zero restore' -f restore-key
 ssh-keygen -q -t ed25519 -N '' -C 'sim three host' -f three-host
-head -c 64 /dev/urandom > data.key
+# data.key is the passphrase as a file, which is all a typed passphrase is to cryptsetup;
+# it goes to the disks' build only, since no crypttab line names a key file.
+luks_password=$(openssl rand -hex 12)
+printf '%s' "$luks_password" > data.key
 store_id=257
 pull_line=$(grep '^restrict,' "$repo/hosts/zero/leap/system/backup-authorized-keys")
 three_pull_key=${pull_line##*\" }
@@ -53,22 +59,20 @@ volumes=(pearl-wallet_wallet)
 
 # The carry-over as make-stick writes it on zero, in place of run-host.sh's per-deployment
 # one: Immich's .env alone, with the paths its .env.example names, and no secrets directory;
-# then zero's own items. The key file is the one make_disks formats data-luks-4 with.
+# then zero's own items.
 sim_carry() {
 	rm -rf "${c:?}/env" "${c:?}/home"
 	mkdir -p "$c/env" "$c/tailscale" "$c/root-ssh"
 	printf '%s\n' UPLOAD_LOCATION=/media/immich/data DB_DATA_LOCATION=/media/immich/db \
 		TZ=Etc/UTC "DB_PASSWORD=$(openssl rand -hex 16)" DB_USERNAME=postgres \
 		DB_DATABASE_NAME=immich SIM_STANDIN=1 > "$c/env/immich.env"
-	install -d -m 700 "$c/keys"
-	install -m 400 data.key "$c/keys/data.key"
 	# A state tailscaled can start from, with a key of the run's that it keeps when it
 	# writes the file back, so the checks can tell the carried file from a new one.
 	printf '{"_sim-marker":"c2lt"}\n' > "$c/tailscale/tailscaled.state"
 	cp restore-key "$c/root-ssh/restore"
 	cp restore-key.pub "$c/root-ssh/restore.pub"
 	printf '%s %s\n' "$three_addr" "$(cut -d' ' -f1,2 three-host.pub)" > "$c/root-ssh/known_hosts"
-	echo "zero's carry-over: Immich's .env, the key file, the Tailscale state, the restore key"
+	echo "zero's carry-over: Immich's .env, the Tailscale state, the restore key"
 }
 
 # ── zero's disks, built in a VM of their own ─────────────────────────────────
@@ -104,19 +108,8 @@ make_disks() {
 	) || { echo "FAIL zero's disks could not be built"; return 1; }
 }
 
-# Hot-plugs disks into the running VM through qemu's QMP socket, as run-late-disks.sh does.
-plug() {
-	local cmds=() d
-	for d in "$@"; do
-		cmds+=("drive_add 0 if=none,id=$d,file=$PWD/$d.qcow2,format=qcow2"
-			"device_add usb-storage,bus=xhci.0,drive=$d,id=u$d,serial=SIM${d^^}")
-	done
-	python3 -I "$here/qmp.py" qmp.sock "${cmds[@]}" > /dev/null
-}
-
 sim_after_setup() {
 	sim_pull
-	sim_late_array
 }
 
 # ── three's pull, from the runner standing in for three ──────────────────────
@@ -150,61 +143,116 @@ sim_pull() {
 	esac
 }
 
-# ── a late array ─────────────────────────────────────────────────────────────
-# The owner's call 7 (docs/decisions.md § A late or missing array): no guard, Docker's
-# restart loop brings a container back once the array mounts. A stand-in container under
-# restart: always that exits without the array's marker, then zero powered off and booted
-# with the SSD alone, so Docker and the container start on the bare mountpoints, then both
-# hard disks plugged in, inside the device timeout. bcache, data-4, btrfs and the mounts
-# must come up by themselves, and the container on the array, with nobody at the box.
-sim_late_array() {
-	local t0 at i n ok ssd_only
-	echo "===== a late array: zero booted without its hard disks, then given them"
+# ── the array, locked at boot and opened by the play ─────────────────────────
+# Run by run-host.sh before every run of the box's checks, which need the array open and
+# mounted: crypttab leaves both members closed at each boot, so the play is what opens them.
+# The first time (a marker file keeps the count across run-host.sh's subshells) the box is
+# looked at as the boot left it, and a stand-in container under restart: always that reads a
+# marker on the array is started on the bare mountpoint, as Immich's would be; the play must
+# then bring the container back by itself once the array mounts (docs/decisions.md § A late
+# or missing array), with nobody at the box.
+unlock_inv=$repo/ansible/inventory.sim-unlock
+unlock_vars=$PWD/unlock-become.yml
+
+# One run of the play: <label> [ansible-playbook argument]... Its transcript is
+# unlock-<label>.log and its exit status unlock_rc. gavin's sudo password goes in as -K's
+# would, and the passphrase at the prompt, as play-prompts.py types it.
+zero_play() {
+	local label=$1 s
+	shift
+	unlock_rc=0
+	cat > "$unlock_inv" <<INV
+[fleet]
+zero ansible_host=127.0.0.1 ansible_port=$static_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+[control]
+localhost
+INV
+	( umask 077; printf 'ansible_become_password: "%s"\n' "$password" > "$unlock_vars" )
+	install -d -m 700 "$HOME/.ssh/cp"
+	( cd "$repo/ansible" && SIM_ANSWERS=$(printf '{"/media/immich on zero": "%s"}' "$luks_password") \
+		ANSIBLE_CONFIG=$repo/ansible/ansible.cfg python3 -I "$here/host/play-prompts.py" \
+		ansible-playbook -i "$unlock_inv" playbooks/server-unlock-arrays.yml -e "@$unlock_vars" "$@" \
+		) > "unlock-$label.log" 2>&1 || unlock_rc=$?
+	for s in "$password" "$luks_password"; do
+		if grep -qF "$s" "unlock-$label.log"; then
+			echo "FAIL a secret appeared in the unlock play's output ($label)"
+			sed -i "s/$s/<secret>/g" "unlock-$label.log"
+		fi
+	done
+	grep -vE '^prompted: ' "unlock-$label.log" | grep -E '^ +zero( \S+)?: |Error|FAIL' | sed 's/^/    | /'
+	unlock_prompts=$(sed -n 's/^prompted: //p' "unlock-$label.log" | paste -sd, -)
+	echo "    exit $unlock_rc; asked for: ${unlock_prompts:-nothing}"
+	rm -f "$unlock_inv" "$unlock_vars"
+	# The mount can turn a new ssh connection away for a moment, as on three.
+	wait_gavin static
+}
+
+# A line of the play's summary: <label> <line> <what it proves>.
+zero_says() {
+	if grep -qE "^ +$2" "unlock-$1.log"; then echo "PASS $3"; else echo "FAIL $3: no '$2' in its summary"; fi
+}
+
+sim_before_checks() {
+	local i n ok
+	if [ -e locked-boot-seen ]; then
+		echo "===== the array after the reboot, locked as every boot leaves it, then opened by the play"
+		zero_play after-reboot
+		[ "$unlock_rc" = 0 ] && [ "$unlock_prompts" = "/media/immich on zero" ] &&
+			echo "PASS the play opens the array after a reboot, asking once" ||
+			echo "FAIL the play did not open the array after a reboot (exit $unlock_rc, asked for '${unlock_prompts:-nothing}')"
+		return 0
+	fi
+	: > locked-boot-seen
+	echo "===== the array as the boot left it: closed, nothing waiting"
+	root_sh 'test ! -e /dev/mapper/data-4 && test ! -e /dev/mapper/WX12D96442JJ && ! mountpoint -q /media/immich && ! mountpoint -q /media/syncthing' &&
+		echo "PASS neither member is open and neither /media mount is mounted" ||
+		echo "FAIL a member is open or a /media mount is mounted at boot"
+	# shellcheck disable=SC2016  # the box's shell expands it
+	root_sh 'for u in "systemd-cryptsetup@data\x2d4.service" systemd-cryptsetup@WX12D96442JJ.service; do [ "$(systemctl show -p ActiveState --value "$u")" = inactive ] || exit 1; done; ! ls /run/systemd/ask-password/ask.* 2> /dev/null' &&
+		echo "PASS both LUKS units are inactive and no passphrase request waits" ||
+		echo "FAIL a LUKS unit was started at boot, or a request waits for a passphrase"
+	root_sh 'systemctl is-active docker' > /dev/null &&
+		echo "PASS Docker runs on its own store with the array closed" ||
+		echo "FAIL Docker does not run with the array closed"
 	root_sh "docker run -d --restart always --name sim-late -v /media/immich:/data:ro \
 		docker.io/library/alpine:3.22 sh -c 'cat /data/marker && exec sleep infinity'" > /dev/null ||
-		echo "FAIL could not start the stand-in container on the array"
-	root_sh 'systemctl poweroff' || true
-	wait_for_poweroff
-	t0=$(date +%s)
-	mapfile -t ssd_only < <(disk_spec ssd)
-	boot_vm "${ssd_only[@]}"
-	wait_gavin static
-	root_sh 'mountpoint -q /media/immich' &&
-		echo "FAIL /media/immich is mounted with the hard disks out" ||
-		echo "PASS with the hard disks out, /media/immich is the bare mountpoint"
+		echo "FAIL could not start the stand-in container on the bare mountpoint"
 	for i in $(seq 1 20); do
 		n=$(root_sh "docker inspect -f '{{.RestartCount}}' sim-late" || true)
 		[ "${n:-0}" -gt 0 ] 2>/dev/null && break
 		sleep 3
 	done
-	echo "    the container meanwhile: $(root_sh "docker inspect -f 'restarts={{.RestartCount}} running={{.State.Running}}' sim-late")"
-	# Its log keeps the runs before the power-off, which read the marker, so what counts is
-	# the last line now and how many reads there are before the plug.
 	root_sh 'docker logs sim-late 2>&1 | tail -n 1' | grep -q 'No such file' &&
 		echo "PASS the container fails on the bare mountpoint, and Docker keeps restarting it" ||
 		echo "FAIL the container is not failing on the bare mountpoint: $(root_sh 'docker logs sim-late 2>&1 | tail -n 1')"
 	n=$(root_sh 'docker logs sim-late 2>&1 | grep -cx marker' || true)
-	at=$(($(date +%s) - t0))
-	plug back0 back1 || echo "FAIL could not plug the hard disks in"
-	# The device timeout runs from early in the boot, so a plug past it tests another case.
-	if [ "$at" -lt 170 ]; then
-		echo "    plugged both hard disks ${at}s after power-on, inside the 180 s device timeout"
+
+	echo "===== server-unlock-arrays.yml for zero, from the runner"
+	zero_play check --check
+	[ "$unlock_rc" = 0 ] && [ -z "$unlock_prompts" ] &&
+		echo "PASS --check exits 0 and asks for nothing" ||
+		echo "FAIL --check exited $unlock_rc, asked for '${unlock_prompts:-nothing}'"
+	zero_says check "zero /media/immich: DRY RUN: locked" "--check finds the array's one mount and reads it as locked"
+	root_sh 'test ! -e /dev/mapper/data-4 && test ! -e /dev/mapper/WX12D96442JJ' &&
+		echo "PASS --check leaves both members closed" || echo "FAIL --check opened a member"
+	zero_play first
+	[ "$unlock_rc" = 0 ] && [ "$unlock_prompts" = "/media/immich on zero" ] &&
+		echo "PASS the play exits 0, asking once for the array's two members" ||
+		echo "FAIL the play exited $unlock_rc, asked for '${unlock_prompts:-nothing}'"
+	zero_says first "zero /media/immich: unlocked, and mounted" "the play opens both members and mounts the array"
+	zero_says first ".*volumes data-4, WX12D96442JJ" "the summary names both volumes of the one mount"
+	root_sh 'mountpoint -q /media/syncthing' &&
+		echo "PASS /media/syncthing came in with /media/immich, by its wanted-by" ||
+		echo "FAIL /media/syncthing was not mounted by the play's mount of /media/immich"
+	# The passphrase is nowhere in the box's journal, as on three; its file is read by grep -f,
+	# so it is in no process list.
+	if { printf '%s\n' "$password"; cat <<CHECK; } | ssh_as gavin@127.0.0.1 "sudo -S -p '' bash -s" > /dev/null 2>&1; then
+p=\$(mktemp); printf '%s\n' '$luks_password' > "\$p"
+journalctl -b --no-pager | grep -qFf "\$p"; r=\$?; rm -f "\$p"; [ "\$r" = 1 ]
+CHECK
+		echo "PASS the passphrase is not in the box's journal"
 	else
-		echo "FAIL the hard disks went in ${at}s after power-on, too late to be inside the 180 s device timeout"
-	fi
-	ok=
-	for i in $(seq 1 60); do
-		if root_sh 'mountpoint -q /media/immich && mountpoint -q /media/syncthing'; then
-			ok=$((i * 3))
-			break
-		fi
-		sleep 3
-	done
-	if [ -n "$ok" ]; then
-		echo "PASS the array opened and mounted by itself, ~${ok}s after the plug"
-	else
-		echo "FAIL the array did not mount within 3 minutes of the plug:"
-		root_sh 'cat /sys/block/bcache*/bcache/state; systemctl --no-pager status "systemd-cryptsetup@data\x2d4.service" media-immich.mount | head -n 30' 2>&1 | sed 's/^/    /'
+		echo "FAIL the passphrase is in the box's journal, or the check could not run"
 	fi
 	ok=
 	for i in $(seq 1 50); do

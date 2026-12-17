@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016  # the checks are shell code for sh -c, quoted on purpose
 # zero's own checks, appended to checks.sh by run-host.sh, so check, show and
-# docker_checks are defined: the array assembled and opened with nobody at the box, Docker
-# on its new store, the carry-over only zero has, the backup source, and its hourly
-# snapshot.
+# docker_checks are defined: the array assembled, opened by the unlock play (host/zero.sh runs
+# it before these), Docker on its new store, the carry-over only zero has, the backup
+# source, and its hourly snapshot.
 
 echo "-- the array"
 check "both bcache devices are attached to the cache, writethrough" sh -c '
@@ -14,10 +14,13 @@ check "both bcache devices are attached to the cache, writethrough" sh -c '
 		case "$m" in *"[writethrough]"*) ;; *) exit 1 ;; esac
 	done
 	[ "$n" = 2 ]'
-check "data-4 is open from the key file, with no passphrase asked" sh -c '
-	u="systemd-cryptsetup@data\x2d4.service"
-	systemctl is-active "$u" && cryptsetup status data-4 | tee /dev/stderr | grep -q "type: *LUKS2" &&
-	! journalctl -b --no-pager -u "$u" | grep -i passphrase'
+check "both members are open, LUKS2, their units active" sh -c '
+	for n in data-4 WX12D96442JJ; do
+		u=$(systemd-escape --template=systemd-cryptsetup@.service "$n")
+		systemctl is-active "$u" && cryptsetup status "$n" | tee /dev/stderr | grep -q "type: *LUKS2" || exit 1
+	done'
+check "crypttab names no key file, and both lines are noauto" sh -c '
+	grep -v "^#" /etc/crypttab | tee /dev/stderr | awk "NF { n++; if (\$3 != \"none\" || \$4 !~ /(^|,)noauto(,|\$)/) bad = 1 } END { exit !(n == 2 && !bad) }"'
 check "the array is btrfs RAID1 on its two devices, none missing" sh -c '
 	s=$(btrfs filesystem show 813c830a-0892-41e8-b39b-32d661c79e2c); echo "$s"
 	echo "$s" | grep -q "Total devices 2" && ! echo "$s" | grep -qi missing &&
@@ -35,9 +38,6 @@ check "Docker runs, on the new store on the SSD" sh -c '
 docker_checks
 
 echo "-- the carry-over only zero has"
-check "the array's key file is root's alone, 0400 in a 0700 /etc/keys" sh -c '
-	stat -c "%a %U %n" /etc/keys /etc/keys/data.key | tee /dev/stderr | tr "\n" " " |
-		grep -q "^700 root /etc/keys 400 root /etc/keys/data.key $"'
 # The carried file holds a key of the run's that tailscaled keeps when it writes the file back,
 # so a state it made afresh, at a path the first boot's write never reached, fails this.
 check "the carried Tailscale state is in /var/lib/tailscale after the reboots" sh -c '

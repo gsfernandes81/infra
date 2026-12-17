@@ -360,7 +360,12 @@ setup_first() {
 }
 setup_first 2>&1 | report
 
-{ echo "===== the box the routine made"; as_root checks.sh; } 2>&1 | report
+# A host whose array every boot leaves closed (host/zero.sh) opens it first, as its owner does.
+{
+	echo "===== the box the routine made"
+	if declare -F sim_before_checks >/dev/null; then sim_before_checks; fi
+	as_root checks.sh
+} 2>&1 | report
 
 # ── the play again ───────────────────────────────────────────────────────────
 # Safe to run again, and the way a Pi is changed after: a second run changes nothing; a
@@ -619,6 +624,7 @@ deploy_plans 2>&1 | report
 	# are about the boot after.
 	after=$(ssh_as gavin@127.0.0.1 cat /proc/sys/kernel/random/boot_id)
 	[ "$before" != "$after" ] && echo "PASS the box rebooted" || echo "FAIL the box did not reboot"
+	if declare -F sim_before_checks >/dev/null; then sim_before_checks; fi
 	as_root checks.sh
 	if declare -F sim_after_reboot >/dev/null; then sim_after_reboot; fi
 } 2>&1 | report
@@ -702,8 +708,8 @@ INV
 	grep -q 'NOT CHECKED (-e ways_in_check=false)' update.log &&
 		echo "PASS the play's report says the ways in were not checked" ||
 		echo "FAIL the play's report does not say the ways in were skipped"
-	if [ "$host" = three ]; then
-		grep -q 'The array is locked; unlock it as hosts/three/leap/README.md' update.log &&
+	if [ "$host" = three ] || [ "$host" = zero ]; then
+		grep -q "The array is locked; unlock it with server-unlock-arrays.yml -l $host -K" update.log &&
 			echo "PASS the play ends with the unlock command" ||
 			echo "FAIL the play does not end with the unlock command"
 	fi

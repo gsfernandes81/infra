@@ -6,8 +6,10 @@
 #
 # The SSD: p1 the bcache cache, p2 btrfs holding Alpine's Docker store and the new one, p3
 # swap. The two hard disks: bcache backing devices on p1's cache set, unpartitioned as
-# zero's are. LUKS2 data-luks-4 on one of the two bcache devices, opened by the key file,
-# Adiantum as on zero. Then btrfs RAID1 over the other bcache device and data-4.
+# zero's are. LUKS2 on each bcache device, Adiantum as on zero, with the run's passphrase as
+# the whole content of /root/data.key: data-4 (label data-luks-4, zero's UUID) on one, and
+# WX12D96442JJ (labelled by its serial, as crypttab finds it) on the other. Then btrfs RAID1
+# across both, as zero's two members are.
 #
 # Every filesystem is mounted with zero's context= while it is written, so no file is
 # labelled here: the box under test must be the one that writes, or does not write, a label.
@@ -59,10 +61,13 @@ done
 cryptsetup luksFormat --batch-mode --type luks2 --cipher xchacha12,aes-adiantum-plain64 \
 	--key-size 256 --label data-luks-4 --uuid c00f99a6-20ba-4fdc-af80-b6fde37131f1 \
 	--key-file /root/data.key "$under"
+cryptsetup luksFormat --batch-mode --type luks2 --cipher xchacha12,aes-adiantum-plain64 \
+	--key-size 256 --label WX12D96442JJ --key-file /root/data.key "$plain"
 cryptsetup open --key-file /root/data.key "$under" data-4
+cryptsetup open --key-file /root/data.key "$plain" WX12D96442JJ
 
 mkfs.btrfs -q -f -L data -U 813c830a-0892-41e8-b39b-32d661c79e2c -m raid1 -d raid1 \
-	"$plain" /dev/mapper/data-4
+	/dev/mapper/WX12D96442JJ /dev/mapper/data-4
 udevadm settle
 mount -o "$ctx" /dev/mapper/data-4 /mnt
 # Subvolume ids are handed out in order from 256 and never reused, so fillers take the ids
@@ -87,6 +92,7 @@ id_of() { btrfs subvolume list /mnt | awk -v p="$1" '$NF == p { print $2 }'; }
 	[ "$(id_of immich/.snapshots)" = 284 ]
 umount /mnt
 cryptsetup close data-4
+cryptsetup close WX12D96442JJ
 
 mkfs.btrfs -q -f -U 7bebb62b-62b1-444c-a602-38d11022781a "$p2"
 mount -o "$ctx" "$p2" /mnt

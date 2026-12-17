@@ -294,7 +294,8 @@ jobs:
     # and as the box made on 2026-11-18 (variant migrate), through
     # hosts/three/leap/README.md § The rename, block by block (sim/microos/host/three.sh).
     # zero has not moved, so its run tests the commit with its MOVED and stand-ins added,
-    # on disks a first VM builds as zero's are: bcache, LUKS from a key file, btrfs RAID1
+    # on disks a first VM builds as zero's are: bcache, two LUKS volumes opened by a typed
+    # passphrase through the unlock play, btrfs RAID1
     # (sim/microos/host/zero.sh).
     strategy:
       fail-fast: false

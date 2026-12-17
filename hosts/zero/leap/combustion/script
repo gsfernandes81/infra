@@ -23,14 +23,16 @@ gavin_gid=1001
 
 say "starting $host"
 record_baseline
-# zero's own carry-over besides the common one: the array's key file, the Tailscale state
-# and root's restore key, so the array opens at boot, zero is the same tailnet node at the
-# address three pulls from, and three's restore line still accepts its key. A new host
+# zero's own carry-over besides the common one: the Tailscale state and root's restore
+# key, so zero is the same tailnet node at the address three pulls from, and three's
+# restore line still accepts its key. The array's key file is not carried: crypttab no
+# longer names it, since the array opens from a typed passphrase (docs/decisions.md §
+# zero asks for its passphrase at boot). A new host
 # after a card's death (carry/NEW) has none of them, and remakes each after the play.
 if [ -e "$stick/carry/NEW" ]; then
 	check_carry "$host"
 else
-	check_carry "$host" keys/data.key tailscale/tailscaled.state \
+	check_carry "$host" tailscale/tailscaled.state \
 		root-ssh/restore root-ssh/restore.pub
 fi
 mount_subvolumes
@@ -41,8 +43,7 @@ set_root_password
 make_gavin "$gavin_uid" "$gavin_gid"
 install_host_keys
 install_login
-# Before the play appends the array's fstab entries and installs crypttab, so nothing that
-# could mount the array exists without the key that opens data-4.
+# Carried only where the stick holds one, which make-stick does when crypttab names it.
 install_data_key
 install_tailscale_state
 install_restore_key
@@ -65,7 +66,7 @@ say "done; $host boots into its configured snapshot next"
 #   from being used as one. No password. Its home, /home/backup, and the .ssh in it are
 #   root's at 0755, so the user cannot change its own keys (host_vars/zero.yml).
 # - Every tracked file for this host, each at the path its header names: crypttab, which
-#   opens data-4 from the key file installed above; snapper's immich config; the backup
+#   leaves both members for the unlock play (no key file); snapper's immich config; the backup
 #   user's files; the tunnel, sshd, network and update files one has. Notes (*.md) are
 #   skipped, a sudoers file is checked with visudo -cf.
 # - bcache-tools, from the one package list, whose udev rule assembles the array's bcache

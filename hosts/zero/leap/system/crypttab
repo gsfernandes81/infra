@@ -4,37 +4,29 @@
 # infra-name: crypttab
 # infra-mode: 0644
 #
-# zero's encrypted array member, opened at every boot from the key file, so a boot needs
-# nobody. This is the protection-off mode the owner chose on 2026-11-19 (docs/decisions.md
-# § zero's encrypted member): real encryption, unlocked by a key that sits in the same
-# box. It protects the disk when the disk leaves zero alone, not when the whole box is
-# taken.
+# zero's two encrypted array members, each waiting for a typed passphrase: no key file, and
+# noauto, so a boot leaves the array closed and server-unlock-arrays.yml opens it
+# (ansible/README.md), as three's is opened. This is the owner's call of 2026-12-17,
+# taking the first step of phase 16 (docs/decisions.md § zero asks for its passphrase at
+# boot): the key file no longer opens anything at boot. It stays in keyslot 0 and at
+# /etc/keys/data.key until phase 16's luksKillSlot, so an unattended open can come back by
+# putting it on a line again, and a stick that carries it still works.
 #
-# Layers, bottom up: the WD Red Plus, its bcache backing device, LUKS2 labelled
-# data-luks-4 and named by its LUKS UUID here, then btrfs devid 4 of the array.
-# bcache-tools' udev rule assembles the bcache devices, and systemd-cryptsetup opens this
-# once its device appears, before btrfs sees the array whole. The key file is root's, 0400
-# in a 0700 /etc/keys, put there by the first boot from the stick
-# (hosts/zero/leap/combustion/script).
+# Layers, bottom up: the WD Red Plus, its bcache backing device, LUKS2 named by its serial
+# (WX12D96442JJ, found by label), then btrfs devid 3 of the array; and data-4, named by its
+# LUKS UUID, the same layers under devid 4. bcache-tools' udev rule assembles the bcache
+# devices at boot; the LUKS volumes are what waits. systemd-cryptsetup opens each when the
+# play starts its unit, and the fstab lines that mount the array are ordered after both.
 #
-# nofail, so a missing disk or key costs the array, never the boot, and every /media entry
-# carries nofail too. The 180 s device timeout matches the fstab entries, so a slow USB
-# disk still opens at boot. Not noauto while protection is off. No discard: the disk
-# beneath is a hard disk with no use for one, and passing discards through would show
-# which blocks are free.
+# The default password cache stays on, so one typing opens both members. The second line
+# opens after the first (x-systemd.after=), so two units started together never run at the
+# same time: opened in the same second on 2026-12-17, they raced, and udev left the array's
+# device unready (docs/decisions.md § Two members of one array open one after the other).
+# A name with a - is written \x2d in that option, as in fstab's.
 #
-# The second line is the drive that replaces the WD Elements as devid 3: the same layers
-# and the same key file, named by its serial and found by its LUKS label (docs/decisions.md
-# § `three`'s drives are named by serial). data-4 keeps the name it was made with.
-#
-# The second line opens after the first (x-systemd.after=). Two members opened in the same
-# second raced on 2026-12-17: udev's btrfs check stamps SYSTEMD_READY=0 on whichever member
-# it sees first, and when the by-uuid link ended up pointing at that one, systemd never saw
-# the array's device and the /media mounts failed after 180 s with "Dependency failed".
-# One open at a time makes the second always the later event (docs/decisions.md § *Two
-# members of one array open one after the other*). A name with a - is written \x2d here.
-#
-# Turning protection on (phase 16) makes these entries noauto, or removes them, BEFORE the
-# key file's keyslot is killed: without a working key the boot would wait at the console.
-data-4	UUID=c00f99a6-20ba-4fdc-af80-b6fde37131f1	/etc/keys/data.key	luks,nofail,x-systemd.device-timeout=180s
-WX12D96442JJ	LABEL=WX12D96442JJ	/etc/keys/data.key	luks,nofail,x-systemd.device-timeout=180s,x-systemd.after=systemd-cryptsetup@data\x2d4.service
+# nofail has nothing to do on a noauto line, so these carry none. Nothing else about the boot
+# changes: no /media mount is tried at boot (the fstab lines are noauto too), Docker starts on
+# its own store, and Immich's and Syncthing's containers fail on the bare mountpoints until
+# the play mounts the array.
+data-4	UUID=c00f99a6-20ba-4fdc-af80-b6fde37131f1	none	luks,noauto
+WX12D96442JJ	LABEL=WX12D96442JJ	none	luks,noauto,x-systemd.after=systemd-cryptsetup@data\x2d4.service
