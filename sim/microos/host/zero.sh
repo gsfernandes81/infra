@@ -108,7 +108,13 @@ make_disks() {
 	) || { echo "FAIL zero's disks could not be built"; return 1; }
 }
 
+# The setup play's reboots leave the array closed again, so it is opened before the pull.
 sim_after_setup() {
+	echo "===== the array after the setup play's reboots, closed again, opened by the play"
+	zero_play after-setup
+	[ "$unlock_rc" = 0 ] && [ "$unlock_prompts" = "/media/immich on zero" ] &&
+		echo "PASS the play opens the array again after the reboots, asking once" ||
+		echo "FAIL the play did not open the array after the reboots (exit $unlock_rc, asked for '${unlock_prompts:-nothing}')"
 	sim_pull
 }
 
