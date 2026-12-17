@@ -1,0 +1,23 @@
+---
+# NOT A PLAYBOOK YOU RUN. Included by server-start-immich.yml for each container, with
+# immich_name set: start it, then wait until Docker reads it healthy (or running, for one
+# with no healthcheck). 60 tries of 5 s: the server's start period is long.
+
+- name: "Start {{ immich_name }}"
+  ansible.builtin.command:
+    argv: [docker, start, "{{ immich_name }}"]
+  changed_when: true
+
+- name: "Wait for {{ immich_name }}"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - --format
+      - "{{ '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' }}"
+      - "{{ immich_name }}"
+  register: immich_wait
+  changed_when: false
+  until: immich_wait.stdout | trim in ['healthy', 'running']
+  retries: 60
+  delay: 5
