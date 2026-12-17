@@ -4,4 +4,7 @@
 # infra-name: crypttab
 # infra-mode: 0644
 data-4	UUID=c00f99a6-20ba-4fdc-af80-b6fde37131f1	none	luks,noauto
+# x-systemd.after avoids a race between two drives of one btrfs array opened at the same
+# time: udev's btrfs rule can leave the array's device marked not ready, so its mounts
+# time out, because the second drive was not registered yet when the first was checked.
 WX12D96442JJ	LABEL=WX12D96442JJ	none	luks,noauto,x-systemd.after=systemd-cryptsetup@data\x2d4.service
