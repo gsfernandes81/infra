@@ -28,7 +28,7 @@
 # come back: re-state each volume here with `:?`, merged by its container path.
 services:
   immich-server:
-    image: ghcr.io/immich-app/immich-server:v3.3.5@sha256:485d546a2e31d6a8b4db8423fcba5c109de8c218d93410af115fd1ccfc4352a6
+    image: ghcr.io/immich-app/immich-server:v3.4.3@sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440
     deploy:
       resources:
         limits:
@@ -36,7 +36,7 @@ services:
           memory: '2000M'
 
   immich-machine-learning:
-    image: ghcr.io/immich-app/immich-machine-learning:v3.3.5@sha256:5b28c9352c8374b8a1ed96fbdd8d6755fea6e43510ec43fdf6538aa02ea40f56
+    image: ghcr.io/immich-app/immich-machine-learning:v3.4.3@sha256:a8a8c972335745250e80b45d4bbaa5f011c3d66f17729f4ecb0ce9147d07525d
     # Immich's re-exported models, opt-in from v3.3.0 and to become the default later. Their
     # outputs are numerically equivalent, so no job is re-run; the first load of each model
     # prepares and caches it (a one-off, slower start). Measured 2026-10-25 on x86 CPU with
