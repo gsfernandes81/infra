@@ -23,6 +23,11 @@
 # beneath is a hard disk with no use for one, and passing discards through would show
 # which blocks are free.
 #
-# Turning protection on (phase 16) makes this entry noauto, or removes it, BEFORE the key
-# file's keyslot is killed: without a working key the boot would wait at the console.
+# The second line is the drive that replaces the WD Elements as devid 3: the same layers
+# and the same key file, named by its serial and found by its LUKS label (docs/decisions.md
+# § `three`'s drives are named by serial). data-4 keeps the name it was made with.
+#
+# Turning protection on (phase 16) makes these entries noauto, or removes them, BEFORE the
+# key file's keyslot is killed: without a working key the boot would wait at the console.
 data-4	UUID=c00f99a6-20ba-4fdc-af80-b6fde37131f1	/etc/keys/data.key	luks,nofail,x-systemd.device-timeout=180s
+WX12D96442JJ	LABEL=WX12D96442JJ	/etc/keys/data.key	luks,nofail,x-systemd.device-timeout=180s
