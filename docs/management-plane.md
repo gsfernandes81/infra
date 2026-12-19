@@ -79,7 +79,7 @@ One line each; each says where its detail is. Struck when closed, deleted at the
 - `entrypoint.sh` warns "no id_* keys" for containers meant to have none.
 - `login.sh`'s `git ls-remote` check passes without a token; the honest check is `gh api installation/repositories`, as invective's login does.
 - The owner's OAuth login in each container's `gh` volume: done in `infra`, the others still to check.
-- The deploy probe hook does not read `make verify` (its `pi`, `pi-ext`, `pi-tui` and claude-sessions version lines).
+- The deploy probe hook does not read `make verify` (its `opencode`, `oc-config` and claude-sessions version lines).
 - `dev-smoke` runs Compose v2.38, not the fleet's v5.6.1.
 - Each base bump rebuilds all nine images; needs a design decision first.
 - A container cannot report which base tag it runs: an `/etc/dev-base-version` next time the base is touched.
