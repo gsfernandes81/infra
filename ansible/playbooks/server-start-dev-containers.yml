@@ -6,10 +6,10 @@
 #     ansible-playbook playbooks/server-start-dev-containers.yml -K
 #
 # It is `ssh -t one 'cd ~/infra/dev && make up'` as a play, so the owner's interface stays
-# Ansible: the same build and start of every container, the hub first, and the same guards,
+# Ansible: the same build and start of the dev project, and the same guards,
 # which are dev/Makefile's own (.env, the secrets, the names, the external volumes) and are
 # not copied here. Root runs make, which dev/Makefile allows (its SUDO is empty when `id -u`
-# is 0); the images build at the stack's fixed uid, 1001, whoever runs it. It runs what the
+# is 0); the workspace runs as uid 1001, whoever runs it. It runs what the
 # host's checkout holds, as the hand command does, and prints that commit first; it pulls
 # nothing.
 #

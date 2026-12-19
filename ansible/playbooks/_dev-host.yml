@@ -1,43 +1,6 @@
 ---
-# NOT A PLAYBOOK YOU RUN — the underscore says so. server-create-dev-container.yml imports it
-# for `-e container=dev` (the default), after the edge half has made the hub's tunnel, DNS
-# record and Access application. This is the dev project's HOST side on `one`: what has to
-# exist before the deploy play (server-deploy-compose.yml -e deployment=dev) can bring it up.
-# One play for the hub and infra-dev since 2026-10-27, when infra-dev's deploy key went (the
-# hub's GitHub App is every container's GitHub credential) and left it nothing but a directory.
-#
-#     cd ansible
-#     ansible-playbook playbooks/server-create-dev-container.yml --check --diff
-#     ansible-playbook playbooks/server-create-dev-container.yml
-#
-# What it makes, and nothing else:
-#   - ~/.dev-secrets at 0750, group 1001, the hub's (the edge half wrote tunnel.json into it,
-#     gavin-owned, 0640, group 1001 — dev/compose.yaml runs the sidecar as 1001, which on
-#     a host where gavin is not 1001 reads it through the group), with authorized_keys
-#     holding this control node's key: the clients allowed to `ssh dev`.
-#     Another client's key is server-add-authorized-keys.yml's job. github-app.pem, the App's
-#     key, goes in here too, by hand — it is made in a browser (dev/README.md);
-#   - ~/.infra-dev-secrets at 0750, group 1001, infra-dev's DEV_SECRETS_DIR — empty by
-#     default: its only candidate content is a fleet key, which the control-node question
-#     keeps out
-#     (docs/management-plane.md § "A control node inside the fleet");
-#   - in dev/.env, by line, starting one from .env.example if there is none: HUB_SECRETS,
-#     INFRA_SECRETS, and HUB_TUNNEL_ID — the id beside the credentials it came from, in the
-#     same run, so the two cannot name different tunnels.
-#
-# GROUP 1001, AND WHY NOT THE SSH USER'S. The containers run as uid 1001 on every host. Where
-# gavin is 1000 (one) the files are gavin's and the containers read them through the group;
-# where gavin is 1001 (zero) the group is gavin's own and nothing widens. A re-run converges
-# a directory made at 0700 before this to 0750, which is what lets it be run against a host
-# as it stands. Both containers copy a key out of the mount before ssh sees it, so 0640 on the
-# host file does not meet ssh's own key-mode check.
-#
-# THE HUB'S OWN KEY IS NOT HERE, and must never be: the hub makes it at first start in its
-# own volume, and it is never on the host, the control node or any other container.
-#
-# IT SETS UP AND DOES NOT START. Starting is the deploy play's, which plans, asks y/N and
-# checks what it recreated (decisions.md, the dev-project-as-a-deployment row).
-
+# The edge play supplies the tunnel id. Keep HUB_SECRETS and HUB_TUNNEL_ID
+# compatible with existing host files. The owner supplies or3's vessel inputs.
 - name: Create the dev project's secrets and dev/.env lines
   hosts: "{{ dev_host | default('one') }}"
   gather_facts: true
@@ -47,7 +10,6 @@
     # Absolute, from the host's own $HOME: a `~` in dev/.env breaks under sudo.
     infra_src: "{{ src_dir | default(ansible_facts['env']['HOME'] ~ '/infra') }}"
     hub_secrets: "{{ ansible_facts['env']['HOME'] ~ '/.dev-secrets' }}"
-    infra_secrets: "{{ ansible_facts['env']['HOME'] ~ '/.infra-dev-secrets' }}"
     # The control node's own key by default; -e '{"client_pubkey": "ssh-ed25519 AAAA… you@x"}'
     # for another, as JSON (k=v splits on the space). `if … is defined`, not default(): Jinja
     # evaluates default()'s argument eagerly, so the lookup would fail without the file.
@@ -56,15 +18,14 @@
          else lookup('file', lookup('env', 'HOME') ~ '/.ssh/id_ed25519.pub') }}
 
   tasks:
-    - name: Create the hub's and infra-dev's secrets dirs, 0750
+    - name: Create the dev secrets directory, 0750
       ansible.builtin.file:
-        path: "{{ item }}"
+        path: "{{ hub_secrets }}"
         state: directory
         mode: "0750"
         group: "1001"
-      loop: ["{{ hub_secrets }}", "{{ infra_secrets }}"]
 
-    - name: Install the client ssh key in the hub's authorized_keys
+    - name: Install the client ssh key in dev's authorized_keys
       # ansible.posix.authorized_key: append, never rewrite — this file is the only door.
       ansible.posix.authorized_key:
         user: "{{ ansible_facts['user_id'] }}"
@@ -73,7 +34,7 @@
         manage_dir: false
         state: present
 
-    - name: Write the hub's authorized_keys mode as 0640
+    - name: Write dev's authorized_keys mode as 0640
       ansible.builtin.file:
         path: "{{ hub_secrets }}/authorized_keys"
         mode: "0640"
@@ -99,7 +60,6 @@
         mode: "0600"
       loop:
         - { key: HUB_SECRETS, value: "{{ hub_secrets }}" }
-        - { key: INFRA_SECRETS, value: "{{ infra_secrets }}" }
       loop_control:
         label: "{{ item.key }}"
       when: not ansible_check_mode
@@ -118,20 +78,9 @@
         - cf_tunnel_id is defined
         - cf_tunnel_id | length > 0
 
-    - name: Read whether the GitHub App key is in place
-      ansible.builtin.stat:
-        path: "{{ hub_secrets }}/github-app.pem"
-      register: app_key
-      check_mode: false
-
-    - name: Print the dev project's host side and the steps left
+    - name: Print the remaining dev setup
       ansible.builtin.debug:
         msg:
-          - "hub       {{ hub_secrets }} (0750, group 1001): authorized_keys, tunnel.json, github-app.pem {{ 'present' if app_key.stat.exists else 'NOT YET' }}"
-          - "infra-dev {{ infra_secrets }} (0750, group 1001)"
-          - "env       {{ infra_src }}/dev/.env: HUB_SECRETS, INFRA_SECRETS, HUB_TUNNEL_ID {{ cf_tunnel_id | default('(not yet — --check)', true) }}"
-          - ""
-          - "{{ 'The App key is missing: make the App and put its .pem at ' ~ hub_secrets ~ '/github-app.pem, 0640, group 1001, and HUB_GITHUB_APP_ID in dev/.env (dev/README.md § GitHub tokens).' if not app_key.stat.exists else 'The App key is in place; HUB_GITHUB_APP_ID in dev/.env must be its id.' }}"
-          - "Then: ansible-playbook playbooks/server-deploy-compose.yml -e deployment=dev -K"
-          - "and on each client, once the hub is up: ansible-playbook playbooks/client-home-ssh-config.yml (a whole run: it also removes the retired doors)"
+          - "Check OR3_SECRETS and both client key lists in dev/README.md."
+          - "Use the cutover procedure before deploying over the old hub."
       changed_when: true

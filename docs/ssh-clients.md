@@ -11,7 +11,7 @@ cd ~/infra/ansible
 ansible-playbook playbooks/client-home-ssh-config.yml
 ```
 
-`-e container=dev` writes the hub's block and token alone — the one a new client needs.
+`-e container=dev` writes the workspace's block and token alone — the one a new client needs.
 
 Run it **wherever the client is** — the phone, or WSL on the laptop, where the same run also writes the Windows side. It reaches no host in the fleet; it writes files on the machine executing it. `ansible/README.md` is how to run it, including the flag for a container whose tunnel does not exist yet.
 
@@ -20,7 +20,7 @@ Three blocks land in `~/.ssh/config`, each edited in place on re-runs:
 | Marker | Written by | Holds |
 |---|---|---|
 | `# BEGIN infra-fleet` | `client-home-ssh-config.yml` (its fleet half) → `templates/ssh-fleet-block.j2` | the four Pis: the tunnel, the tailnet where a box has an address, and for `zero`, `one` and `two` the LAN and the mesh; the tunnel's ProxyCommand is `~/.config/fleet/access-ssh` |
-| `# BEGIN <alias>` | `client-home-ssh-config.yml` (its dev half, once per alias) → `templates/ssh-dev-block.j2` | `dev`, the hub; `or3-dev`, for the phone's vessel tunnel; and the others' old blocks until they are retired after the cutover |
+| `# BEGIN <alias>` | `client-home-ssh-config.yml` (its dev half, once per alias) → `templates/ssh-dev-block.j2` | `dev` for the workspace; `or3-dev` for the phone's vessel tunnel |
 | `# BEGIN infra-laptop` | `client-home-ssh-config.yml` (its laptop half) → `templates/ssh-laptop-block.j2` | `g14`, the tunnel to the laptop's llama-server, first in the file; not written on WSL |
 
 Do not hand-edit between the markers. Change the template and re-run — a hand edit survives until the next run and then vanishes, which is the worst of both.
@@ -37,52 +37,11 @@ A note that must stay next to `Host *` belongs **inside** that block, indented, 
 
 ## The way in: `ssh dev`
 
-**Since 2026-10-26 one alias reaches every dev container: `dev`, the hub** (`dev/README.md` § *The hub*). It has one route — the hub's tunnel → Access → the `dev-cloudflared` sidecar → the hub's sshd — and `dev-sh` is a second name for it.
+After the [OpenCode cutover](../dev/README.md), `ssh dev` and `ssh dev-sh` open a shell as `dev`. Commands, scp and SFTP use the same route. The local forward is restricted to `127.0.0.1:4096`; `dev/opencode-remote` sets it up for a local OpenCode v2 client. The service still requires authentication. Nothing is published on the host.
 
-| Alias | Route | Fails when |
-|---|---|---|
-| `dev` (and `dev-sh`) | the hub's tunnel → Access → the hub's sshd | its tunnel, its Access app, this client's token, Cloudflare, or the hub |
+`or3-dev` and `or3-dev-sh` use the same Cloudflare connector but a separate listener, host key and client list. Only the phone's reverse forward to port 2236 is permitted; a shell request will fail. Both aliases retain their original host keys across the migration.
 
-**The hub decides what a login runs, not the client.** Its sshd forces every session through `hub-door` (`dev/hub/sshd_config`, `ForceCommand`), and the client block is transport only — `HostName`, `User`, `ProxyCommand`, the host key and the identity. So:
-
-| You run | You get |
-|---|---|
-| `ssh dev` | **the session menu over every container** — `Enter` on a container for its sessions (straight in while there is only one), `Enter` to attach or resume, `n` for a new one, `s` for a shell in that container, `Esc` back, `q` to leave |
-| `ssh dev '<cmd>'` | the command, in the hub's `~` — `ssh dev ssh infra '<cmd>'` for a container, two rounds of quoting |
-| `ssh -T dev` | a login shell in the hub, with no terminal |
-| scp, sftp, Zed, `ssh -L/-R` | **nothing in a container** — the hub's sshd forwards nothing and its key in each container is `restrict`; a gap this layout opened and has not closed |
-
-Each session the menu opens is a zmx session in its container, so it outlives the link: an ssh session from a phone dies at the lock screen, and the work must not. The door never locks you out: a menu that cannot run (too narrow a terminal, a broken release) says why and drops to a login shell in the hub, from which `ssh <container>` still works.
-
-**Behind the hub, each container's own door is `dev-door`** (`dev/sshd_config`), which was `claude-sessions-door` until 2026-10-26 and opened the menu: now it runs a forwarded command as given — the hub's calls are forwarded commands — and gives anything else a login shell in `/workspace`.
-
-### The old per-container blocks, kept until the cutover
-
-`client-home-ssh-config.yml` still writes a block for `infra-dev`, `or3-dev`, `dd-dev` and `ds-dev` beside `dev`: **each reached that container over its own tunnel, and works only while the container still runs its old, pre-hub setup.** A container that has moved into `dev/compose.yaml` runs no connector — the base no longer carries cloudflared — so its old alias names a hostname with nothing behind it and fails at Cloudflare, which looks exactly like the container being down. Each block, and its import in the play, goes in the same commit that retires that container's old tunnel — **except `or3-dev`'s, which stays**: its hostname moves onto the hub's tunnel at move-in and keeps reaching or3-dev's own sshd, because the phone's `or3-tunnel` reverse forward to the vessel has to land there ([`dev/README.md`](../dev/README.md) § *The cutover from the old layout*). Until then this is how those aliases behave against a container that has *not* moved:
-
-| You run | You get |
-|---|---|
-| `ssh <alias>` | that container's own claude-sessions menu, from before the hub (its door, `claude-sessions-door`) |
-| `ssh <alias> 'git log'` | the command, in `~` — `ssh <alias> in-workspace git log` for the repo |
-| `scp`, `sftp`, Zed, ansible | work, as against any sshd |
-| `ssh -t <alias> in-workspace` | a login shell in `/workspace` |
-| `ssh -N -L/-R …` | the forward, untouched — `-N` opens no session, so the door never runs |
-
-**Before 2026-10-04** the main alias carried `RequestTTY yes` and `RemoteCommand in-workspace claude-sessions-door`, which made `ssh <alias> <cmd>` a client-side error (*cannot execute command-line and remote command*) and scp/sftp to it unreliable; `<alias>-sh` existed for both. A client not yet re-run still has that block and keeps working against an old-setup container: its `RemoteCommand` arrives at the forced door as a command, and the door runs it. `<alias>-sh` is kept as a name so tools that use it (`server-add-authorized-keys.yml`, or3's phone tunnel) need no change, and goes once nothing does.
-
-### Break glass by hand — there is no third alias, and no port
-
-**The `<alias>-lan` alias was dropped 2026-08-31 and the loopback port it reached on 2026-10-04.** The way in that survives a broken tunnel, Access application or token is `docker exec` on the container's host, through the host's own ssh:
-
-```sh
-ssh -t <host> 'cd ~/infra/dev && make shell'          # infra; one today, the project's host whichever it is
-ssh -t <host> 'cd ~/infra/dev && make shell C=<c>'    # another container; C=hub for the hub
-ssh -t <host> 'cd ~/infra/dev && make claude'         # the hub's menu, as ssh dev lands on it
-```
-
-`-t` because `make` sudos and sudo asks. `make shell` is `docker exec`, so it reaches a container with the hub down as well as the tunnel. A container that has not moved in yet is still its own repo's `make`.
-
-**Why an alias was the wrong shape for it.** The generated block had `ProxyCommand ssh zero nc %h %p` with `zero` written in, because a client-side alias must name the host the container sits on — and that is the one fact a movable container does not have. A dev container is designed to move (`management-plane.md` § *Placement*), and the day one did, the rescue alias would have pointed at the wrong box: a break-glass path that fails only when you need it is worse than none, because you spend the outage trusting it.
+For a shell if Access is down: `ssh -t one 'cd ~/infra/dev && make shell'`.
 
 **It was never a no-Cloudflare path anyway.** `Host <host>` is that box's own tunnel behind `cloudflared access ssh`, so a Cloudflare-wide outage takes the first hop with it. The paths that survive that are the LAN ones — `<host>-local`, below. An earlier version of this text claimed otherwise, and a comment that names the wrong failure is read at the moment there is no time to check it.
 
@@ -140,13 +99,13 @@ Without a shared `HostKeyAlias`, each route keeps its own `known_hosts` entry. A
 
 **Every path to a box, `-cf` and `-ts` included, checks its key under the box's name**, the name the bare alias was already checked under before those two existed. So the run that adds them moves no `known_hosts` entry: `ssh zero` checks the key it always did, and the first `ssh zero-cf` or `ssh zero-ts` checks that same key and asks nothing, because it is the same sshd. A prompt, or a changed-key warning, on either is not expected: stop and find out why before accepting anything. The same holds when the bare name moves to `-ts`.
 
-A container's key lives in a docker volume and survives rebuilds, so every route to it meets the same key. **The hub's is in its `hub-state` volume**, which `make down-volumes` drops: after that, `ssh dev` meets a new key and refuses it, correctly — expect it then, and only then. To clear one: `ssh-keygen -R <alias>`.
+`dev` keeps its host key in `dev_hub-state`, and `or3-dev` in `or3-dev_or3-ssh-host`. A rebuild should never change either fingerprint.
 
 ## Compression, and which end turns it on
 
-Metering, not comfort. The client is the end of the session that holds claude's plaintext output, which is text and compresses hard, and it is compressed before it is encrypted — so what crosses the phone's radio is the smaller thing.
+Metering, not comfort. The client is the end of the session that holds terminal output, which is text and compresses hard, and it is compressed before it is encrypted — so what crosses the phone's radio is the smaller thing.
 
-**The client is the half that turns it on.** sshd already permits it by default and `dev/hub/sshd_config` — the end of the phone's session since 2026-10-26 — says so out loud, as `dev/sshd_config` does, but ssh's own default is `no` and nothing is negotiated unless both ends offer it. On a break-glass session from the LAN it costs a little CPU on a Pi for no metered link, which is not worth a second `Host` block to avoid; a rescue session is not where you tune throughput.
+The client requests compression. Both dev listeners accept it.
 
 ## Multiplexing
 
@@ -170,7 +129,7 @@ The `-s24` aliases have the laptop reach the fleet **through the phone**, over a
 
 ## The service token, and where it is allowed to live
 
-The hub and `or3-dev` — and, until the cutover, every old per-container tunnel — sit behind a Cloudflare Access application admitting service tokens, one per client. The client holds it at `~/.config/<alias>/token`, mode 600, and the `ProxyCommand` sources it:
+`dev` and `or3-dev` — and, until the cutover, every old per-container tunnel — sit behind a Cloudflare Access application admitting service tokens, one per client. The client holds it at `~/.config/<alias>/token`, mode 600, and the `ProxyCommand` sources it:
 
 ```
 ProxyCommand sh -c 'if [ -r ~/.config/<alias>/token ]; then . ~/.config/<alias>/token; exec cloudflared access ssh --hostname %h; fi; echo "<alias>: no Access token at … - run …" >&2; exit 1'
@@ -237,29 +196,6 @@ Proved before it landed against a throwaway sshd set up the same way: the forwar
 
 ## Letting a new client in
 
-Two halves. The ssh block and the service token are things a client *holds*; `client-home-ssh-config.yml` writes those. The key that admits it is a fact about the **hub** — since 2026-10-26 the only sshd a client reaches — and lives in `~/.dev-secrets/authorized_keys` on zero:
+Run `client-home-ssh-config.yml` on the client for the aliases and Access tokens. From a control node, run `server-add-authorized-keys.yml -e client_pubkey_file=~/laptop.pub` for `dev`. For the phone's separate listener, pass `-e '{"containers":["or3-dev"]}'` with its public key.
 
-```sh
-ansible-playbook playbooks/server-add-authorized-keys.yml -e client_pubkey_file=~/laptop.pub \
-  -e containers='["dev"]'
-```
-
-`-e containers='["dev"]'` because the play's default list, `infra-dev` and `or3-dev`, predates the hub. `dev` fits its convention as it stands — secrets in `~/.dev-secrets`, reached over `dev-sh` — so the host-side append and the refresh below both work unchanged. The hub's first key, the control node's own, is written by `server-create-dev-container.yml -e container=dev`.
-
-`Permission denied (publickey)` with a key visible in `ssh -v` means the client half is right and this one has not been run.
-
-**It does not restart anything, and must not.** Each entrypoint — the hub's and every dev container's — copies the `authorized_keys` out of its read-only secrets mount at start-up, and `sshd_config` names that copy, so the play refreshes the copy over the `-sh` alias. Restarting sshd would be the wrong tool: sshd is **exec'd as PID 1**, so restarting it restarts the container — and in a dev container every detached session goes with it. It is also unnecessary — sshd reads `AuthorizedKeysFile` on each authentication attempt, not at start-up.
-
-**The refresh cannot drop the hub's key from a dev container**: the entrypoint writes that key to its own file, `~/.ssh/authorized_keys.hub`, which `sshd_config` reads beside the copy the refresh overwrites. A moved-in container is not reached by the refresh anyway — its old `-sh` alias names a tunnel with no connector, so that step reports it could not refresh, and the key lands at the container's next start.
-
-`dd-dev` and `ds-dev`, on their old setup, are excluded: their drop-in names its own `AuthorizedKeysFile` and serves the host account's keys, so add the key to `gavin`'s `~/.ssh/authorized_keys` on zero for those.
-
-## The dev containers' second door
-
-`ssh-zero-dev-dd.gsrpi.uk` and `ssh-zero-dev-ds.gsrpi.uk` are rules on **zero's** host tunnel pointing at those containers' loopback ports. Beside the hub — and, before it, beside each container's own connector — they are a second door to each, with a different trust story.
-
-No client alias points at them. `dd-dev` and `ds-dev` are not running, and since 2026-10-26 neither gets a connector of its own: both move into `dev/compose.yaml` behind the hub at the cutover, and are reached by `ssh dev` like every other container. An alias for the old door would name a hostname with nothing behind it, which fails exactly like a container being down.
-
-Dropping the alias did not close the door. Closing it meant editing `hosts/zero/system/cloudflared-config.yml` and cycling zero's connector from a mesh route, since `ssh-zero.gsrpi.uk` **is** the tunnel being cycled; that was [`management-plane.md`](management-plane.md)'s phase 2i, done by the owner on 2026-10-25.
-
-`ssh-zero-dev-or3` was already dead when its alias went: the ingress rule came off in `7bb2075`, so the alias named a hostname with no route behind it — which fails exactly like the container being down.
+The play saves the public keys on `one` and tries to refresh the live copy via `dev-sh`. If this fails, the next recreate remounts the files. Check access before closing an existing connection.

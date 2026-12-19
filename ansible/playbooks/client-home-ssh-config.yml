@@ -25,21 +25,9 @@
 #
 # ── THE REGISTRY ────────────────────────────────────────────────────────────────
 #
-# SINCE THE 2026-10-27 CUTOVER THE WAY IN IS `dev`, the hub: one tunnel, one hostname
-# (`dev.<dns_zone>`), its connector a sidecar in dev/compose.yaml, and the hub's menu lists
-# every dev container's sessions (dev/README.md). The one other door is or3-dev's: its
-# hostname rides the hub's tunnel (dev/cloudflared.yml) and still reaches or3-dev's own sshd,
-# where the phone's or3-tunnel reverse forward lands.
-#
-#   container   image lives in
-#   ─────────   ──────────────────
-#   dev         this repo, dev/hub/ — the hub
-#   or3-dev     or3
-#
-# RETIRED, their blocks removed by _client-retired-dev-ssh.yml on a whole run: infra-dev,
-# dd-dev, ds-dev. Each had a tunnel of its own until the cutover; each is a row in the hub's
-# menu now. Run this from main only after the cutover's step 7 — before it, the old doors are
-# still the way in, and this would remove them.
+# dev opens a shell and permits the OpenCode local forward. or3-dev is the
+# phone's reverse forward. Both go through dev/cloudflared.yml to the same
+# container on separate ports, each with its own host key and client list.
 #
 # NO PORT COLUMN since 2026-10-04: nothing is published on the host any more. The way in
 # is the tunnel; break glass is `ssh -t <host> 'cd ~/infra/dev && make shell'` (docker
@@ -60,23 +48,6 @@
 #     ansible-playbook playbooks/client-home-ssh-config.yml --tags ssh       # blocks only, no API token needed
 #     ansible-playbook playbooks/client-home-ssh-config.yml --tags access    # tokens only
 #
-# The order below is deliberate: the hub first, then or3-dev's door, then the retired ones' removal.
-#
-# ── ADDING A DOOR ───────────────────────────────────────────────────────────────
-#
-# A row above and an import below — but only after the edge and the host halves exist,
-# because a client block is the third of three:
-#
-#     ansible-playbook playbooks/server-create-dev-container.yml -e container=<alias> -e secrets_dir=<its mount>
-#     ansible-playbook playbooks/client-home-ssh-config.yml
-#
-# The first line is the edge half for any alias and, for `dev`, the host half as well. A new
-# dev container needs no alias at all — the hub's menu lists it once dev/compose.yaml names
-# its repo (HUB_REPO_*) — so a row here is for a door, not for another container. An alias
-# taken out of `retired_aliases` in _client-retired-dev-ssh.yml first, if it was ever there.
-#
-# NO NEW COLLECTIONS, and no tasks of its own: this file is composition and a table.
-# Everything it runs belongs to the two plays it imports.
 
 # ── a typo in -e container= must not be a silent, successful, empty run ─────────────
 # Every import below is gated on `container`, so a misspelt alias skips all of them and exits
@@ -123,7 +94,7 @@
 # inside `loop:` results, where `no_log` hides which iteration is which and a mistake
 # becomes a mistake about a secret. Static imports keep the reviewed
 # single-alias play exactly as it is, and each stanza reads as the fact it asserts.
-- name: Write ssh block and token for dev, the hub
+- name: Write ssh block and token for dev
   ansible.builtin.import_playbook: _client-dev-ssh.yml
   vars:
     alias: dev

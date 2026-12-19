@@ -5,19 +5,12 @@
 # ansible/templates/ssh-dev-block.j2 and re-run playbooks/client-home-ssh-config.yml, not this.
 # Why any of it is shaped this way: docs/ssh-clients.md
 #
-#   ssh {{ dev_alias }}          the claude-sessions menu ({{ 'every dev container: Enter on one for its sessions'
-                              if dev_alias == 'dev' else 'every session in the container' }}),
-#                            Enter to attach or resume, n for a new one, q to leave.
-#   ssh {{ dev_alias }} <cmd>    runs <cmd> in ~, as any ssh would; `in-workspace <cmd>` for
-#                            /workspace. scp, sftp, rsync-style tools and Zed work too.
-#   ssh -t {{ dev_alias }} in-workspace    a login shell in /workspace.
-#
-# THIS BLOCK IS TRANSPORT ONLY, and the container decides what a login runs: its sshd
-# forces every session through the door (dev/sshd_config, ForceCommand), so nothing here
-# can name a program its image lacks. A container whose base predates that answers
-# `ssh {{ dev_alias }}` with its ordinary login shell - the old behaviour, not an error.
-# {{ dev_alias }}-sh is the same thing under a second name, kept so tools that use it
-# (server-add-authorized-keys.yml, or3's tunnel) need no change; it goes once nothing does.
+{% if dev_alias == 'dev' %}
+# ssh dev opens a shell. The OpenCode API is reachable with
+# ssh -N -L 127.0.0.1:14096:127.0.0.1:4096 dev
+{% else %}
+# The phone uses this alias for the vessel reverse forward only.
+{% endif %}
 #
 # NO TOKEN, NO CONNECTION, AND IT SAYS SO. The block is written whether or not this client
 # holds {{ dev_alias }}'s Access token; without one the ProxyCommand stops before cloudflared

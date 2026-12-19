@@ -1,75 +1,110 @@
 # syntax=docker/dockerfile:1
+FROM rust:1.99.1-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7 AS rust
+RUN rustup component add rustfmt clippy rust-analyzer \
+    && rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl \
+    && cargo install --jobs 2 --locked cargo-mutants@27.1.0 \
+    && rm -rf /usr/local/cargo/registry
 
-# infra-dev — a THIN CHILD of gsrpi-dev-base since 2d (2026-08-24). Everything shared
-# lives in Dockerfile.base; this file is only what makes this image not or3-dev.
-#
-# PINNED TAG, never latest: compose.yaml's x-base-tag, passed as BASE_TAG, is the tag every
-# dev container is built on, and this default is only the fallback for a build by hand. The
-# base normally comes from ghcr — public, built by
-# .github/workflows/dev-base.yml from dev/Dockerfile.base in this repo, on every push to
-# main that changes it — so no host needs a build order any more. The corollary of it
-# being automatic: after a BASE_TAG bump the tag is real only once that run finishes —
-# about five minutes — and `make up` fails on the pull until then.
-#
-# `make base` remains the OFFLINE FALLBACK: it builds the identical image locally UNDER
-# THE SAME NAME, and docker prefers a local image over a pull, so a GitHub outage or a
-# metered month means building on the host with children none the wiser.
-ARG BASE_TAG=2026.10.26
-FROM ghcr.io/gsfernandes81/gsrpi-dev-base:${BASE_TAG}
+FROM python:3.13-slim-trixie@sha256:bf44cdfcb76cd3b41e879bc058fc37ec5872002ccfde7fcb765e218cde0cd79c
 
-# The base ends as the dev user; the installs below write system paths.
-USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git make screen fish openssh-client openssh-server procps \
+        curl gnupg ca-certificates tzdata less iproute2 \
+        build-essential clang llvm pkg-config libssl-dev musl-tools \
+        libjemalloc2 libgl1 libgomp1 postgresql-client mariadb-client fonts-liberation \
+    && rm -rf /var/lib/apt/lists/* \
+    && if ! grep -qx /usr/bin/fish /etc/shells; then echo /usr/bin/fish >> /etc/shells; fi
 
-# Ansible. THIS CONTAINER IS A CONTROL NODE, which is the substantive reason it
-# exists rather than being a second shell on one: an ansible run from Termux
-# crosses the phone's metered radio to reach boxes on the home LAN, and
-# the same run from in here crosses nothing that costs anything.
-#
-# ansible-core, never the `ansible` metapackage — the same rule as the phone, and
-# ansible/README.md has the sizes. PINNED EXACTLY, as Claude Code in the base is since
-# 2026-11-01. The reason here is specific to there being two control nodes — a playbook that works on one and
-# not the other is the failure mode, and a floating version makes that arrive at a moment
-# of its own choosing. A claude that is a week newer than the phone's costs nothing of
-# the kind; an ansible that is costs a run you cannot reproduce. The phone is on 2.21.0
-# as of 2026-08-22; that is a divergence and closing it means bumping the phone, not
-# floating this.
+# Keep the JS toolchain and language servers available to all projects.
+COPY --from=node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298 /usr/local/ /usr/local/
+COPY --from=oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d /usr/local/bin/bun /usr/local/bin/bun
+RUN ln -s bun /usr/local/bin/bunx && bun --version \
+    && npm install -g typescript@5.9.3 typescript-language-server@6.0.2 \
+        bash-language-server@5.8.1 yaml-language-server@1.25.0 \
+        @microsoft/compose-language-service@1.0.0 vscode-langservers-extracted@4.10.0 \
+        dockerfile-language-server-nodejs@0.15.0 fish-lsp@1.1.5 \
+    && npm cache clean --force
+
+ARG GH_VERSION=2.96.0
+RUN set -eux; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      arm64|amd64) : ;; \
+      *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.tar.gz" \
+      | tar -xz -C /usr/local/bin --strip-components=2 "gh_${GH_VERSION}_linux_${arch}/bin/gh"; \
+    /usr/local/bin/gh --version
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ripgrep fd-find jq tree file unzip zip xz-utils rsync sqlite3 \
+        shellcheck shfmt bat fzf git-delta htop lsof strace bind9-dnsutils \
+        netcat-openbsd wget patch bc psmisc \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -sf /usr/bin/fdfind /usr/local/bin/fd \
+    && ln -sf /usr/bin/batcat /usr/local/bin/bat
+
+ARG HELIX_VERSION=25.07.1
+ARG HELIX_SHA256_arm64=ce23fa8d395e633e3e54c052012f11965d91d8d5c2bfa659685f50430b4f8175
+ARG HELIX_SHA256_amd64=3f08e63ecd388fff657ad39722f88bb03dcf326f1f2da2700d99e1dc40ab2e8b
+RUN set -eux; \
+    case "$(dpkg --print-architecture)" in \
+      arm64) a=aarch64; sha="${HELIX_SHA256_arm64}" ;; \
+      amd64) a=x86_64;  sha="${HELIX_SHA256_amd64}" ;; \
+      *) echo "unsupported arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSLo /tmp/hx.tar.xz "https://github.com/helix-editor/helix/releases/download/${HELIX_VERSION}/helix-${HELIX_VERSION}-${a}-linux.tar.xz"; \
+    echo "${sha}  /tmp/hx.tar.xz" | sha256sum -c -; \
+    mkdir -p /opt/helix; tar -xJf /tmp/hx.tar.xz -C /opt/helix --strip-components=1; rm /tmp/hx.tar.xz; \
+    ln -sf /opt/helix/hx /usr/local/bin/hx; \
+    HELIX_RUNTIME=/opt/helix/runtime hx --version
+ENV HELIX_RUNTIME=/opt/helix/runtime \
+    EDITOR=hx \
+    VISUAL=hx
+
+ARG TAPLO_VERSION=0.10.0
+ARG TAPLO_SHA256_arm64=033681d01eec8376c3fd38fa3703c79316f5e14bb013d859943b60a07bccdcc3
+ARG TAPLO_SHA256_amd64=8fe196b894ccf9072f98d4e1013a180306e17d244830b03986ee5e8eabeb6156
+ARG YQ_VERSION=v4.54.1
+ARG YQ_SHA256_arm64=189088da0c6429ec5178dfaab1a114805f6cab0b61b165ab236efedf1d57a71b
+ARG YQ_SHA256_amd64=8e34fc298390875de416e6a4afcb8cabeceb25d9aa8506c1a2f9353cf702ea5f
+RUN set -eux; \
+    case "$(dpkg --print-architecture)" in \
+      arm64) t=aarch64; y=arm64; \
+             ts="${TAPLO_SHA256_arm64}"; ys="${YQ_SHA256_arm64}" ;; \
+      amd64) t=x86_64;  y=amd64; \
+             ts="${TAPLO_SHA256_amd64}"; ys="${YQ_SHA256_amd64}" ;; \
+      *) echo "unsupported arch" >&2; exit 1 ;; \
+    esac; \
+    gh_rel=https://github.com; \
+    curl -fsSLo /tmp/taplo.gz "$gh_rel/tamasfe/taplo/releases/download/${TAPLO_VERSION}/taplo-linux-$t.gz"; \
+    echo "$ts  /tmp/taplo.gz" | sha256sum -c -; gunzip -c /tmp/taplo.gz > /usr/local/bin/taplo; rm /tmp/taplo.gz; \
+    curl -fsSLo /usr/local/bin/yq "$gh_rel/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_$y"; \
+    echo "$ys  /usr/local/bin/yq" | sha256sum -c -; \
+    chmod 0755 /usr/local/bin/taplo /usr/local/bin/yq; \
+    taplo --version; yq --version
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.0 /uv /uvx /bin/
+ARG RUFF_VERSION=0.17.0
+ARG TY_VERSION=0.0.87
+RUN UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin UV_PYTHON_DOWNLOADS=0 \
+        uv tool install "ruff==${RUFF_VERSION}" \
+    && UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin UV_PYTHON_DOWNLOADS=0 \
+        uv tool install "ty==${TY_VERSION}" \
+    && rm -rf /root/.cache/uv \
+    && ruff --version && ty --version
+
 ARG ANSIBLE_CORE_VERSION=2.21.3
 RUN pip install --no-cache-dir "ansible-core==${ANSIBLE_CORE_VERSION}" \
     && ansible --version
 
-# The collections, with the SAME version specs ansible/requirements.yml states.
-# Installed system-wide so they are found from any directory and survive a rebuild
-# without a volume. They are baked rather than installed at start because a start
-# that reaches Galaxy is a start that fails when the network is down.
-#
-# THESE TWO LISTS MUST AGREE. They are in two places for a dull reason — the build
-# context is dev/ and requirements.yml is a directory up, and widening the context
-# to the repo root to read one file is worse. `make verify` compares what is
-# installed against what requirements.yml asks for, so the drift is caught rather
-# than assumed away.
 RUN ansible-galaxy collection install --collections-path /usr/share/ansible/collections \
         'ansible.posix:>=2.2.2' \
         'community.general:>=13.3.0' \
         'community.docker:>=5.2.2' \
     && ansible-galaxy collection list
 
-# The docker CLI and the Compose plugin, for ONE job: `docker compose config`, which
-# renders a compose file without a daemon. AGENTS.md asks for the `docker compose config`
-# diff before any compose change, and this container could not make it. THERE IS NO
-# DAEMON HERE AND THERE MUST NOT BE: no engine is installed, no socket is mounted, and
-# DOCKER_HOST points at a path that does not exist, so anything that needs a daemon
-# (`up`, `ps`, `pull`) fails at once and says why instead of reaching for a socket that
-# somebody mounts later. `config` works under that setting; measured 2026-10-25. `gavin`
-# stays out of the `docker` group on the hosts and none of this changes it.
-#
-# Render against a copy with a made-up `.env`, never the real one: `config` interpolates
-# it, so its output IS the secrets (AGENTS.md, "Verifying changes").
-#
-# Hash-pinned per architecture, like cloudflared. Both are vendor release assets, the CLI
-# from download.docker.com (the static archive carries dockerd too; only the client is
-# extracted) and Compose from its GitHub release, whose own .sha256 files these are.
-# Compose is a v5 line; the hosts' Alpine `docker-cli-compose` may not be, and a
-# difference between the two renderers would show as a diff in `config` output alone.
+# Only the client and Compose for offline config checks. No daemon or host socket.
 ARG DOCKER_VERSION=29.9.2
 ARG DOCKER_SHA256_arm64=873b3e0207857c3b2f28392fb922f3ea6efe37620c16d4d4aaf2fef409c90b73
 ARG DOCKER_SHA256_amd64=9ac225999fd5e863f7694c728ef23d480616b1e5639328fa309befd4243d69eb
@@ -95,18 +130,49 @@ RUN set -eux; \
     docker compose version
 ENV DOCKER_HOST=unix:///nonexistent-no-daemon-here.sock
 
-# ansible.cfg is read from the CWD, which is why the phone needs `cd ~/infra/ansible`
-# before every run and why forgetting it produces "No inventory was parsed" — a real
-# half-hour, already spent once. Naming the file absolutely makes `ansible fleet -m ping`
-# work from anywhere in the container, including from a claude that has cd'd elsewhere.
-# It points into /workspace, so it is the REPO's config in force and there is no second
-# copy in the image to drift from it.
-#
-# HERE AND NOT IN THE BASE, since 2026-08-24: /workspace is a different repo in every
-# container built on that base, and the entrypoint publishes the environment into
-# ~/.ssh/environment, so a path that is only right here would have reached every ssh
-# session in or3-dev as well.
-ENV ANSIBLE_CONFIG=/workspace/ansible/ansible.cfg
+# The build uses only public toolchains. Project sources and logins stay on volumes.
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+COPY --from=rust /usr/local/cargo/bin/ /usr/local/bin/
+ENV RUSTUP_HOME=/usr/local/rustup \
+    UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_LINK_MODE=copy \
+    PLAYWRIGHT_BROWSERS_PATH=/opt/playwright RAILWAY_NO_AUTO_UPDATE=1
+RUN uv python install 3.12 --no-bin \
+    && pip install --no-cache-dir rust-just==1.59.0 pytest==9.1.1 playwright==1.62.0 \
+    && playwright install --with-deps chromium-headless-shell \
+    && chmod -R a+rX /opt/playwright /opt/uv-python \
+    && rm -rf /var/lib/apt/lists/* /root/.cache/uv
 
-# Back to the account every session runs as. WORKDIR and CMD are inherited.
+ARG RAILWAY_VERSION=v5.23.3
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+      arm64) target=aarch64-unknown-linux-musl ;; \
+      amd64) target=x86_64-unknown-linux-gnu ;; \
+    esac; \
+    curl -fsSL "https://github.com/railwayapp/cli/releases/download/${RAILWAY_VERSION}/railway-${RAILWAY_VERSION}-${target}.tar.gz" \
+      | tar -xz -C /usr/local/bin railway; \
+    railway --version
+
+ARG OPENCODE_VERSION=2.6.1
+RUN set -eu; \
+    case "$(dpkg --print-architecture)" in \
+      arm64) arch=arm64; sha=cbd33246b6e4766fc9f0fc6eae5617fbe9dc926aac841d6e6c1090ad4f8925b1 ;; \
+      amd64) arch=x64; sha=90802c57ae6c1aab322744314812c9ca4c9aee5ea994d3f79d55d48036e5ea02 ;; \
+    esac; \
+    curl -fsSLo /tmp/oc.tgz "https://github.com/anomalyco/opencode/releases/download/v${OPENCODE_VERSION}/opencode-linux-${arch}.tar.gz"; \
+    echo "$sha  /tmp/oc.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/oc.tgz -C /usr/local/bin; rm /tmp/oc.tgz; \
+    test "$(opencode --version)" = "opencode v${OPENCODE_VERSION}"
+
+RUN groupadd -g 1001 dev && useradd -m -u 1001 -g dev -s /usr/bin/fish dev \
+    && install -d -o dev -g dev /workspace
+COPY sshd_config ssh_config /etc/dev/
+COPY opencode.json permission-reviewer.jsonc /opt/dev/
+COPY --chmod=755 entrypoint.sh dev-health dev-setup /usr/local/bin/
 USER dev
+WORKDIR /workspace
+# Docker seeds empty volumes with the mountpoint's ownership.
+RUN mkdir -p infra or3 destiny-director dossier nibbles ionic-traces claude-sessions bewitch zwana-quota \
+    && mkdir -p ~/.config ~/.local/share ~/.local/state ~/.hub ~/.ssh-host ~/.ssh/cp ~/.env.d/dd ~/.env.d/or3 \
+    && chmod 700 ~/.ssh ~/.hub ~/.ssh-host ~/.env.d \
+    && cargo mutants --version && rustc --version && just --version
+CMD ["entrypoint.sh"]

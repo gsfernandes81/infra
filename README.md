@@ -59,7 +59,7 @@ hosts/<host>/leap/     the host's move to Leap: its first-boot script, its Leap 
 leap/                  what every Leap host shares: the first-boot steps and the stick builder
 bin/                   the scripts above (_infra.py is their shared header parser)
 ansible/               the management plane — playbooks, the fleet-inventory generator
-dev/                   every dev container on one, one compose project, behind `ssh dev`
+dev/                   one shared OpenCode workspace behind `ssh dev`
 clients/emacs/         the editor for the phone and WSL, set up by ansible's client-home-emacs.yml
 sim/microos/           CI simulations of the MicroOS move, run on GitHub's runners, never on a host
 sim/cloudflare/        a stand-in for Cloudflare's API, so CI can run the tunnel plays with no account
@@ -99,15 +99,9 @@ Worth knowing without opening either: `ssh-zero.gsrpi.uk` reaches zero's sshd, w
 
 The Syncthings and `torrent` are on **host or shared networking**, so `docker ps` shows them publishing nothing. They are still reachable; the inventory's Published column says which case each is, and its Listening section is the answer that covers all of them.
 
-### Dev containers on `one`
+### Development on `one`
 
-One Compose project, [`dev/compose.yaml`](dev/compose.yaml), live on `one` since 2026-11-20 (on `zero` from 2026-10-27 until then): a hub that `ssh dev` lands on — a menu of every container's sessions — and one container per repo, **each named for its repo**: `infra` (this one), `or3`, `destiny-director` (+ `dd-postgres`), `dossier`, `invective`, `nibbles`, `ionic-traces`, `claude-sessions`. Nothing publishes a port; the hub's tunnel is the way in, and `or3-dev.gsrpi.uk` reaches `or3`'s own sshd for the phone's vessel tunnel. Each is `restart: no` and holds live sessions; lifecycle is `dev/Makefile`. [`dev/README.md`](dev/README.md) is the whole of it.
-
-**`infra` is the exception to "dev containers stay in their own repo", and it is not one.** That rule says a dev container belongs to the repo it develops; this one develops *this* repo, so `dev/` is exactly where it belongs. The other repos' containers are built from each repo's own `Dockerfile.dev`; only their service blocks live here.
-
-It also carries `ansible-core` and the collections — but **it is not a control node, by decision**: no fleet key, no `ssh_config.fleet`, so it has no route to `zero`, `one` or `two` and cannot run a playbook against any of them. The owner decided on 2026-10-25 that it stays that way: [`docs/management-plane.md`](docs/management-plane.md) § *A control node inside the fleet* has the case that was made for it and why it was declined.
-
-A stopped container is the normal resting state, not a fault: nothing starts one but a person. Their named volumes survive regardless, and those volumes are the thing that matters — `or3-dev_or3-claude` is 22 MB of login and session history (the volumes keep the containers' pre-rename names), and a container that moves hosts without its volume arrives logged out and empty. The inventory lists every volume on both hosts for that reason.
+The [new dev project](dev/README.md) replaces the Claude Sessions hub and per-repo images with one unprivileged OpenCode workspace. **Cutover pending**: the last recorded deployment still uses the hub. After cutover, `ssh dev` opens a shell, `dev/opencode-remote` connects a local client through SSH, and the phone keeps `or3-dev` for its reverse forward. No ports are published.
 
 ## Secrets
 
@@ -120,7 +114,7 @@ None are in git. `.gitignore` covers `.env`, `*.key`, `qBittorrent.conf`, `*.sql
 | Immich Postgres password | `deployments/immich/.env` |
 | qBittorrent `Password_PBKDF2` | `/media/torrents-config/` — data volume, never here |
 | Cloudflare tunnel credentials file | `/etc/cloudflared/<host>.json` — 0600 root, all four hosts. ~~`/etc/init.d/cloudflared`, plaintext and world-readable~~: no host has passed `--token` since 2026-08-29, and the disclosed values were voided by deleting their tunnels |
-| Discord tokens, Bungie + Sheets keys | the `destiny-director` dev container's env volume on `one` (`dd-env`, at `/home/dev/.env.d/.env`) — app repo, not here |
+| Discord tokens, Bungie + Sheets keys | `dd-env` on `one`, linked as `/workspace/destiny-director/.env` after setup |
 | **Test** Discord tokens, Postgres password, Bungie keys | `deployments/destiny-director/.env` on `two` |
 | `two` deploy key (private half) | wherever you deploy from. It reaches an unprivileged account with a normal shell, so it does **not** belong in the Claude Code cloud environment block, whose values are not masked. Public half in `~claude/.ssh/authorized_keys` on `two`. See [`hosts/two/system/README.md`](hosts/two/system/README.md) |
 
@@ -138,7 +132,7 @@ None are in git. `.gitignore` covers `.env`, `*.key`, `qBittorrent.conf`, `*.sql
 | [decisions.md](docs/decisions.md) | Why it looks like this. Don't relitigate. |
 | [plans/](plans/) | Deferred plans, one per topic. Deleted once executed. |
 | `docs/handoff/` | Session handoff notes, `YYYY-MM-DD-<topic>.md`. Deleted once their open items close — **the directory is empty today**, which is the intended resting state, and reappears when a note is written. |
-| [dev/README.md](dev/README.md) | The dev containers and their hub — working on this repo, and the others, without paying for it. |
+| [dev/README.md](dev/README.md) | Shared workspace, SSH client, first login and cutover. |
 | [ansible/README.md](ansible/README.md) | Running the management plane. |
 
 ## Three rules

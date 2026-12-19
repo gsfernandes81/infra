@@ -1,0 +1,44 @@
+#!/bin/bash
+# Run after gh auth login. Re-running never changes branches or pulls over local work.
+set -euo pipefail
+cd "${DEV_WORKSPACE:-/workspace}"
+export GIT_TERMINAL_PROMPT=0
+for repo in infra or3 destiny-director dossier bewitch zwana-quota nibbles ionic-traces claude-sessions; do
+    if [[ ! -e $repo/.git ]]; then
+        git clone "https://github.com/gsfernandes81/$repo.git" "$repo"
+    fi
+    test -d "$repo/.git" && git -C "$repo" rev-parse --is-inside-work-tree >/dev/null || {
+        echo "$repo needs a standalone checkout" >&2
+        exit 1
+    }
+done
+
+link_env() {
+    local link=$1/.env target=$HOME/.env.d/$2/.env
+    if [[ -L $link && $(readlink "$link") == "$HOME/.env.d/.env" ]]; then
+        ln -sfnT "$target" "$link"
+    elif [[ ! -L $link && ! -e $link ]]; then
+        ln -s "$target" "$link"
+    elif [[ $(readlink "$link" || :) != "$target" ]]; then
+        echo "Leaving existing $link untouched; check it before running the app." >&2
+    fi
+    mkdir -p "$1/.git/info"
+    grep -qsxF '/.env' "$1/.git/info/exclude" || echo '/.env' >> "$1/.git/info/exclude"
+}
+link_env or3 or3
+link_env destiny-director dd
+git -C nibbles config core.hooksPath .githooks
+
+# Each checkout owns its own .venv. Keep working through independent sync failures.
+rc=0
+sync_repo() {
+    local repo=$1
+    shift
+    (cd "$repo" && uv sync --frozen "$@") || { echo "Failed: $repo" >&2; rc=1; }
+}
+sync_repo or3
+sync_repo destiny-director
+sync_repo dossier --all-extras --group driver
+sync_repo nibbles --group lint --group mutants --no-install-package bewitch
+sync_repo ionic-traces --python 3.12
+exit "$rc"

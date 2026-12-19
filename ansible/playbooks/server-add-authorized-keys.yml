@@ -19,10 +19,6 @@
 # and the service token are things a client holds, but the key that admits it is a fact
 # about the container, and that lives on one.
 #
-# IT ALSO REACHES INTO EACH CONTAINER, over that container's own `-sh` ssh alias, to
-# refresh the copy sshd reads — see the task's own comment for why that is not a restart
-# and why a restart would be the wrong tool. That half is best-effort: a container that is
-# down is reported, not fatal, because the host-side write is the durable one.
 #
 # It APPENDS. `ansible.posix.authorized_key` with the default `exclusive: false` adds a
 # line and leaves every other one alone, which is the whole reason this is not a `copy`:
@@ -30,13 +26,8 @@
 # rewrite of it is unrecoverable from anywhere. Re-running with a key already present
 # reports ok and changes nothing.
 #
-# THE TWO DOORS, AND ONLY THEM. Since the 2026-10-27 cutover a client reaches the dev
-# containers through two sshds: the hub's (`ssh dev`, the menu over all of them) and or3-dev's
-# (the phone's or3-tunnel reverse forward). Each reads the authorized_keys in its own secrets
-# directory on one — the hub's ~/.dev-secrets, or3-dev's ~/.or3-dev-secrets. Every other
-# container is reached from the hub, with the hub's own key (dev/README.md § The hub), so a
-# client key added to one would admit nobody: nothing routes a client to it. Override with
-# -e containers='["a","b"]' if a door is added.
+# dev admits a shell. Grant the phone's separate reverse-forward access explicitly
+# with -e '{"containers":["or3-dev"]}'. Both lists are individual file binds.
 #
 # THE SECRETS DIRECTORY IS A CONVENTION, AND THIS PLAY PROVES IT RATHER THAN ASSUMING IT.
 # The pattern is ~/.<alias>-secrets; the real paths are HUB_SECRETS and OR3_SECRETS in
@@ -80,11 +71,18 @@
     pubkey: >-
       {{ (lookup('file', pubkey_file) if client_pubkey_file is defined
           else client_pubkey | default('')) | trim }}
-    dev_clients: "{{ containers | default(['dev', 'or3-dev']) }}"
+    dev_clients: "{{ containers | default(['dev']) }}"
     dev_secrets_overrides: "{{ secrets_dirs | default({}) }}"
     host_home: "{{ ansible_facts['env']['HOME'] }}"
 
   tasks:
+    - name: Check the requested SSH listeners
+      ansible.builtin.assert:
+        that:
+          - dev_clients is not string
+          - dev_clients | length > 0
+          - dev_clients | difference(['dev', 'or3-dev']) | length == 0
+
     - name: Check client_pubkey or client_pubkey_file is given
       ansible.builtin.assert:
         that: (client_pubkey_file is defined) or (client_pubkey is defined)
@@ -213,81 +211,43 @@
       loop: "{{ dev_clients }}"
       when: not ansible_check_mode
 
-    # ── and the copy sshd actually reads ─────────────────────────────────────
-    # THE HOST FILE IS NOT THE ONE SSHD READS. dev/hub/entrypoint.sh and dev/entrypoint.sh
-    # copy the secrets mount's authorized_keys to ~/.ssh/authorized_keys at start-up, and
-    # each sshd_config names that copy — so a key added above reaches a running container only
-    # once the copy is refreshed.
-    #
-    # DO NOT RESTART TO ACHIEVE THAT. sshd is exec'd as PID 1, so restarting it is
-    # restarting the container: every detached session goes with it in or3-dev, and every
-    # open `ssh dev` view with the hub. sshd reads
-    # AuthorizedKeysFile on each authentication attempt, not at start-up, so refreshing
-    # the copy is enough and costs nothing.
-    #
-    # Reached over ssh with the container's own `-sh` alias — the same path the owner
-    # would use by hand, so a failure here is fixed by the command that failed. delegated
-    # to localhost because that alias is in the CLIENT's ssh config, not one's. `-sh` and
-    # not the bare alias only until every client has re-run client-home-ssh-config.yml since
-    # 2026-10-04: a client block from before then still gives the bare alias a
-    # RemoteCommand, which makes `ssh <alias> <cmd>` an error, while `-sh` works under both
-    # the old block and the new one, where the two names are one Host block.
-    - name: Write sshd's authorized_keys copy in each container
+    # authorized_key can replace the inode. Refresh the live copies over the shell
+    # route; or3-dev deliberately accepts no command. A recreate remounts the files.
+    - name: Read the updated public key lists
+      ansible.builtin.slurp:
+        src: "{{ resolved_dirs[item] }}/authorized_keys"
+      register: key_lists
+      loop: "{{ dev_clients }}"
+      when: not ansible_check_mode
+
+    - name: Refresh the live key lists via dev
       ansible.builtin.command:
-        # expand_argument_vars: false OR THE SCRIPT IS RESOLVED ON THE WRONG MACHINE.
-        # `command` expands environment variables in its arguments by default, so `$HOME`
-        # below became the CONTROL NODE's home before ssh was ever invoked, and the copy
-        # was aimed at a path that exists on the control node and not in the container. It
-        # fails loudly rather than silently, but it fails. Everything in this argument is
-        # meant for the remote shell; none of it is for ours.
-        expand_argument_vars: false
         argv:
           - ssh
           - -o
           - BatchMode=yes
           - -o
           - ConnectTimeout=10
-          - "{{ item }}-sh"
-          # `sh -c`, AND THAT IS NOT DECORATION. sshd runs a remote command through the
-          # target user's LOGIN SHELL, and `dev` in these containers is fish — so this
-          # POSIX script was rejected on its first token, every container, every run:
-          # `fish: Unsupported use of '='. In fish, please use 'set d ""'`. Masked by
-          # failed_when: false, it reported "COULD NOT refresh — it will pick the key up
-          # at its next start", which reads as the container being down rather than as a
-          # command that cannot run. Shipped broken in 66e8358 and caught in review.
-          # Wrapping it means fish only has to parse one simple command.
-          - sh
-          - -c
-          - >-
-            d=""; for c in /run/*secrets*; do [ -f "$c/authorized_keys" ] || continue;
-            [ -n "$d" ] && { echo "more than one secrets mount: $d and $c" >&2; exit 3; };
-            d="$c"; done;
-            [ -n "$d" ] || { echo "no secrets mount holding authorized_keys" >&2; exit 2; };
-            cp -f "$d/authorized_keys" "$HOME/.ssh/authorized_keys";
-            chmod 600 "$HOME/.ssh/authorized_keys";
-            echo "refreshed from $d"
+          - dev-sh
+          - "install -m 600 /dev/stdin .ssh/{{ 'dev' if item.item == 'dev' else 'or3' }}-keys"
+        stdin: "{{ item.content | b64decode }}"
+        stdin_add_newline: false
       delegate_to: localhost
       register: refreshed
       changed_when: refreshed.rc == 0
-      # NOT fatal. The host-side write above is the durable half and has already
-      # succeeded; a container that is down, or one this client has no route to, is a
-      # thing to report rather than a reason to fail a run that did its job.
       failed_when: false
-      loop: "{{ dev_clients }}"
+      loop: "{{ key_lists.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: not ansible_check_mode
 
-    - name: Print where the key was authorised and refreshed
+    - name: Print the key refresh result
       ansible.builtin.debug:
         msg: >-
-          {{ ['Authorised on: ' ~ (dev_clients | join(', '))]
-             + (refreshed.results | selectattr('rc', 'eq', 0)
-                | map(attribute='item') | list
-                | map('regex_replace', '^(.*)$', '  refreshed \1 live — no restart, sessions kept')
-                | list)
-             + (refreshed.results | rejectattr('rc', 'eq', 0)
-                | map(attribute='item') | list
-                | map('regex_replace', '^(.*)$',
-                      '  COULD NOT refresh \1 — it will pick the key up at its next start,'
-                      ~ ' or run: ssh \1-sh "cp -f /run/*secrets*/authorized_keys'
-                      ~ ' ~/.ssh/authorized_keys"')
-                | list) }}
+          {{ item.item.item }}: saved on the host;
+          {{ 'live copy updated' if item.rc == 0 else 'recreate dev to pick up the change' }}.
       changed_when: true
+      loop: "{{ refreshed.results | default([]) }}"
+      loop_control:
+        label: "{{ item.item.item }}"
+      when: not ansible_check_mode

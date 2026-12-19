@@ -1,17 +1,10 @@
 # infra, from the repo root.
 #
-#   make dev         stand up the infra container on one and walk the logins
-#   make dev-up      build + (re)create it
-#   make dev-status  one-screen health check
-#   make dev-verify  status + tools + collections + the fleet
-#   make dev-login   re-run the logins
-#   make dev-fleet   prove zero, one and two answer
-#   make dev-shell   a login shell in it
-#   make dev-claude  the hub's menu over every dev container, as `ssh dev` lands on it
-#   make dev-tunnel-log  what the hub's cloudflared is saying
-#   make dev-logs / dev-boot-log / dev-restart / dev-stop / dev-down
-#
-# C=<container> passes through for the targets that take one (default infra).
+#   make dev / dev-up    build and start the shared workspace on one
+#   make dev-status      Compose state
+#   make dev-verify      SSH and OpenCode health
+#   make dev-shell       a login shell in the workspace
+#   make dev-logs / dev-tunnel-log / dev-restart / dev-stop / dev-down
 #
 # Everything above forwards into dev/Makefile, which is where the docker commands
 # live. Nothing here is runnable from an agent session: `gavin` is not in the docker
@@ -38,8 +31,7 @@
 # a confusing one two directories down. It is also what makes .PHONY work: make does
 # not apply implicit rules to a phony target, so a bare `dev-%:` pattern silently
 # matches nothing and prints "Nothing to be done".
-DEV_TARGETS := up restart stop down down-volumes status verify collections login fleet \
-	claude shell logs boot-log tunnel-log idle offload-log sessions
+DEV_TARGETS := up check build restart stop down status verify shell logs tunnel-log
 
 .PHONY: help dev $(addprefix dev-,$(DEV_TARGETS))
 
