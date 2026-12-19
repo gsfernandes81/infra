@@ -4,7 +4,7 @@
 
 **There is no `ansible` on `zero`, `one` or `two`, and there should not be** — they are the boxes being managed. Every command in this file is typed on a control node: Termux on the phone, or WSL on the laptop. `fish: Unknown command: ansible-playbook` on a Pi means you are on the wrong machine, not that something is missing from it. Ansible has no locking, so a play that changes a box runs from one of the two at a time, never both (`../docs/decisions.md` § *Two control nodes*).
 
-**The `client-` plays are the exception, and only because they target the client.** `client-home-ssh-config.yml` writes `~/.ssh/config` on whatever machine runs it and reaches no host at all. `client-home-claude-remote.yml` likewise installs one binary there, and `client-home-emacs.yml` sets up Emacs there. Each is run wherever that client is: the phone, or WSL on the laptop, where one run of the ssh play also configures Windows. See *The laptop is two clients* below. These plays reach no Pi.
+**The `client-` plays are the exception, and only because they target the client.** `client-home-ssh-config.yml` writes `~/.ssh/config` on whatever machine runs it and reaches no host at all. `client-home-emacs.yml` sets up Emacs there. Each is run wherever that client is: the phone, or WSL on the laptop, where one run of the ssh play also configures Windows. See *The laptop is two clients* below. These plays reach no Pi.
 
 The design and the reasoning are in [`../docs/management-plane.md`](../docs/management-plane.md); this file is how to run it.
 
@@ -24,12 +24,12 @@ Two prefixes. **`client-`** runs on the machine you type on and changes only it.
 | I want to… | Run | Needs |
 |---|---|---|
 | set up this phone or laptop: every ssh alias, every service token (the fleet's `fleet-<client>` too, never expiring), Windows too from WSL, and on the phone `ssh g14`, the tunnel to the laptop's llama-server | `client-home-ssh-config.yml` | the [API token](#the-cloudflare-api-token) on this machine; it mints the service tokens itself |
-| put the remote view on this phone or laptop (`claude-remote dev`), or move it to the hub's new claude-sessions after a pin bump | `client-home-claude-remote.yml` | the `dev` block from the play above; reaches github.com only |
+| connect a local OpenCode client | [`dev/opencode-remote`](../dev/README.md) | `ssh dev` and OpenCode v2 |
 | set up Emacs on this phone or WSL: packages, Emacs Solo at the pinned commit in `~/.emacs.d` with [`clients/emacs`](../clients/emacs/README.md)'s layer linked in, its packages, `emacs` as emacsclient in fish, and on Termux the `emacsd` service; removes the retired Neovim play's `~/.config/nvim` link | `client-home-emacs.yml` · `-K` on Arch when a package is missing · `--check` lists what it would install | Termux or Arch; reaches GitHub and the package archives |
 | rotate one dev container's service token on this client, or add it once its tunnel exists | `client-home-ssh-config.yml -e container=or3-dev -e replace_token=true` | the same |
 | let a new phone or laptop into the dev containers | `server-add-authorized-keys.yml -e client_pubkey_file=~/laptop.pub` | a route to `one` |
 | gate one Pi's ssh hostname behind Access, admitting each client's fleet token, proved from here and undone if the proof fails. **One host per run, `one` first, `zero` last** | `server-create-fleet-ssh-access.yml -e host=one` · `-e remove=true` to undo · no `-K` | the API token, and this client set up by the play above |
-| create the dev project's tunnel, DNS, Access and host side (the hub, `ssh dev`), or put or3-dev's hostname on that tunnel | `server-create-dev-container.yml` · `-e container=or3-dev -e via_hub=true` | the [API token](#the-cloudflare-api-token) |
+| create the dev project's tunnel, DNS, Access and host side (`ssh dev`), or put or3-dev's hostname on that tunnel | `server-create-dev-container.yml` · `-e container=or3-dev -e via_hub=true` | the [API token](#the-cloudflare-api-token) |
 | bring the dev containers up, or change them: build, plan, y/N, compare ids, probe | `server-deploy-compose.yml -e deployment=dev -K` | sudo |
 | start the dev containers when they are down: `make up` in `dev/` on one, as root, its output printed, with `dev/Makefile`'s own guards and no plan or question; the play form of `ssh -t one 'cd ~/infra/dev && make up'`. `up` only. Refuses a host with no `dev/Makefile` | `server-start-dev-containers.yml -K` · `-e target=<host>` for another · `--check` runs nothing | sudo |
 | see what runs where, read-only, into `docs/fleet-inventory.md` — a full run that changed it commits it and asks before pushing | `server-generate-fleet-inventory.yml -K` · `-e push=true` / `push=false` / `commit=false` | sudo, and this checkout exactly at `origin/main` |
@@ -69,14 +69,14 @@ The halves, for reading rather than running:
 | `_dev-container-tunnel.yml` | the **edge** side — tunnel, DNS, Access application and policy |
 | `_cf-tunnel.yml` | tasks, shared by the two plays that give something its own tunnel: zone and account, the tunnel with its dead-tunnel assert, the CNAME. **No Access** — each caller adds its own or none |
 | `_cf-access-app.yml` | tasks: one Access application and its one policy, each read, compared on the fields the file sets and written only when one differs; the application read back after a write, the policies on every run — imported once per application by `server-create-deployment-tunnel.yml` and once by `server-create-browser-login.yml` |
-| `_dev-host.yml` | the **host** side of the dev project on one — the hub's and infra-dev's secrets dirs, the hub's authorized_keys, `dev/.env`'s lines |
+| `_dev-host.yml` | `dev` client keys, tunnel id and `.env` on the host |
 | `_assert-inventory.yml` | imported above every play that targets `control` or `fleet`, so a run with no inventory fails instead of exiting 0 |
 | `files/compose-oneshots.py` | run on the host by the deploy and stop/start plays: prints the container name of every one-shot in a deployment, a service another `depends_on` with `condition: service_completed_successfully` (dev's `policy` was one until 2026-11-06); reads `docker compose config` and prints names only |
 | `_cf-api-token.yml` | tasks, imported by every play that talks to Cloudflare: reads the API token file, refuses it on the command line, prints the minting steps when it is missing, verifies it |
 
 **`server-create-dev-container.yml` runs the edge half, then the host half, in one go.** Until 2026-10-04 they were three separately-run plays (the client half is still separate, because it runs on each client), defended on the grounds that each needed a different credential. Neither server half needs sudo, so the only credential the combined play asks for is the API token — from a file now, see below — and the owner wanted one command. It takes two names only, since 2026-10-27: `dev`, the hub, which has the one tunnel and the host half, and `or3-dev` with `via_hub=true`, whose hostname the hub's tunnel serves for the phone's vessel link. Every other dev container is reached through the hub and needs nothing here.
 
-**`client-home-ssh-config.yml` is also the registry** of the two doors a client holds — `dev`, the hub, and `or3-dev` — and of the aliases retired at the cutover, whose blocks a whole run removes. Run it from `main` only after the cutover: before it, those old doors are still the way in. No ports: since 2026-10-04 nothing is published on the host, and break-glass is `ssh -t one 'cd ~/infra/dev && make shell'`.
+**`client-home-ssh-config.yml` is also the registry** of the two doors a client holds — `dev` and `or3-dev` — and of the aliases retired at the cutover, whose blocks a whole run removes. Run it from `main` only after the cutover: before it, those old doors are still the way in. No ports: since 2026-10-04 nothing is published on the host, and break-glass is `ssh -t one 'cd ~/infra/dev && make shell'`.
 
 ### One command, for whichever client you are on
 
@@ -101,7 +101,7 @@ ansible-playbook playbooks/client-home-ssh-config.yml --tags access   # tokens o
 
 ### A new client needs two halves, and only one of them is `client-home-ssh-config.yml`
 
-The ssh block and the service token are things a client *holds*. The key that admits it is a fact about the **door** — the hub's and or3-dev's authorized_keys — and lives on `one`:
+The client holds the SSH config and Access token. `one` holds the public keys. The default updates `dev`; add `-e '{"containers":["or3-dev"]}'` for the phone's reverse forward only:
 
 ```sh
 ansible-playbook playbooks/server-add-authorized-keys.yml \
@@ -152,14 +152,13 @@ From Termux `/mnt/c` does not exist, the Windows half is skipped, and the block 
 
 No task inside the play can catch that, because the play is skipped whole. So the client plays import `playbooks/_assert-inventory.yml` above their own play; it matches `localhost` (which Ansible provides even with no inventory) and fails, loudly, naming the working directory as the usual cause.
 
-**None of them starts anything; the deploy play does.** Since 2026-10-27 the dev project is a deployment of `server-deploy-compose.yml` (`deployments/dev` links to `dev/`), so it is brought up and changed the way every deployment is: a preflight that runs `dev/Makefile`'s own guards (the uid guard among them — the play does not copy it, it calls it) and builds every image, then a dry-run plan, a `[y/N]`, `up`, a container-id comparison and a probe. `make up` on one stays as the unguarded break glass, and `server-start-dev-containers.yml` runs it from here:
+The deploy play calls `make check` and builds the workspace, then plans, asks, compares container IDs and probes both SSH listeners and OpenCode. Follow [the cutover instructions](../dev/README.md) first. For an existing installation:
 
 ```sh
 ansible-playbook playbooks/server-start-dev-containers.yml -K   # make up on one, as root
 ssh -t one 'cd ~/infra/dev && make up'       # or restart, status, verify, logs
 ```
 
-**The host half of `server-create-dev-container.yml` replaced `dev/seed-secrets.sh`, which is deleted.** Three of that script's five steps were fleet access, which went with the control-node question being deferred; what was left did not justify a bespoke script. That is the third time this repo has traded hand-rolled shell for stock tooling — after `bin/compose` and after a `cf-provision.sh` that lasted twenty minutes.
 
 ## The Cloudflare API token
 

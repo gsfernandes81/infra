@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+for port in 2222 2223; do
+    ssh-keyscan -T 3 -t ed25519 -p "$port" 127.0.0.1 2>/dev/null | grep -q ssh-ed25519
+done
+# Explicit URL: the default CLI would start a missing service and hide a failure.
+OPENCODE_PASSWORD=$(opencode service get password)
+export OPENCODE_PASSWORD
+opencode api --server http://127.0.0.1:4096 get /api/info >/dev/null

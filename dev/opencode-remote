@@ -1,0 +1,11 @@
+#!/bin/sh
+# Run on the control node. Keep the generated password out of argv and scrollback.
+set -eu
+dir=$(mktemp -d)
+trap 'ssh -S "$dir/socket" -O exit dev 2>/dev/null || :; rmdir "$dir"' EXIT
+ssh -M -S "$dir/socket" -fNT -o ExitOnForwardFailure=yes \
+    -L 127.0.0.1:14096:127.0.0.1:4096 dev
+OPENCODE_PASSWORD=$(ssh -S "$dir/socket" dev opencode service get password)
+test -n "$OPENCODE_PASSWORD"
+export OPENCODE_PASSWORD
+opencode --server http://127.0.0.1:14096 "$@"

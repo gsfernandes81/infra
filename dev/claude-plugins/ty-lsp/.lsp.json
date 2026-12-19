@@ -1,9 +1,0 @@
-{
-  "ty": {
-    "command": "ty-lsp",
-    "extensionToLanguage": {
-      ".py": "python",
-      ".pyi": "python"
-    }
-  }
-}

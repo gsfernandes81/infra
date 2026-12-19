@@ -106,10 +106,10 @@
     # or3-dev at it. -e secrets_dir= for a container whose mount is somewhere else.
     #
     # -e via_hub=true: SERVE THIS HOSTNAME FROM THE HUB'S TUNNEL instead of one of its own.
-    # The credentials read are the hub's (~/.dev-secrets), so the tunnel is found alive and
+    # The credentials read are dev's (~/.dev-secrets), so the tunnel is found alive and
     # the CNAME is re-pointed at it; the Access application, matched by hostname, is kept
     # with every client's token. For or3-dev, whose phone tunnel must reach its own sshd
-    # (dev/cloudflared.yml). It never mints: the check below refuses if the hub's tunnel
+    # (dev/cloudflared.yml). It never mints: the check below refuses if dev's tunnel
     # does not exist yet, rather than creating a tunnel named for this container there.
     hub_route: "{{ via_hub | default(false) | bool }}"
     infra_secrets: >-
@@ -151,21 +151,21 @@
           own token. Nothing here to rotate or name.
         success_msg: "no retired flags"
 
-    - name: "via_hub: probe the hub's tunnel credentials"
+    - name: "via_hub: probe dev's tunnel credentials"
       ansible.builtin.stat:
         path: "{{ infra_secrets }}/tunnel.json"
       register: hub_creds
       when: hub_route
       check_mode: false
 
-    - name: "via_hub: check the hub's tunnel already exists"
+    - name: "via_hub: check dev's tunnel already exists"
       ansible.builtin.assert:
         that: hub_creds.stat.exists | default(false)
         fail_msg: >-
-          No {{ infra_secrets }}/tunnel.json on {{ inventory_hostname }}: the hub's tunnel
+          No {{ infra_secrets }}/tunnel.json on {{ inventory_hostname }}: dev's tunnel
           is not made yet, and via_hub must never mint one in its place. Run
           server-create-dev-container.yml -e container=dev first.
-        success_msg: "{{ cf_name }} will be served by the hub's tunnel"
+        success_msg: "{{ cf_name }} will be served by dev's tunnel"
       when: hub_route
 
     # ── 0–2  the zone and its account, the tunnel, the DNS record ───────────
@@ -182,7 +182,7 @@
         cf_creds_mode: "0640"
         cf_creds_group: "1001"
         cf_dns_comment: >-
-          {{ cf_name }} {{ 'via the dev hub tunnel' if hub_route else 'container tunnel' }}
+          {{ cf_name }} {{ 'via the dev tunnel' if hub_route else 'container tunnel' }}
           — ansible/playbooks/_dev-container-tunnel.yml
         cf_dead_tunnel_hint: >-
           The container reads it and fails closed until you do; `make shell` on the host
@@ -268,8 +268,7 @@
           - "access    application, no identity provider; each client adds its own token"
           - "          to the policy when client-home-ssh-config.yml runs there"
           - ""
-          - "{{ 'the hub: its host half writes HUB_TUNNEL_ID into dev/.env next; then `make up`.'
+          - "{{ 'dev: its host half writes HUB_TUNNEL_ID into dev/.env next; then `make up`.'
                 if cf_name == 'dev' else
-                cf_name ~ ': since 2026-10-26 a dev container has no tunnel of its own; the hub tunnel'
-                ~ ' (-e container=dev) is the way in. This one serves its old setup until the cutover.' }}"
+                cf_name ~ ': the phone reverse forward shares the dev tunnel.' }}"
       changed_when: true
