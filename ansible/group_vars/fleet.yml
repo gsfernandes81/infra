@@ -17,9 +17,6 @@ ansible_python_interpreter: /usr/bin/python3
 # have no package play any more (docs/decisions.md § Packages are Leap's only); `two`,
 # which stays Alpine, is built by hosts/two/setup/README.md.
 
-# No extra build images to keep after retirement of the shared base.
-prune_keep_images: []
-
 # This repo's checkout on each host, which the deployment, system-file and cutover plays
 # pull and read. ~gavin/infra on every host today, `two` included. A host that ever
 # differs sets `infra_checkout` in its host_vars file, which outranks this; a play must
