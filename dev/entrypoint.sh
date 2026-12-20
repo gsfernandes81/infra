@@ -1,10 +1,15 @@
 #!/bin/bash
-# SSH stays available if GitHub or OpenRouter is down.
+# SSH stays available if GitHub is down.
 set -euo pipefail
 umask 077
 cd "$HOME"
 mkdir -p .config/opencode
-ln -sfnT /opt/dev/opencode.json .config/opencode/opencode.json
+# Drop the old key-file config symlink left on the dev-config volume; keep any
+# real config the owner writes there.
+if [ -L .config/opencode/opencode.json ] && \
+   [ "$(readlink .config/opencode/opencode.json)" = /opt/dev/opencode.json ]; then
+    rm -f .config/opencode/opencode.json
+fi
 git config --global user.name "$GIT_USER_NAME"
 git config --global user.email "$GIT_USER_EMAIL"
 git config --global credential.https://github.com.helper '!gh auth git-credential'

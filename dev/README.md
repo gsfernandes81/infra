@@ -40,9 +40,8 @@ dev-setup
 opencode
 ```
 
-OpenRouter reads the API key from `/run/openrouter-key`. In `/connect`, select
-**OpenCode** for Go and **OpenAI → Sign in with ChatGPT** for Pro. Use `/models`
-to switch providers.
+Use `/connect` to add provider keys and logins: OpenRouter, **OpenCode** for Go
+and **OpenAI → Sign in with ChatGPT** for Pro. Use `/models` to switch providers.
 
 `dev-setup` clones missing repositories and syncs each Python
 project into its own `.venv` from `uv.lock`. Run it again after lockfile or image
@@ -101,8 +100,8 @@ statuses **read**. Keep independent clones on Termux and Windows current.
    reviewed commit with `git pull --ff-only` and confirm `git rev-parse HEAD`.
    Keep the existing `.env` for rollback. Compare its **names** to `.env.example`.
    Retain `HUB_GITHUB_APP_ID`. `HUB_SECRETS` must contain `authorized_keys`,
-   `github-app.pem`, `openrouter-key` and, for the `tunnel` profile,
-   `tunnel.json`; `OR3_SECRETS` needs `authorized_keys` and `id_ed25519_or3ecr_m`.
+   `github-app.pem` and, for the `tunnel` profile, `tunnel.json`; `OR3_SECRETS`
+   needs `authorized_keys` and `id_ed25519_or3ecr_m`.
    Use absolute paths and files readable by group 1001 (0640). Check the
    tunnel ID is set. `make check` refuses even stopped old project containers.
 3. From the control node's `ansible/`, use `ansible-playbook

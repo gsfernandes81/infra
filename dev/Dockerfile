@@ -160,7 +160,6 @@ RUN groupadd -g 1001 dev && useradd -m -u 1001 -g dev -s /usr/bin/fish dev \
     && chown dev:dev /home/dev/.opencode/bin/opencode
 ENV PATH="/home/dev/.opencode/bin:${PATH}"
 COPY sshd_config ssh_config /etc/dev/
-COPY opencode.json /opt/dev/
 COPY --chmod=755 entrypoint.sh dev-health dev-setup gh /usr/local/bin/
 COPY repos github_token.py /usr/local/bin/
 USER dev
