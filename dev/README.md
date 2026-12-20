@@ -26,10 +26,8 @@ http://127.0.0.1:14096` and closes its own tunnel on exit. The directory is on
 hold the forward open and use that URL with the service's authentication.
 Do not expose the listener on the LAN or put credentials in a URL.
 
-The OpenRouter default is DeepSeek V4 Pro 0813. Shell permissions go to
-`opencode-permission-reviewer` with V4 Flash and a 120-second timeout, as on
-the laptop. Leave `--auto` off: it would bypass the ask rules. There is no
-llama-swap provider. The image supplies the two JSON files; the `dev-config`,
+The default is DeepSeek V4 Pro 0813 via OpenRouter. Leave `--auto` off
+to keep shell approval prompts. The image supplies `opencode.json`; the `dev-config`,
 `dev-share` and `dev-state` volumes retain user settings, logins and sessions.
 
 ## First login
