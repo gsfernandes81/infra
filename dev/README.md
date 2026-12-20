@@ -44,7 +44,9 @@ opencode auth login
 
 Select OpenRouter. `dev-setup` clones missing repositories and syncs each Python
 project into its own `.venv` from `uv.lock`. Run it again after lockfile or image
-changes. It never updates an existing branch. Run Ansible checks from `infra/ansible`
+changes. It never updates an existing branch. A fresh `nibbles` clone gets its
+pre-push checks because the phone deploys from pushes. Subsequent runs leave
+the checkout's hook settings alone. Run Ansible checks from `infra/ansible`
 so they pick up the current checkout. Start bots and tests by hand.
 
 | `/workspace/` checkout | What the image or setup provides |
@@ -91,14 +93,26 @@ Never use `down -v`, prune volumes or run the two layouts together.
    The first build compiles cargo-mutants and downloads Chromium. For direct
    operation on `one`, see `make help` in `dev/`. Use `make shell` if the
    tunnel is down. A cold boot leaves the workspace and database stopped.
-4. Check `make verify`, both original SSH fingerprints, the first-login steps,
+4. For reused workspaces only, inside `ssh dev` before `dev-setup`, remove
+   just the old symlinks. Setup creates the missing per-repo links. Skip this
+   step if the links have already been migrated.
+
+   ```fish
+   for link in /workspace/or3/.env /workspace/destiny-director/.env
+       if test -L "$link"; and test (readlink "$link") = /home/dev/.env.d/.env
+           unlink "$link"
+       end
+   end
+   ```
+
+5. Check `make verify`, both original SSH fingerprints, the first-login steps,
    the phone forward, and the local client. Verify shell review before relying
    on it. Check both `.env` links and git status. Only then retire the unused
    GitHub App credentials and legacy build caches separately.
 
 For rollback, stop the new project with `sudo docker compose down` from its
-directory. Restore the two old `.env` symlinks from backup (setup changes
-`/home/dev/.env.d/.env` to separate `dd` and `or3` targets), preserving any
+directory. Restore the two old `.env` symlinks from backup (the old containers
+each used `/home/dev/.env.d/.env`), preserving any
 new environment data. Use the saved revision in a separate checkout with the
 old `.env` at mode 0600 and `sudo docker compose up -d --no-build` there.
 Confirm both original SSH routes. Never reset the host's main branch.
