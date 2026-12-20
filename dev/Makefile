@@ -4,7 +4,7 @@
 #   make up             check, build and start
 #   make shell          break-glass shell as dev
 #   make status         Compose state
-#   make verify         SSH listeners and authenticated OpenCode API
+#   make verify         SSH listeners, OpenCode API and GitHub token
 #   make logs           workspace log
 #   make tunnel-log     connector log
 #   make stop / restart / down    preserve volumes
@@ -20,7 +20,7 @@ help:
 check-names:
 	@names=$$($(DOCKER) ps -a --filter label=com.docker.compose.project=dev --format '{{.Names}}') || exit 1; \
 	for name in $$names; do \
-	  case $$name in dev|dev-cloudflared) ;; \
+	  case $$name in dev|dev-cloudflared|dev-github) ;; \
 	    *) echo "Old dev project container $$name still exists. See dev/README.md before cutover." >&2; exit 1 ;; \
 	  esac; \
 	done
@@ -43,6 +43,7 @@ status:
 	$(COMPOSE) ps -a
 verify:
 	$(COMPOSE) exec -T dev dev-health
+	$(COMPOSE) exec -T dev python -I /usr/local/bin/github_token.py check
 logs:
 	$(COMPOSE) logs --tail=100 dev
 tunnel-log:

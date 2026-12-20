@@ -149,7 +149,7 @@ From Termux `/mnt/c` does not exist, the Windows half is skipped, and the block 
 
 No task inside the play can catch that, because the play is skipped whole. So the client plays import `playbooks/_assert-inventory.yml` above their own play; it matches `localhost` (which Ansible provides even with no inventory) and fails, loudly, naming the working directory as the usual cause.
 
-The deploy play calls `make check` and builds the workspace, then plans, asks, compares container IDs and probes both SSH listeners and OpenCode. Follow [the cutover instructions](../dev/README.md) first. For an existing installation:
+The deploy play calls `make check`, builds, plans, asks, compares container IDs and checks SSH, OpenCode and GitHub token freshness. Follow [the cutover instructions](../dev/README.md) first. For an existing installation:
 
 ```sh
 ansible-playbook playbooks/server-start-dev-containers.yml -K   # make up on one, as root

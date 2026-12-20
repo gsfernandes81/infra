@@ -2,7 +2,7 @@
 
 **Pending owner cutover.** The last recorded installation is the Claude Sessions hub.
 These instructions describe its replacement. One image runs as `dev` (1001:1001).
-The optional Cloudflare connector is the only sidecar. No host ports,
+A GitHub App sidecar refreshes credentials. Cloudflare is optional. No host ports,
 fleet keys, container engine or Docker socket. The Docker CLI is for `compose config`.
 
 ## Working in a repo
@@ -35,7 +35,7 @@ to keep shell approval prompts. The image supplies `opencode.json`; the `dev-con
 Inside `ssh dev`:
 
 ```fish
-gh auth login --hostname github.com --git-protocol https --web
+gh api installation/repositories --jq '.repositories[].full_name'
 dev-setup
 opencode auth login
 ```
@@ -53,19 +53,19 @@ integration tests out of this workspace. There is no local database.
 |---|---|
 | `infra` | Ansible and collections, Compose, shell and editor tools |
 | `or3` | just, pytest, Playwright and Chromium, `.env`, vessel SSH |
-| `destiny-director` | `.env`, database clients, jemalloc, Railway CLI |
+| `destiny-director` | `.env`, database clients, jemalloc |
 | `dossier` | driver group, extras, LLVM, clang, Rust and musl targets |
 | `nibbles` | lint and mutants groups, `.githooks`, sibling `bewitch` and `zwana-quota` checkouts |
 | `ionic-traces` | Python 3.12 alongside the image's 3.13 |
 | `claude-sessions` | Rust, rustfmt, clippy, rust-analyzer and cargo-mutants for source work only |
 
-Railway CLI settings persist in a new `dev-railway` volume. Preserve the
-unmounted `destiny-director_dd-railway` volume for rollback. The old dev
+Keep `destiny-director_dd-railway` unmounted for rollback. The old dev
 Postgres data is disposable.
 
 **One trust boundary.** Any process as `dev` can read both project environments,
-the vessel identity and the GitHub and OpenCode logins. Review changes before
-running them. The GitHub App key, or3 deploy key and tunnel credential stay
+the vessel identity, OpenCode login and a GitHub token writable across all
+[nine repos](repos). Git and `gh` read each renewal automatically. Avoid
+personal GitHub logins. The App key, or3 deploy key and tunnel credential stay
 out of the workspace. `invective` and old Claude/Pi state are left on disk,
 unmounted. There is no menu, offloader, agent relay or automatic session resume.
 
@@ -79,6 +79,12 @@ Use a separate `ssh one` terminal. Keep the old commit, images, `.env`, keys
 and volumes until both SSH routes and a real OpenCode session have passed.
 Never use `down -v`, prune volumes or run the two layouts together.
 
+Before cutover, check the existing GitHub App installation includes every
+repo in `dev/repos`. Grant Contents, Pull requests and Issues **write**;
+Actions, Checks and Commit statuses **read**. The workspace token excludes
+Workflows and Administration. Enable branch protection on `destiny-director`
+before granting access. Keep independent clones on Termux and Windows current.
+
 1. Before changing the host checkout, finish active sessions, check each repo
    for unpushed work and linked worktrees, and back up the non-disposable volumes and
    any work outside them. Absolute worktree paths under the old `/workspace`
@@ -88,7 +94,8 @@ Never use `down -v`, prune volumes or run the two layouts together.
    file to run `sudo docker compose down` without volume removal. Pull the
    reviewed commit with `git pull --ff-only` and confirm `git rev-parse HEAD`.
    Keep the existing `.env` for rollback. Compare its **names** to `.env.example`.
-   `HUB_SECRETS` must contain `authorized_keys` and, for the `tunnel` profile,
+   Retain `HUB_GITHUB_APP_ID`. `HUB_SECRETS` must contain `authorized_keys`,
+   `github-app.pem` and, for the `tunnel` profile,
    `tunnel.json`; `OR3_SECRETS` needs `authorized_keys` and `id_ed25519_or3ecr_m`.
    Use absolute paths and files readable by group 1001 (0640). Check the
    tunnel ID is set. `make check` refuses even stopped old project containers.
@@ -103,9 +110,8 @@ Never use `down -v`, prune volumes or run the two layouts together.
    `readlink /workspace/destiny-director/.env` gives `/home/dev/.env.d/dd/.env`.
    Once confirmed on `one`, remove the legacy branch in `dev-setup`.
 5. Check `make verify`, both original SSH fingerprints, the first-login steps,
-   the phone forward, and the local client. Verify shell review before relying
-   on it. Check both `.env` links and git status. Only then retire the unused
-   GitHub App credentials and legacy build caches separately.
+   the phone forward, the local client, both `.env` links and git status.
+   Retire legacy build caches separately.
 
 After the old project's `down` and the checks above, in the `ssh one` terminal,
 check the size and link count. Remove only the old dev database if it shows
