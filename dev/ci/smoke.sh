@@ -13,11 +13,11 @@ chmod 644 "$tmp/id_ed25519_or3ecr_m"
 sed -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' \
     -e "s|^\\(.*_SECRETS=\\).*|\\1$tmp|" .env.example > .env
 docker volume create or3-dev_or3-ssh-host
-docker volume create destiny-director_dd-postgres-data
 make up
 make verify
 docker compose exec -T dev bash -eu <<'SH'
 test "$(id -u)" = 1001
+test -w "$HOME/.railway"
 test ! -e /var/run/docker.sock
 for tool in opencode git gh ansible uv just cargo rustc clang llvm-ar railway psql mariadb playwright; do
     command -v "$tool"
