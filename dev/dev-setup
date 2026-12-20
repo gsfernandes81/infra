@@ -1,6 +1,15 @@
 #!/bin/bash
 # Re-running never changes branches or pulls over local work.
+# rollback-env LINK TARGET restores a legacy link and preserves regular files.
 set -euo pipefail
+if [[ ${1:-} == rollback-env ]]; then
+    [[ $# == 2 && $1 != /* ]]
+    link=/workspace/$1
+    [[ $2 == /* ]]
+    test -L "$link" || { echo "$link is not a symlink; move it aside yourself." >&2; exit 1; }
+    test "$(readlink "$link")" == "$2" || ln -sfnT "$2" "$link"
+    exit 0
+fi
 mapfile -t repos < "$(dirname "$0")/repos"
 cd "${DEV_WORKSPACE:-/workspace}"
 export GIT_TERMINAL_PROMPT=0
