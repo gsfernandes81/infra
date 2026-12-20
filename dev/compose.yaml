@@ -11,8 +11,6 @@ services:
     mem_limit: 2048m
     memswap_limit: 6144m
     shm_size: 256m
-    depends_on:
-      dd-postgres: { condition: service_healthy }
     environment:
       GIT_USER_NAME: ${GIT_USER_NAME:?set GIT_USER_NAME in dev/.env}
       GIT_USER_EMAIL: ${GIT_USER_EMAIL:?set GIT_USER_EMAIL in dev/.env}
@@ -38,6 +36,7 @@ services:
       - dev-config:/home/dev/.config
       - dev-share:/home/dev/.local/share
       - dev-state:/home/dev/.local/state
+      - dev-railway:/home/dev/.railway
       - hub-state:/home/dev/.hub
       - or3-ssh-host:/home/dev/.ssh-host
       # Mount individual inputs. The old App key and or3 deploy key stay outside.
@@ -88,25 +87,6 @@ services:
       start_period: 30s
     mem_limit: 128m
 
-  dd-postgres:
-    image: postgres:17-alpine
-    container_name: dd-postgres
-    restart: "no"
-    networks:
-      dev:
-        aliases: [postgres]
-    environment:
-      POSTGRES_USER: kyber
-      POSTGRES_PASSWORD: kyber
-      POSTGRES_DB: kyber
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U kyber -d kyber"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    volumes:
-      - dd-postgres-data:/var/lib/postgresql/data
-
 networks:
   dev:
 
@@ -114,9 +94,9 @@ volumes:
   dev-config:
   dev-share:
   dev-state:
+  dev-railway:
   hub-state:
   or3-ssh-host: { name: or3-dev_or3-ssh-host, external: true }
-  dd-postgres-data: { external: true, name: destiny-director_dd-postgres-data }
   infra-workspace:
   or3-workspace:
   dd-workspace:

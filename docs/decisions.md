@@ -574,6 +574,12 @@ verification on `one`; permanent CI covers fresh setup and reruns.
 Nibbles' pre-push hook runs its tests on new clones where setup enables it.
 The phone updates its editable checkout only when it pulls.
 
+**2026-12-20:** The owner deferred live bot runs. Drop the dev Postgres
+service so its health and data volume cannot hold up SSH to every repo.
+Keep the old database and Railway volumes offline for rollback. Start
+Railway with fresh persistent settings because the workspace is shared.
+Each Python project supplies pytest through its lockfile.
+
 **Decided 2026-10-25**, the owner's three calls on `plans/dev-pool.md` (retired). **Built 2026-10-26 on a branch and not yet on the fleet** (*The hub, as built* below). Until the owner brings it up, every row it marks ⚠︎ above still describes the boxes.
 
 - **One compose file in `infra` for every dev container**, the hub and the sidecar, so starting, stopping and limiting them is one place. This reverses *Claude dev containers stay in their own app repos*, knowingly: `make dev` from a fresh app clone stops being the way in. The child repos keep their own Dockerfiles; the compose file builds them from ~~an absolute checkout path in its `.env`, never `..` (Repo invariants)~~ — ⚠︎SUPERSEDED 2026-10-27: from each repo's GitHub URL (*The hub, as built*, below).

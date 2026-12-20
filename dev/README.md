@@ -2,7 +2,7 @@
 
 **Pending owner cutover.** The last recorded installation is the Claude Sessions hub.
 These instructions describe its replacement. One image runs as `dev` (1001:1001).
-Postgres and the optional Cloudflare connector are the only sidecars. No host ports,
+The optional Cloudflare connector is the only sidecar. No host ports,
 fleet keys, container engine or Docker socket. The Docker CLI is for `compose config`.
 
 ## Working in a repo
@@ -47,17 +47,23 @@ project into its own `.venv` from `uv.lock`. Run it again after lockfile or imag
 changes. It never updates an existing branch. A fresh `nibbles` clone gets its
 recommended pre-push tests. The phone updates its editable checkout with
 `git pull`. Subsequent setup runs leave hook settings alone. Run Ansible checks from `infra/ansible`
-so they pick up the current checkout. Start bots and tests by hand.
+so they pick up the current checkout. Run Python tests with the project's
+locked pytest, e.g. `uv run pytest`. Keep live bot runs and database-backed
+integration tests out of this workspace. There is no local database.
 
 | `/workspace/` checkout | What the image or setup provides |
 |---|---|
 | `infra` | Ansible and collections, Compose, shell and editor tools |
 | `or3` | just, pytest, Playwright and Chromium, `.env`, vessel SSH |
-| `destiny-director` | `.env`, `postgres` network alias, database clients, jemalloc, Railway CLI |
+| `destiny-director` | `.env`, database clients, jemalloc, Railway CLI |
 | `dossier` | driver group, extras, LLVM, clang, Rust and musl targets |
 | `nibbles` | lint and mutants groups, `.githooks`, sibling `bewitch` and `zwana-quota` checkouts |
 | `ionic-traces` | Python 3.12 alongside the image's 3.13 |
 | `claude-sessions` | Rust, rustfmt, clippy, rust-analyzer and cargo-mutants for source work only |
+
+Railway CLI settings persist in a new `dev-railway` volume. The previous
+`destiny-director_dd-railway` and `destiny-director_dd-postgres-data` volumes
+stay unmounted. Preserve them for rollback.
 
 **One trust boundary.** Any process as `dev` can read both project environments,
 the vessel identity and the GitHub and OpenCode logins. Review changes before
@@ -92,7 +98,7 @@ Never use `down -v`, prune volumes or run the two layouts together.
    playbooks/server-deploy-compose.yml -e deployment=dev -K`. Review the plan.
    The first build compiles cargo-mutants and downloads Chromium. For direct
    operation on `one`, see `make help` in `dev/`. Use `make shell` if the
-   tunnel is down. A cold boot leaves the workspace and database stopped.
+   tunnel is down. A cold boot leaves the workspace stopped.
 4. During first login, `dev-setup` redirects only `.env` symlinks pointing at
    `/home/dev/.env.d/.env`. The two volumes retain their contents. Verify
    `readlink /workspace/or3/.env` gives `/home/dev/.env.d/or3/.env` and
@@ -112,6 +118,6 @@ Confirm both original SSH routes. Never reset the host's main branch.
 
 For a **fresh** host only, provision the edge with `server-create-dev-container.yml`
 and the phone hostname with `-e container=or3-dev -e via_hub=true`. Supply the
-or3 inputs above and create external volumes `or3-dev_or3-ssh-host` and
-`destiny-director_dd-postgres-data` once. On an existing host a missing volume
+or3 inputs above and create the external `or3-dev_or3-ssh-host` volume
+once. On an existing host a missing volume
 is a recovery issue. Client aliases and tokens come from `client-home-ssh-config.yml`.

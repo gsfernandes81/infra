@@ -137,7 +137,7 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_LINK_MODE=copy \
     PLAYWRIGHT_BROWSERS_PATH=/opt/playwright RAILWAY_NO_AUTO_UPDATE=1
 RUN uv python install 3.12 --no-bin \
-    && pip install --no-cache-dir rust-just==1.59.0 pytest==9.1.1 playwright==1.62.0 \
+    && pip install --no-cache-dir rust-just==1.59.0 playwright==1.62.0 \
     && playwright install --with-deps chromium-headless-shell \
     && chmod -R a+rX /opt/playwright /opt/uv-python \
     && rm -rf /var/lib/apt/lists/* /root/.cache/uv
@@ -172,7 +172,7 @@ USER dev
 WORKDIR /workspace
 # Docker seeds empty volumes with the mountpoint's ownership.
 RUN mkdir -p infra or3 destiny-director dossier nibbles ionic-traces claude-sessions bewitch zwana-quota \
-    && mkdir -p ~/.config ~/.local/share ~/.local/state ~/.hub ~/.ssh-host ~/.ssh/cp ~/.env.d/dd ~/.env.d/or3 \
+    && mkdir -p ~/.config ~/.local/share ~/.local/state ~/.railway ~/.hub ~/.ssh-host ~/.ssh/cp ~/.env.d/dd ~/.env.d/or3 \
     && chmod 700 ~/.ssh ~/.hub ~/.ssh-host ~/.env.d \
     && cargo mutants --version && rustc --version && just --version
 CMD ["entrypoint.sh"]
