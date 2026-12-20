@@ -5,7 +5,7 @@
 # This is dev/README.md § *Four copies of this* built: the ~700 lines that dd-dev,
 # ds-dev, or3-dev and infra-dev agreed on, in one place. Debian trixie slim (glibc 2.41
 # since 2026-09-21; bookworm and its 2.36 before that), Node + Claude Code (with the agent
-# view off by baked managed settings), gh, zmx (what a slot lives in), opencode, Helix
+# view off by baked managed settings), gh, zmx (what a slot lives in), pi, Helix
 # and the language servers it and Claude Code use, the everyday CLI tools (ripgrep, fd, jq,
 # yq …), uv with ruff and ty, sshd, fish, the dev user, the entrypoint and every dotfile, and
 # the two mountpoints claude-sessions arrives through from the hub. A repo's own dev/Dockerfile becomes a FROM line
@@ -186,8 +186,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # BASE_TAG, in one commit, then the deploy. The new version reaches a container only when
 # that container is recreated on the new base. Nothing moves underneath a running one.
 #
-# THE NPM PREFIX STAYS OWNED BY dev, as it was when the updater needed to rewrite it. opencode
-# lives here too, and a root-owned prefix is a change of its own for another day.
+# THE NPM PREFIX STAYS OWNED BY dev, as it was when the updater needed to rewrite it. pi's
+# packages live here too, and a root-owned prefix is a change of its own for another day.
 # The ceiling above is what stops a dev-owned prefix from becoming a back door to a newer
 # claude.
 #
@@ -204,7 +204,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # `claude`. Now a native install there that is newer than the pin refuses to start (the
 # ceiling above), which `make verify` shows as a `claude` line that is not the pin.
 #
-# NODE AND NPM STAY IN THIS IMAGE: opencode's launcher runs on Node, and the claude-code package's postinstall
+# NODE AND NPM STAY IN THIS IMAGE: pi runs on Node, and the claude-code package's postinstall
 # is a Node script. The `claude` it installs is a native binary that does not run on Node.
 #
 # THE START NEEDS NO NETWORK, which is the rule the baked collections and the baked
@@ -368,43 +368,122 @@ RUN npm install -g \
 # pinned there by digest. An inert 37 MB binary on a deprecation clock was all that was
 # left of it here, so it went too.
 
-# ── opencode: a second agent harness, run by hand from a shell (owner, 2026-12-19) ──
-# sst/opencode (opencode.ai), which replaced pi here. It is not a claude-sessions slot yet: the
-# menu has a key for claude and none for it, so it runs from the menu's `s` shell, unmanaged
-# (a dropped connection ends it, and the offloader never sees it). dev/README.md § opencode is
-# how it is used and its row in docs/decisions.md is why it is built this way.
+# ── pi: a second agent harness, run as a slot by claude-sessions (owner, 2026-10-30) ──
+# earendil-works/pi (pi.dev). The menu starts it with `p` (claude-sessions 0.10.0), and the
+# entrypoint links the extension that binds the slot. Its model is qwen/qwen3.8-flash over
+# OpenRouter, with the key read from the file the hub mounts at /run/github/openrouter-key and
+# never from the environment (pi-models.json). dev/README.md § pi is how it is used, and its
+# row in docs/decisions.md is why it is built this way.
 #
 # VERSION-PINNED FROM npm INTO /opt/npm-global, beside the language servers, and bumped by a
-# rebuild. The package is a launcher: the binary is the `opencode-linux-<arch>` optional
-# dependency, which npm picks by CPU and libc. `--ignore-scripts` keeps every install script
-# out of the tree, and the launcher refuses to start until its postinstall.mjs has put that binary
-# at bin/opencode.exe. The RUN does that one copy itself instead of running the script, which
-# also runs the binary and, when that fails, goes to the network and then fails the build: under
-# QEMU on the arm64 leg a binary that will not run would stop the whole base. The version is a
-# readout in the build check below, as claude's is, not a gate. The tree is chowned
-# back to dev afterwards because the prefix is dev's (the node block says why).
+# rebuild. PI_SKIP_VERSION_CHECK stops it asking pi.dev for a newer one at every start.
+# --ignore-scripts costs nothing at 1.4.0: the only install scripts in its tree are a version
+# warning in protobufjs and a no-op echo in @google/genai. The tree is chowned back to dev
+# afterwards because the prefix is dev's (the node block says why it stays so).
 #
-# NO NETWORK AT START, NO SELF-UPDATE. OPENCODE_DISABLE_AUTOUPDATE stops it replacing itself,
-# and OPENCODE_DISABLE_LSP_DOWNLOAD stops it fetching unpinned language servers: the base already
-# carries the ones this fleet uses.
+# STATE ON THE VOLUME, PACKAGES IN THE IMAGE. PI_CODING_AGENT_DIR puts pi's agent dir in
+# ~/.local/share/pi, which every child mounts a volume over, so sessions survive a recreate. The
+# packages cannot live there: a volume shows the image's content only while it is empty, so a
+# package bump would never reach a container that had started once. `pi install` writes them
+# to <agent dir>/npm and offers no other place, so the build installs them with the agent dir
+# pointed at /opt/pi/seed, and the entrypoint links <agent dir>/npm to /opt/pi/seed/npm.
+# /opt/pi/seed/LAYOUT names that directory for it (packages_dir=npm).
+# PI_PACKAGE_DIR IS NOT THE SWITCH FOR THIS, although its name reads like one: it moves pi's OWN
+# install (its package.json, themes and docs), and pointed anywhere else it leaves pi without
+# them. Read from pi 1.4.0's config.js and package-manager.js.
 #
-# THE CONFIG IS WRITTEN AT EVERY START, by the entrypoint, to OPENCODE_CONFIG. A provider's key
-# is read from a file the hub mounts at /run/github (openrouter-key, opencode-go-key), never from
-# the environment, and opencode fails the WHOLE config on a `{file:...}` that does not exist, so
-# the entrypoint names only the key files that are there: a missing key leaves its provider to
-# the owner's own login instead of stopping opencode. OPENCODE_CONFIG is merged under a repo's
-# own opencode.json, and the owner's logins (OpenAI's included) are in auth.json under
-# ~/.local/share/opencode, on the volume, which no start touches. Permissions are opencode's own
-# defaults, the owner's call: the container is the boundary.
-ENV OPENCODE_CONFIG=/home/dev/.config/opencode/infra.json \
-    OPENCODE_DISABLE_AUTOUPDATE=1 \
-    OPENCODE_DISABLE_LSP_DOWNLOAD=1
-RUN npm install -g --ignore-scripts opencode-ai@1.19.6 \
-    && d="${NPM_CONFIG_PREFIX}/lib/node_modules/opencode-ai" \
-    && b="$(find "$d" -path '*/node_modules/opencode-linux-*' -path '*/bin/opencode' -not -path '*musl*' -not -path '*baseline*' | head -n 1)" \
-    && test -n "$b" && cp "$b" "$d/bin/opencode.exe" && chmod 755 "$d/bin/opencode.exe" \
+# THE SEED is what the entrypoint copies into the agent dir: settings.json, into which each
+# `pi install` below appends its package in install order, models.json, and the two extension
+# configs. The package list is put back at every start and the rest only when absent; the
+# entrypoint says which. tuiMode is regular because pi's default, fullscreen, takes the
+# alternate screen and turns on mouse tracking, the pair that broke scrolling over ssh from the
+# phone for Claude Code (claude-sessions issue #8). defaultProjectTrust is never, so pi skips a
+# repo's .pi/ without asking: a trusted .pi/ could carry a gate config that replaces this one
+# and packages that pi would install unpinned at start. The base's own packages and skills come
+# from the agent dir, which project trust does not govern, so `never` leaves them all loaded.
+#
+# THE PACKAGES, each pinned here; npm resolves their own dependencies once, in this layer:
+#   pi-permission-classifier and @gotgenes/pi-permission-system, the judge and the gate. The
+#     judge installs FIRST: pi runs session_start in package order, the gate announces itself
+#     from its own session_start, and a judge listed after it misses that and joins only after
+#     the first turn.
+#     The gate's config turns the judge on by naming it in authorizerChain. Reads are allowed,
+#     and writes and edits under /workspace outside a .git; any other write, bash and every
+#     other tool ask, and the judge answers, except the hub's own CLI (below the COPY of the
+#     gate's config), the force and mirror pushes the gate denies by rule, and writes under
+#     pi's own directory, denied on path_write, which also sees where a link resolves. The judge runs on the session model
+#     and answers allow or deny only: an uncertain answer denies, and so does a failure, at
+#     once and with its reason, so no call waits on a prompt. The gate's 30 s prompt timeout is
+#     a backstop for an ask the judge never saw. The skills' real directory,
+#     /opt/claude-sessions/skills, is readable too.
+#   cc-safety-net: fixed blocks on rm -rf, force-push, curl | sh and reads of secrets.
+#   pi-subagents, pi-web-access and @nredd/pi-dev-tools.
+#   pi-lens, diagnostics after edits. Its ast-grep binary arrives as an npm platform package
+#     (@ast-grep/cli-linux-arm64-gnu or -x64-gnu) that @ast-grep/cli pins exactly, so npm's
+#     registry integrity hash is the pin; the postinstall only links it into place. At run time
+#     pi-lens would also fetch linters and language servers from GitHub releases into
+#     ~/.pi-lens, unpinned and unhashed. PI_LENS_DISABLE_TOOL_INSTALL and
+#     PI_LENS_DISABLE_LSP_INSTALL stop that, and it uses what this image already carries.
+#   pi-powerline-footer, in plain characters (POWERLINE_NERD_FONTS=0 and the ascii preset)
+#     because Termux's default font has no Nerd Font glyphs. Auto follow-up and working vibes
+#     are off; both send what you type to a model outside the session's.
+#   pi-themes, so /theme can match the terminal. The built-in dark stays the default.
+#
+# ROOT-OWNED, /opt/pi and all of it, unlike the npm tree: the gate's code and the seed it is
+# restored from are what an agent in the session should not be able to edit. A package bump is
+# a rebuild, as pi's own is.
+ENV PI_CODING_AGENT_DIR=/home/dev/.local/share/pi \
+    PI_SKIP_VERSION_CHECK=1 \
+    PI_LENS_DISABLE_TOOL_INSTALL=1 \
+    PI_LENS_DISABLE_LSP_INSTALL=1 \
+    POWERLINE_NERD_FONTS=0
+RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.4.0 \
     && npm cache clean --force \
-    && chown -R "${USER_UID}:${USER_GID}" /opt/npm-global
+    && chown -R "${USER_UID}:${USER_GID}" /opt/npm-global \
+    && if grep -rqF 'qwen/qwen3.8-flash' "${NPM_CONFIG_PREFIX}/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle"; then \
+         echo "pi's built-in OpenRouter list carries qwen/qwen3.8-flash; pi-models.json repeats it unchanged"; \
+       else \
+         echo "pi's built-in OpenRouter list lacks qwen/qwen3.8-flash; pi-models.json is what defines it"; \
+       fi
+COPY pi-settings.json /opt/pi/seed/settings.json
+# A throwaway HOME, so npm's cache and logs land nowhere the image keeps. PI_OFFLINE keeps pi's
+# own catalogue refresh out of a build; the installs are explicit and still run. The modes are
+# set in THIS layer: a chmod in a later one copies every file it touches up into that layer, and
+# the package tree is some 300 MB. The smoke test reads the layer sizes back.
+RUN set -eux; \
+    export HOME=/tmp/pi-build-home PI_CODING_AGENT_DIR=/opt/pi/seed PI_OFFLINE=1; \
+    for p in \
+        npm:pi-permission-classifier@0.6.0 npm:@gotgenes/pi-permission-system@42.0.0 \
+        npm:cc-safety-net@2.7.0 npm:pi-subagents@0.84.0 npm:pi-web-access@0.46.0 \
+        npm:pi-lens@4.4.7 npm:@nredd/pi-dev-tools@0.7.0 \
+        npm:pi-powerline-footer@0.22.0 npm:pi-themes@1.0.1; do \
+      pi install "$p" || exit 1; \
+    done; \
+    test -n "$(ls -A /opt/pi/seed/npm/node_modules)"; \
+    test -x /opt/pi/seed/npm/node_modules/@ast-grep/cli/ast-grep; \
+    python3 -c 'import json; p = json.load(open("/opt/pi/seed/settings.json"))["packages"]; assert len(p) == 9 and p[0].startswith("npm:pi-permission-classifier@"), p'; \
+    pi list; \
+    rm -rf /tmp/pi-build-home; \
+    chmod -R a+rX /opt/pi
+COPY pi-models.json /opt/pi/seed/models.json
+# The gate's config allows `claude-sessions keepalive` outright, after the bash catch-all so
+# last-match-wins keeps it allowed: the keepalive skill runs it, and a judge and a prompt on each
+# run would make it unusable. The file's schema takes no comment field, so the reason is here.
+COPY pi-permission-system.json /opt/pi/seed/extensions/pi-permission-system/config.json
+COPY pi-permission-classifier.json /opt/pi/seed/extensions/pi-permission-classifier/config.json
+# Parsed here, as the managed settings are, because each is hand-edited and none of them says
+# much when it is malformed: the gate falls back to asking for everything, and the judge
+# registers nothing.
+RUN for f in /opt/pi/seed/settings.json /opt/pi/seed/models.json \
+             /opt/pi/seed/extensions/pi-permission-system/config.json \
+             /opt/pi/seed/extensions/pi-permission-classifier/config.json; do \
+         python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$f" || exit 1; done \
+    && printf 'packages_dir=npm\n' > /opt/pi/seed/LAYOUT \
+    && chmod a+rX /opt/pi/seed/extensions /opt/pi/seed/extensions/pi-permission-system \
+        /opt/pi/seed/extensions/pi-permission-classifier \
+    && chmod a+r /opt/pi/seed/settings.json /opt/pi/seed/models.json /opt/pi/seed/LAYOUT \
+        /opt/pi/seed/extensions/pi-permission-system/config.json \
+        /opt/pi/seed/extensions/pi-permission-classifier/config.json
 
 # Create the dev user at the HOST owner's uid/gid, passed by the Makefile as build
 # args (`make base`; the published base bakes 1001), so what it shares with the host — the
@@ -686,20 +765,20 @@ WORKDIR /workspace
 # found the same mistake in the hub on 2026-10-27.
 RUN mkdir -p /home/dev/.claude /home/dev/.config/gh /home/dev/.config/fish \
         /home/dev/.ssh-host /home/dev/.ssh/cp /home/dev/.local/share /home/dev/.local/bin \
-        /home/dev/.screen /home/dev/.env.d /home/dev/.config/opencode \
+        /home/dev/.screen /home/dev/.env.d /home/dev/.local/share/pi \
     && chmod 700 /home/dev/.ssh-host /home/dev/.ssh /home/dev/.ssh/cp \
         /home/dev/.screen /home/dev/.env.d
 
 # THE BUILD'S OWN CHECK THAT THE NPM PREFIX IS STILL dev's, run as `dev` because that is
 # the account whose answer counts. Until 2026-11-01 this guarded Claude Code's self-update;
-# Claude Code is pinned now, and the prefix stays dev-owned for opencode's tree (the node block
+# Claude Code is pinned now, and the prefix stays dev-owned for pi's tree (the node block
 # says why). A missing chown, a child that re-roots the prefix, a future npm that lays the
 # tree out differently: each one lands here.
 #
-# `claude --version` and `opencode --version` beside it are READOUTS, not checks. The pin's fatal
+# `claude --version` and `pi --version` beside it are READOUTS, not checks. The pin's fatal
 # version test is in the node block, and it runs under QEMU on dev-base.yml's arm64 leg
-# without trouble (run 41173976184, 2026-10-31, printed 2.1.311 on both legs). opencode's stays
-# non-fatal: a container that really did get a broken opencode says so at its first start, in
+# without trouble (run 41173976184, 2026-10-31, printed 2.1.311 on both legs). pi's stays
+# non-fatal: a container that really did get a broken pi says so at its first start, in
 # the boot log and in `make verify`.
 #
 # Pointed at a throwaway CLAUDE_CONFIG_DIR: /home/dev/.claude is a volume mountpoint in
@@ -711,9 +790,9 @@ RUN test -w "${NPM_CONFIG_PREFIX}/lib/node_modules" \
     && { HOME=/home/dev CLAUDE_CONFIG_DIR=/tmp/claude-build-check claude --version \
          || echo "WARNING: claude did not answer --version in this build (QEMU on the arm64 leg?) — the prefix is writable, so the build stands; check the container's boot log"; } \
     && rm -rf /tmp/claude-build-check \
-    && { HOME=/home/dev opencode --version \
-         || echo "WARNING: opencode did not answer --version in this build; check the container's boot log"; } \
-    && rm -rf /home/dev/.local/share/opencode /home/dev/.cache/opencode /home/dev/.local/state/opencode
+    && { HOME=/home/dev PI_CODING_AGENT_DIR=/tmp/pi-build-check pi --version \
+         || echo "WARNING: pi did not answer --version in this build; check the container's boot log"; } \
+    && rm -rf /tmp/pi-build-check
 
 # The in-container sshd: port 2222, non-root, key-only, no forwarding.
 COPY --chown=${USER_UID}:${USER_GID} sshd_config /home/dev/sshd_config
@@ -735,5 +814,8 @@ COPY --chown=${USER_UID}:${USER_GID} config.fish /home/dev/.config/fish/config.f
 COPY --chown=${USER_UID}:${USER_GID} login.sh /home/dev/login.sh
 
 COPY --chown=${USER_UID}:${USER_GID} entrypoint.sh /home/dev/entrypoint.sh
+# Sourced by it, from beside it: the functions that seed pi's agent dir, in a file of their
+# own so dev/test_entrypoint_pi.sh can call them without running the entrypoint.
+COPY --chown=${USER_UID}:${USER_GID} pi-seed.sh /home/dev/pi-seed.sh
 
 CMD ["bash", "/home/dev/entrypoint.sh"]
