@@ -79,7 +79,7 @@ A dump named this way counts towards the three the play keeps, so the next redep
 
 Check `sudo docker ps -a --filter label=com.docker.compose.project=dev` first. If `dev-hub` is present the old project is still installed. Use the matching checkout; do not bring up both layouts on the same volumes. See the [cutover and rollback](../dev/README.md).
 
-After cutover, from an independent `ssh one` session, `cd ~/infra/dev` and `sudo docker compose start` bring existing containers back after reboot. Check `make status` and `make verify`. Use `make shell` if the tunnel is down. If a container is missing, use the deploy play after checking the volumes. Preserve all workspace, env, SSH identity, database, config, state and share volumes. The workspace has no fleet credentials.
+After cutover, from an independent `ssh one` session, `cd ~/infra/dev` and `sudo docker compose start` bring existing containers back after reboot. Check `make status` and `make verify`. Use `make shell` if the tunnel is down. If a container is missing, use the deploy play after checking the volumes. Preserve all workspace, env, SSH identity, Railway, config, state and share volumes. The retired dev database is disposable. The workspace has no fleet credentials.
 
 ## The mount trap
 
