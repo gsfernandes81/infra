@@ -596,6 +596,10 @@ The owner accepts unprotected private history on GitHub Free: Termux and
 Windows retain fetched commits. Protect `destiny-director` before cutover
 because pushes can deploy it.
 
+**2026-12-20:** The owner accepts an all-repository App installation with
+the workspace token limited to `dev/repos`, and confirmed force-push
+protection on `destiny-director`. Ordinary pushes can still deploy.
+
 **Decided 2026-10-25**, the owner's three calls on `plans/dev-pool.md` (retired). **Built 2026-10-26 on a branch and not yet on the fleet** (*The hub, as built* below). Until the owner brings it up, every row it marks ⚠︎ above still describes the boxes.
 
 - **One compose file in `infra` for every dev container**, the hub and the sidecar, so starting, stopping and limiting them is one place. This reverses *Claude dev containers stay in their own app repos*, knowingly: `make dev` from a fresh app clone stops being the way in. The child repos keep their own Dockerfiles; the compose file builds them from ~~an absolute checkout path in its `.env`, never `..` (Repo invariants)~~ — ⚠︎SUPERSEDED 2026-10-27: from each repo's GitHub URL (*The hub, as built*, below).

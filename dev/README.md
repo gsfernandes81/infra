@@ -79,11 +79,9 @@ Use a separate `ssh one` terminal. Keep the old commit, images, `.env`, keys
 and volumes until both SSH routes and a real OpenCode session have passed.
 Never use `down -v`, prune volumes or run the two layouts together.
 
-Before cutover, check the existing GitHub App installation includes every
-repo in `dev/repos`. Grant Contents, Pull requests and Issues **write**;
-Actions, Checks and Commit statuses **read**. The workspace token excludes
-Workflows and Administration. Enable branch protection on `destiny-director`
-before granting access. Keep independent clones on Termux and Windows current.
+The App is installed on all repos. The workspace token covers only `dev/repos`:
+Contents, Pull requests and Issues **write**; Actions, Checks and Commit
+statuses **read**. Keep independent clones on Termux and Windows current.
 
 1. Before changing the host checkout, finish active sessions, check each repo
    for unpushed work and linked worktrees, and back up the non-disposable volumes and

@@ -74,7 +74,7 @@ One line each; each says where its detail is. Struck when closed, deleted at the
 
 **Dev workspace**
 - The historical `server-retire-dev-tunnels.yml` targets `zero`. Do not rerun it against the current workspace.
-- [Shared OpenCode workspace](../dev/README.md): pending owner cutover on `one`. Check App access and `destiny-director` branch protection first.
+- [Shared OpenCode workspace](../dev/README.md): pending owner cutover on `one`.
 
 **Cloudflare**
 - The `Restricted` and `or3-dev` Access applications, carried from the visit's handoff unexamined.
