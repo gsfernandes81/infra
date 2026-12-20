@@ -89,7 +89,7 @@ One line each; each says where its detail is. Struck when closed, deleted at the
 - `microos-sim`: `three` cannot set up its stand-in for `zero`, and `zero` fails both checks for `three`'s snapshot access ([main](https://github.com/gsfernandes81/infra/actions/runs/50176818736), [dev branch](https://github.com/gsfernandes81/infra/actions/runs/50530526691), 2026-12-19).
 - `alpine-sim` still treats `zero` as Alpine after `leap/MOVED`. Its dmcrypt and sudoers checks select Leap files in an OpenRC guest ([main](https://github.com/gsfernandes81/infra/actions/runs/50174762487), [dev branch](https://github.com/gsfernandes81/infra/actions/runs/50530526646), 2026-12-19). Decide whether to retain the old Alpine fixture.
 - Renovate: no PR since 2026-10-25; check it still runs: [#26](https://github.com/gsfernandes81/infra/issues/26).
-- Delete the branches `send-receive`, `three-array-play`, `ci-speed` and `plan-three-send-receive`, and the eleven session worktrees under `.claude/worktrees/` (nine on branches merged into `main`; `send-receive` and `three-array-play` are not merged, so read them first). Remove each by path; prune only entries under `/workspace` that are gone (AGENTS.md § *Git & workflow*).
+- Delete the branches `send-receive`, `three-array-play`, `ci-speed` and `plan-three-send-receive`, and the eleven session worktrees under `.claude/worktrees/` (nine on branches merged into `main`; `send-receive` and `three-array-play` are not merged, so read them first). Remove each by path; prune only entries under `/home/dev/src` that are gone (AGENTS.md § *Git & workflow*).
 - `one`'s dead containerd store: moot now the Alpine card is retired; confirm, then strike.
 
 ### Old labels

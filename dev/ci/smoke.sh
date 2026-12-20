@@ -38,7 +38,9 @@ printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credent
 for tool in opencode git gh ansible uv just cargo rustc clang llvm-ar psql mariadb playwright; do
     command -v "$tool"
 done
-for repo in /workspace/*; do test -w "$repo"; done
+test -d "$HOME/src"
+test -w "$HOME/src"
+test ! -e /workspace
 uv python find 3.12
 python -c 'from playwright.sync_api import sync_playwright
 with sync_playwright() as p:

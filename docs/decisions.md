@@ -609,6 +609,12 @@ OpenCode's own account logins for Go and ChatGPT Pro.
 **⚠︎SUPERSEDED in part 2026-12-20:** Remove the OpenRouter key file wiring.
 OpenRouter uses OpenCode's own `/connect` login, as Go and ChatGPT Pro do.
 
+**2026-12-20:** One fresh `src` volume (`dev_src`) replaces the per-repo
+workspace mounts, mounted at `/home/dev/src`; agents clone repos into it with
+`gh repo clone`. The old per-repo volumes stay on disk, unmounted and untouched
+for audit and rollback, and are deleted only after each is checked for
+unpushed work, worktrees, stashes and untracked files.
+
 **Decided 2026-10-25**, the owner's three calls on `plans/dev-pool.md` (retired). **Built 2026-10-26 on a branch and not yet on the fleet** (*The hub, as built* below). Until the owner brings it up, every row it marks ⚠︎ above still describes the boxes.
 
 - **One compose file in `infra` for every dev container**, the hub and the sidecar, so starting, stopping and limiting them is one place. This reverses *Claude dev containers stay in their own app repos*, knowingly: `make dev` from a fresh app clone stops being the way in. The child repos keep their own Dockerfiles; the compose file builds them from ~~an absolute checkout path in its `.env`, never `..` (Repo invariants)~~ — ⚠︎SUPERSEDED 2026-10-27: from each repo's GitHub URL (*The hub, as built*, below).

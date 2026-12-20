@@ -20,17 +20,9 @@ services:
       start_period: 60s
       timeout: 15s
     volumes:
-      # Keep project and volume names so existing clones, including unpublished work,
-      # appear side by side. Never run the old writers at the same time.
-      - infra-workspace:/workspace/infra
-      - or3-workspace:/workspace/or3
-      - dd-workspace:/workspace/destiny-director
-      - ds-workspace:/workspace/dossier
-      - nibbles-workspace:/workspace/nibbles
-      - ionic-workspace:/workspace/ionic-traces
-      - claude-sessions-workspace:/workspace/claude-sessions
-      - bewitch:/workspace/bewitch
-      - zwana-quota:/workspace/zwana-quota
+      # One fresh checkout volume. The old per-repo workspace volumes are kept
+      # on the host for audit, unmounted; see dev/README.md before removing them.
+      - src:/home/dev/src
       - dd-env:/home/dev/.env.d/dd
       - or3-env:/home/dev/.env.d/or3
       - dev-config:/home/dev/.config
@@ -119,14 +111,6 @@ volumes:
   dev-state:
   hub-state:
   or3-ssh-host: { name: or3-dev_or3-ssh-host, external: true }
-  infra-workspace:
-  or3-workspace:
-  dd-workspace:
-  ds-workspace:
-  nibbles-workspace:
-  ionic-workspace:
-  claude-sessions-workspace:
-  bewitch:
-  zwana-quota:
+  src:
   dd-env:
   or3-env:

@@ -2,7 +2,7 @@
 # Re-running never changes branches or pulls over local work.
 # rollback-env LINK TARGET restores a legacy link and preserves regular files.
 set -euo pipefail
-root=${DEV_WORKSPACE:-/workspace}
+root=${DEV_WORKSPACE:-$HOME/src}
 if [[ ${1:-} == rollback-env ]]; then
     shift
     [[ $# == 2 ]] || { echo "usage: dev-setup rollback-env LINK TARGET" >&2; exit 1; }

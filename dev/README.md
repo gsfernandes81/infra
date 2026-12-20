@@ -9,14 +9,14 @@ fleet keys, container engine or Docker socket. The Docker CLI is for `compose co
 
 ```fish
 ssh dev
-cd /workspace/infra
+cd ~/src/infra
 opencode
 ```
 
 For the local TUI, from the infra checkout on WSL with OpenSSH and OpenCode v2:
 
 ```fish
-dev/opencode-remote /workspace/infra
+dev/opencode-remote /home/dev/src/infra
 ```
 
 The helper opens `ssh -N -L 127.0.0.1:14096:127.0.0.1:4096 dev`, obtains the
@@ -43,8 +43,10 @@ opencode
 Use `/connect` to add provider keys and logins: OpenRouter, **OpenCode** for Go
 and **OpenAI → Sign in with ChatGPT** for Pro. Use `/models` to switch providers.
 
-`dev-setup` clones missing repositories and syncs each Python
-project into its own `.venv` from `uv.lock`. Run it again after lockfile or image
+`~/src` is one Docker volume for all checkouts. Clone into it with `gh`, e.g.
+`cd ~/src && gh repo clone gsfernandes81/infra`; `gh` and `git` both use the
+rotating App token. `dev-setup` clones any missing repository listed in `dev/repos`
+and syncs each Python project into its own `.venv` from `uv.lock`. Run it again after lockfile or image
 changes. It never updates an existing branch. A fresh `nibbles` clone gets its
 recommended pre-push tests. The phone updates its editable checkout with
 `git pull`. Subsequent setup runs leave hook settings alone. Run Ansible checks from `infra/ansible`
@@ -52,7 +54,7 @@ so they pick up the current checkout. Run Python tests with the project's
 locked pytest, e.g. `uv run pytest`. Keep live bot runs and database-backed
 integration tests out of this workspace. There is no local database.
 
-| `/workspace/` checkout | What the image or setup provides |
+| `~/src/` checkout | What the image or setup provides |
 |---|---|
 | `infra` | Ansible and collections, Compose, shell and editor tools |
 | `or3` | just, pytest, Playwright and Chromium, `.env`, vessel SSH |
@@ -62,7 +64,15 @@ integration tests out of this workspace. There is no local database.
 | `ionic-traces` | Python 3.12 alongside the image's 3.13 |
 | `claude-sessions` | Rust, rustfmt, clippy, rust-analyzer and cargo-mutants for source work only |
 
-Keep all old volumes for rollback, including the unmounted Railway and
+The old per-repo checkout volumes are detached from `dev` and kept on the host
+for audit: `dev_infra-workspace`, `dev_or3-workspace`, `dev_dd-workspace`,
+`dev_ds-workspace`, `dev_nibbles-workspace`, `dev_ionic-workspace`,
+`dev_claude-sessions-workspace`, `dev_bewitch` and `dev_zwana-quota`. Check each
+for unpushed work, linked worktrees, stashes and untracked files before removing
+it. Never run `docker compose down -v` or prune volumes while they are kept. To
+inspect one read-only on `one`:
+`sudo docker run --rm -it -v dev_or3-workspace:/mnt:ro --entrypoint sh infra-opencode`.
+Keep all other old volumes for rollback too, including the unmounted Railway and
 Postgres volumes.
 
 **One trust boundary.** Any process as `dev` can read both project environments,
@@ -74,7 +84,7 @@ unmounted. There is no menu, offloader, agent relay or automatic session resume.
 
 The phone still uses `or3-dev-sh` for its `-R 2236:10.1.0.236:22` tunnel.
 That listener accepts no sessions. With the forward up, `ssh or3ecr` from
-`dev` checks the key against `or3/dev/known_hosts.extra`.
+`dev` checks the key against `~/src/or3/dev/known_hosts.extra`.
 
 ## Cutover and rollback
 
@@ -89,7 +99,7 @@ statuses **read**. Keep independent clones on Termux and Windows current.
 1. Before changing the host checkout, finish active sessions, check each repo
    for unpushed work and linked worktrees, and back up all volumes and
    any work outside them. Absolute worktree paths under the old `/workspace`
-   will need repair after moving. Record `git rev-parse HEAD` and `sudo docker
+   volumes will need repair if those checkouts are ever reused. Record `git rev-parse HEAD` and `sudo docker
    compose ps -a` in `~/infra/dev`. Confirm the old compose project is `dev`.
    In each old checkout, record its `.env` target and verify that it points
    into that container's own volume, normally `/home/dev/.env.d/.env`. A
@@ -111,8 +121,8 @@ statuses **read**. Keep independent clones on Termux and Windows current.
    tunnel is down. A cold boot leaves the workspace stopped.
 4. During first login, `dev-setup` redirects only `.env` symlinks pointing at
    `/home/dev/.env.d/.env`. The two volumes retain their contents. Verify
-   `readlink /workspace/or3/.env` gives `/home/dev/.env.d/or3/.env` and
-   `readlink /workspace/destiny-director/.env` gives `/home/dev/.env.d/dd/.env`.
+   `readlink ~/src/or3/.env` gives `/home/dev/.env.d/or3/.env` and
+   `readlink ~/src/destiny-director/.env` gives `/home/dev/.env.d/dd/.env`.
    Once confirmed on `one`, remove the legacy branch in `dev-setup`.
 5. Check `make verify`, both original SSH fingerprints, the first-login steps,
    the phone forward, the local client, both `.env` links and git status.

@@ -6,7 +6,7 @@ Host or3ecr
     IdentitiesOnly yes
     HostKeyAlias or3ecr
     StrictHostKeyChecking yes
-    UserKnownHostsFile /workspace/or3/dev/known_hosts.extra
+    UserKnownHostsFile /home/dev/src/or3/dev/known_hosts.extra
     ControlMaster auto
     ControlPath ~/.ssh/cp/%r@%h:%p
     ControlPersist 10m

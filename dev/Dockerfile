@@ -155,7 +155,7 @@ RUN set -eu; \
     test "$(opencode --version)" = "opencode v${OPENCODE_VERSION}"
 
 RUN groupadd -g 1001 dev && useradd -m -u 1001 -g dev -s /usr/bin/fish dev \
-    && install -d -o dev -g dev /workspace /home/dev/.opencode /home/dev/.opencode/bin \
+    && install -d -o dev -g dev /home/dev/src /home/dev/.opencode /home/dev/.opencode/bin \
     && mv /usr/local/bin/opencode /home/dev/.opencode/bin/ \
     && chown dev:dev /home/dev/.opencode/bin/opencode
 ENV PATH="/home/dev/.opencode/bin:${PATH}"
@@ -163,10 +163,9 @@ COPY sshd_config ssh_config /etc/dev/
 COPY --chmod=755 entrypoint.sh dev-health dev-setup gh /usr/local/bin/
 COPY repos github_token.py /usr/local/bin/
 USER dev
-WORKDIR /workspace
-# Docker seeds empty volumes with the mountpoint's ownership.
-RUN mkdir -p infra or3 destiny-director dossier nibbles ionic-traces claude-sessions bewitch zwana-quota \
-    && mkdir -p ~/.config ~/.local/share ~/.local/state ~/.github-token ~/.hub ~/.ssh-host ~/.ssh/cp ~/.env.d/dd ~/.env.d/or3 \
+WORKDIR /home/dev/src
+# /home/dev/src is seeded above, so an empty src volume inherits dev's ownership.
+RUN mkdir -p ~/.config ~/.local/share ~/.local/state ~/.github-token ~/.hub ~/.ssh-host ~/.ssh/cp ~/.env.d/dd ~/.env.d/or3 \
     && chmod 700 ~/.ssh ~/.hub ~/.ssh-host ~/.env.d \
     && cargo mutants --version && rustc --version && just --version
 CMD ["entrypoint.sh"]
