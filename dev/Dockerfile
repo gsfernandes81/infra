@@ -155,7 +155,10 @@ RUN set -eu; \
     test "$(opencode --version)" = "opencode v${OPENCODE_VERSION}"
 
 RUN groupadd -g 1001 dev && useradd -m -u 1001 -g dev -s /usr/bin/fish dev \
-    && install -d -o dev -g dev /workspace
+    && install -d -o dev -g dev /workspace /home/dev/.opencode /home/dev/.opencode/bin \
+    && mv /usr/local/bin/opencode /home/dev/.opencode/bin/ \
+    && chown dev:dev /home/dev/.opencode/bin/opencode
+ENV PATH="/home/dev/.opencode/bin:${PATH}"
 COPY sshd_config ssh_config /etc/dev/
 COPY opencode.json /opt/dev/
 COPY --chmod=755 entrypoint.sh dev-health dev-setup gh /usr/local/bin/

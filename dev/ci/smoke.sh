@@ -13,6 +13,8 @@ cp "$tmp/client" "$tmp/id_ed25519_or3ecr_m"
 chmod 644 "$tmp/id_ed25519_or3ecr_m"
 openssl genrsa -out "$tmp/github-app.pem" 2048
 chmod 644 "$tmp/github-app.pem"
+echo fixture > "$tmp/openrouter-key"
+chmod 644 "$tmp/openrouter-key"
 cat > compose.override.yaml <<'YAML'
 services:
   github:
@@ -31,6 +33,9 @@ docker compose exec -T dev bash -eu <<'SH'
 test "$(id -u)" = 1001
 test ! -e /var/run/docker.sock
 test ! -e /run/github-app.pem
+test -w "$(dirname "$(command -v opencode)")"
+test -r /run/openrouter-key
+opencode api get /api/config | jq -e 'any(.[]; .info.providers.openrouter.settings.apiKey == "fixture" and (.info | has("permissions") | not))' >/dev/null
 test ! -w "$HOME/.github-token/token"
 printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credential fill | grep -qx 'password=fixture'
 for tool in opencode git gh ansible uv just cargo rustc clang llvm-ar psql mariadb playwright; do

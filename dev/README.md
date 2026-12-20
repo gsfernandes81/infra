@@ -26,8 +26,8 @@ http://127.0.0.1:14096` and closes its own tunnel on exit. The directory is on
 hold the forward open and use that URL with the service's authentication.
 Do not expose the listener on the LAN or put credentials in a URL.
 
-The default is DeepSeek V4 Pro 0813 via OpenRouter. Leave `--auto` off
-to keep shell approval prompts. The image supplies `opencode.json`; the `dev-config`,
+The default is DeepSeek V4 Pro 0813 via OpenRouter. OpenCode uses its own
+permission, update and language-server defaults. The `dev-config`,
 `dev-share` and `dev-state` volumes retain user settings, logins and sessions.
 
 ## First login
@@ -37,10 +37,14 @@ Inside `ssh dev`:
 ```fish
 gh api installation/repositories --jq '.repositories[].full_name'
 dev-setup
-opencode auth login
+opencode
 ```
 
-Select OpenRouter. `dev-setup` clones missing repositories and syncs each Python
+OpenRouter reads the API key from `/run/openrouter-key`. In `/connect`, select
+**OpenCode** for Go and **OpenAI → Sign in with ChatGPT** for Pro. Use `/models`
+to switch providers.
+
+`dev-setup` clones missing repositories and syncs each Python
 project into its own `.venv` from `uv.lock`. Run it again after lockfile or image
 changes. It never updates an existing branch. A fresh `nibbles` clone gets its
 recommended pre-push tests. The phone updates its editable checkout with
@@ -59,8 +63,8 @@ integration tests out of this workspace. There is no local database.
 | `ionic-traces` | Python 3.12 alongside the image's 3.13 |
 | `claude-sessions` | Rust, rustfmt, clippy, rust-analyzer and cargo-mutants for source work only |
 
-Keep `destiny-director_dd-railway` unmounted for rollback. The old dev
-Postgres data is disposable.
+Keep all old volumes for rollback, including the unmounted Railway and
+Postgres volumes.
 
 **One trust boundary.** Any process as `dev` can read both project environments,
 the vessel identity, OpenCode login and a GitHub token writable across all
@@ -84,7 +88,7 @@ Contents, Pull requests and Issues **write**; Actions, Checks and Commit
 statuses **read**. Keep independent clones on Termux and Windows current.
 
 1. Before changing the host checkout, finish active sessions, check each repo
-   for unpushed work and linked worktrees, and back up the non-disposable volumes and
+   for unpushed work and linked worktrees, and back up all volumes and
    any work outside them. Absolute worktree paths under the old `/workspace`
    will need repair after moving. Record `git rev-parse HEAD` and `sudo docker
    compose ps -a` in `~/infra/dev`. Confirm the old compose project is `dev`.
@@ -93,7 +97,7 @@ statuses **read**. Keep independent clones on Termux and Windows current.
    reviewed commit with `git pull --ff-only` and confirm `git rev-parse HEAD`.
    Keep the existing `.env` for rollback. Compare its **names** to `.env.example`.
    Retain `HUB_GITHUB_APP_ID`. `HUB_SECRETS` must contain `authorized_keys`,
-   `github-app.pem` and, for the `tunnel` profile,
+   `github-app.pem`, `openrouter-key` and, for the `tunnel` profile,
    `tunnel.json`; `OR3_SECRETS` needs `authorized_keys` and `id_ed25519_or3ecr_m`.
    Use absolute paths and files readable by group 1001 (0640). Check the
    tunnel ID is set. `make check` refuses even stopped old project containers.
@@ -109,23 +113,11 @@ statuses **read**. Keep independent clones on Termux and Windows current.
    Once confirmed on `one`, remove the legacy branch in `dev-setup`.
 5. Check `make verify`, both original SSH fingerprints, the first-login steps,
    the phone forward, the local client, both `.env` links and git status.
-   Retire legacy build caches separately.
-
-After the old project's `down` and the checks above, in the `ssh one` terminal,
-check the size and link count. Remove only the old dev database if it shows
-zero links. Docker also refuses removal if any container still uses it.
-
-```fish
-sudo docker system df -v | awk '$1 == "destiny-director_dd-postgres-data" {print; unused = ($2 == "0")} END {exit !unused}'
-and sudo docker volume rm destiny-director_dd-postgres-data
-```
 
 For rollback, stop the new project with `sudo docker compose down` from its
 directory. Restore the two old `.env` symlinks from backup (the old containers
 each used `/home/dev/.env.d/.env`), preserving any
-new environment data. If the dev database was removed, the old Compose file
-requires `sudo docker volume create destiny-director_dd-postgres-data` before
-startup. Postgres will initialise an empty database. Use the saved revision in a separate checkout with the
+new environment data. Use the saved revision in a separate checkout with the
 old `.env` at mode 0600 and `sudo docker compose up -d --no-build` there.
 Confirm both original SSH routes. Never reset the host's main branch.
 
