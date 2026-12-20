@@ -118,12 +118,19 @@ statuses **read**. Keep independent clones on Termux and Windows current.
 5. Check `make verify`, both original SSH fingerprints, the first-login steps,
    the phone forward, the local client, both `.env` links and git status.
 
-For rollback, stop the new project with `sudo docker compose down` from its
-directory. In `dev`, run `unlink /workspace/or3/.env` and
-`unlink /workspace/destiny-director/.env`, then link each to its saved target.
-Verify before restarting. This preserves both environment files and any changes
-made through the new links, but an environment edit that changes credentials
-may itself require a rollback. Use the saved revision in a separate checkout with the
+For rollback, inside the running `dev`, use the targets saved before cutover:
+
+```fish
+dev-setup rollback-env or3/.env /home/dev/.env.d/.env
+dev-setup rollback-env destiny-director/.env /home/dev/.env.d/.env
+```
+
+Replace those targets if the recorded links differed. Verify with `readlink`.
+The helper refuses regular files, so an editor-replaced `.env` is not deleted.
+Move such a file aside yourself before rerunning the command. Stop the new
+project with `sudo docker compose down` only after these links are restored.
+An environment edit that changes credentials may itself require a rollback.
+Use the saved revision in a separate checkout with the
 old `.env` at mode 0600 and `sudo docker compose up -d --no-build` there.
 Confirm both original SSH routes. Never reset the host's main branch.
 

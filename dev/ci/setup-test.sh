@@ -30,3 +30,11 @@ if FAIL_REPO=dossier "$setup"; then exit 1; fi
 test "$(wc -l < "$tmp/syncs")" = 10
 grep -qx keep "$DEV_WORKSPACE/or3/.env"
 grep -qx local "$DEV_WORKSPACE/or3/unpublished"
+if "$setup" rollback-env or3/.env "$HOME/.env.d/.env"; then exit 1; fi
+grep -qx keep "$DEV_WORKSPACE/or3/.env"
+ln -sfnT "$HOME/.env.d/or3/.env" "$DEV_WORKSPACE/or3/.env"
+"$setup" rollback-env or3/.env "$HOME/.env.d/.env"
+test "$(readlink "$DEV_WORKSPACE/or3/.env")" = "$HOME/.env.d/.env"
+"$setup" rollback-env or3/.env "$HOME/.env.d/.env"
+test "$(readlink "$DEV_WORKSPACE/or3/.env")" = "$HOME/.env.d/.env"
+if "$setup" rollback-env ../escape "$HOME/.env.d/.env"; then exit 1; fi
