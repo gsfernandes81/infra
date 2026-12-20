@@ -61,9 +61,9 @@ integration tests out of this workspace. There is no local database.
 | `ionic-traces` | Python 3.12 alongside the image's 3.13 |
 | `claude-sessions` | Rust, rustfmt, clippy, rust-analyzer and cargo-mutants for source work only |
 
-Railway CLI settings persist in a new `dev-railway` volume. The previous
-`destiny-director_dd-railway` and `destiny-director_dd-postgres-data` volumes
-stay unmounted. Preserve them for rollback.
+Railway CLI settings persist in a new `dev-railway` volume. Preserve the
+unmounted `destiny-director_dd-railway` volume for rollback. The old dev
+Postgres data is disposable.
 
 **One trust boundary.** Any process as `dev` can read both project environments,
 the vessel identity and the GitHub and OpenCode logins. Review changes before
@@ -82,7 +82,7 @@ and volumes until both SSH routes and a real OpenCode session have passed.
 Never use `down -v`, prune volumes or run the two layouts together.
 
 1. Before changing the host checkout, finish active sessions, check each repo
-   for unpushed work and linked worktrees, and back up the named volumes and
+   for unpushed work and linked worktrees, and back up the non-disposable volumes and
    any work outside them. Absolute worktree paths under the old `/workspace`
    will need repair after moving. Record `git rev-parse HEAD` and `sudo docker
    compose ps -a` in `~/infra/dev`. Confirm the old compose project is `dev`.
@@ -109,10 +109,21 @@ Never use `down -v`, prune volumes or run the two layouts together.
    on it. Check both `.env` links and git status. Only then retire the unused
    GitHub App credentials and legacy build caches separately.
 
+After the old project's `down` and the checks above, in the `ssh one` terminal,
+check the size and link count. Remove only the old dev database if it shows
+zero links. Docker also refuses removal if any container still uses it.
+
+```fish
+sudo docker system df -v | awk '$1 == "destiny-director_dd-postgres-data" {print; unused = ($2 == "0")} END {exit !unused}'
+and sudo docker volume rm destiny-director_dd-postgres-data
+```
+
 For rollback, stop the new project with `sudo docker compose down` from its
 directory. Restore the two old `.env` symlinks from backup (the old containers
 each used `/home/dev/.env.d/.env`), preserving any
-new environment data. Use the saved revision in a separate checkout with the
+new environment data. If the dev database was removed, the old Compose file
+requires `sudo docker volume create destiny-director_dd-postgres-data` before
+startup. Postgres will initialise an empty database. Use the saved revision in a separate checkout with the
 old `.env` at mode 0600 and `sudo docker compose up -d --no-build` there.
 Confirm both original SSH routes. Never reset the host's main branch.
 
