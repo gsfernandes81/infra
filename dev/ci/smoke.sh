@@ -40,6 +40,8 @@ for tool in opencode git gh ansible uv just cargo rustc clang llvm-ar psql maria
 done
 test -d "$HOME/src"
 test -w "$HOME/src"
+test -d "$HOME/.zed_server"
+test -w "$HOME/.zed_server"
 test ! -e /workspace
 uv python find 3.12
 python -c 'from playwright.sync_api import sync_playwright

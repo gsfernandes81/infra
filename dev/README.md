@@ -29,6 +29,9 @@ Do not expose the listener on the LAN or put credentials in a URL.
 Choose models with `/models`. OpenCode uses its own
 permission, update and language-server defaults. The `dev-config`,
 `dev-share` and `dev-state` volumes retain user settings, logins and sessions.
+Zed connects over the existing `dev` SSH alias; its remote server binary is
+cached under `~/.zed_server` on the `zed-binary-download` volume so a container
+recreate does not re-download it.
 
 ## First login
 

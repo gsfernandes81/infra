@@ -165,7 +165,8 @@ COPY repos github_token.py /usr/local/bin/
 USER dev
 WORKDIR /home/dev/src
 # /home/dev/src is seeded above, so an empty src volume inherits dev's ownership.
-RUN mkdir -p ~/.config ~/.local/share ~/.local/state ~/.github-token ~/.hub ~/.ssh-host ~/.ssh/cp ~/.env.d/dd ~/.env.d/or3 \
+# An empty zed-binary-download volume inherits ownership of ~/.zed_server here.
+RUN mkdir -p ~/.config ~/.local/share ~/.local/state ~/.github-token ~/.hub ~/.ssh-host ~/.ssh/cp ~/.env.d/dd ~/.env.d/or3 ~/.zed_server \
     && chmod 700 ~/.ssh ~/.hub ~/.ssh-host ~/.env.d \
     && cargo mutants --version && rustc --version && just --version
 CMD ["entrypoint.sh"]

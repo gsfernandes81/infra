@@ -615,6 +615,18 @@ workspace mounts, mounted at `/home/dev/src`; agents clone repos into it with
 for audit and rollback, and are deleted only after each is checked for
 unpushed work, worktrees, stashes and untracked files.
 
+**2026-12-20:** The dev workspace gets `4096m` of RAM and `8192m` of
+`memswap_limit`, keeping the previous 4G swap cap alongside the raised RAM.
+The owner asked for 4GB so Zed's remote server and language servers can run
+beside OpenCode in the one shared workspace.
+
+**2026-12-20:** Zed's remote server binary persists across container
+recreates in the `zed-binary-download` volume (`dev_zed-binary-download`)
+mounted at `/home/dev/.zed_server`. The image creates that directory owned by
+`dev`, so an empty named volume inherits the ownership and Zed can write to
+it. Version changes still download a new binary; the volume only avoids
+redownloads after a recreate on the same Zed version.
+
 **Decided 2026-10-25**, the owner's three calls on `plans/dev-pool.md` (retired). **Built 2026-10-26 on a branch and not yet on the fleet** (*The hub, as built* below). Until the owner brings it up, every row it marks ⚠︎ above still describes the boxes.
 
 - **One compose file in `infra` for every dev container**, the hub and the sidecar, so starting, stopping and limiting them is one place. This reverses *Claude dev containers stay in their own app repos*, knowingly: `make dev` from a fresh app clone stops being the way in. The child repos keep their own Dockerfiles; the compose file builds them from ~~an absolute checkout path in its `.env`, never `..` (Repo invariants)~~ — ⚠︎SUPERSEDED 2026-10-27: from each repo's GitHub URL (*The hub, as built*, below).

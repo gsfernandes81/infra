@@ -8,8 +8,8 @@ services:
     init: true
     restart: "no"
     networks: [dev]
-    mem_limit: 2048m
-    memswap_limit: 6144m
+    mem_limit: 4096m
+    memswap_limit: 8192m
     shm_size: 256m
     environment:
       GIT_USER_NAME: ${GIT_USER_NAME:?set GIT_USER_NAME in dev/.env}
@@ -28,6 +28,8 @@ services:
       - dev-config:/home/dev/.config
       - dev-share:/home/dev/.local/share
       - dev-state:/home/dev/.local/state
+      # Zed's remote server binary, preserved across container recreates.
+      - zed-binary-download:/home/dev/.zed_server
       - app-token:/home/dev/.github-token:ro
       - hub-state:/home/dev/.hub
       - or3-ssh-host:/home/dev/.ssh-host
@@ -109,6 +111,7 @@ volumes:
   dev-config:
   dev-share:
   dev-state:
+  zed-binary-download:
   hub-state:
   or3-ssh-host: { name: or3-dev_or3-ssh-host, external: true }
   src:
