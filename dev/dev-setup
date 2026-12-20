@@ -6,7 +6,7 @@ export GIT_TERMINAL_PROMPT=0
 for repo in infra or3 destiny-director dossier bewitch zwana-quota nibbles ionic-traces claude-sessions; do
     if [[ ! -e $repo/.git ]]; then
         git clone "https://github.com/gsfernandes81/$repo.git" "$repo"
-        # The phone deploys nibbles from pushes. Enable its pre-push checks once.
+        # Nibbles recommends running its test suites before a push.
         if [[ $repo == nibbles ]]; then
             git -C "$repo" config core.hooksPath .githooks
         fi
@@ -19,7 +19,11 @@ done
 
 link_env() {
     local link=$1/.env target=$HOME/.env.d/$2/.env
-    if [[ ! -L $link && ! -e $link ]]; then
+    # Remove this first branch after both reused workspaces are verified on one.
+    # Each old container mounted its own volume at the same path.
+    if [[ -L $link && $(readlink "$link") == "$HOME/.env.d/.env" ]]; then
+        ln -sfnT "$target" "$link"
+    elif [[ ! -L $link && ! -e $link ]]; then
         ln -s "$target" "$link"
     elif [[ $(readlink "$link" || :) != "$target" ]]; then
         echo "Leaving existing $link untouched; check it before running the app." >&2
