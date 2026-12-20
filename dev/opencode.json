@@ -1,7 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "model": "openrouter/deepseek/deepseek-v4-pro-0813",
-  "plugins": ["opencode-permission-reviewer@2.6.1"],
   "permissions": [
     { "action": "shell", "resource": "*", "effect": "ask" }
   ]

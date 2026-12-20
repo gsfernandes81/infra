@@ -166,7 +166,7 @@ RUN set -eu; \
 RUN groupadd -g 1001 dev && useradd -m -u 1001 -g dev -s /usr/bin/fish dev \
     && install -d -o dev -g dev /workspace
 COPY sshd_config ssh_config /etc/dev/
-COPY opencode.json permission-reviewer.jsonc /opt/dev/
+COPY opencode.json /opt/dev/
 COPY --chmod=755 entrypoint.sh dev-health dev-setup /usr/local/bin/
 USER dev
 WORKDIR /workspace

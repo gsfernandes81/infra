@@ -4,9 +4,7 @@ set -euo pipefail
 umask 077
 cd "$HOME"
 mkdir -p .config/opencode
-for file in opencode.json permission-reviewer.jsonc; do
-    ln -sfnT "/opt/dev/$file" ".config/opencode/$file"
-done
+ln -sfnT /opt/dev/opencode.json .config/opencode/opencode.json
 git config --global user.name "$GIT_USER_NAME"
 git config --global user.email "$GIT_USER_EMAIL"
 git config --global credential.https://github.com.helper '!gh auth git-credential'
