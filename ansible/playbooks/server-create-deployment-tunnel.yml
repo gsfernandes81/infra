@@ -48,8 +48,7 @@
 # ── what it makes ────────────────────────────────────────────────────────────
 #   1. a locally-managed tunnel, named <name>        } _cf-tunnel.yml, shared with
 #   2. a proxied CNAME <name>.<dns_zone>             } _dev-container-tunnel.yml
-#   3. credentials at ~/.<name>-secrets/tunnel.json on the host, 65532:65532 0600 — OUTSIDE
-#      the repo checkout, the same ~/.<name>-secrets convention as the dev containers
+#   3. credentials at ~/.<name>-secrets/tunnel.json on the host, 65532:65532 0600
 #   4. ONLY for `access: browser` (_cf-access-app.yml, once per application): an Access
 #      application on the hostname admitting the addresses in
 #      ~/.config/cloudflare/access-emails, and, with a bypass_path, a second application on
@@ -61,10 +60,7 @@
 #   4b. ONLY when edge.yml names `request_headers`: one Request Header Transform Rule setting
 #      them on requests to the hostname — added or patched by its own `ref`, never by
 #      replacing the zone's list. Calibre-Web needs `X-Scheme: https`; its edge.yml says why.
-#   5. TUNNEL_ID and TUNNEL_CREDENTIALS in the deployment's .env on the host, last. The
-#      sidecar has no shell to read the id out of the credentials (infra-dev's entrypoint
-#      does that), and `tunnel run` needs it, so compose passes ${TUNNEL_ID} — written by
-#      the same run that wrote the credentials, so the two cannot name different tunnels.
+#   5. TUNNEL_ID and TUNNEL_CREDENTIALS in the deployment's .env on the host.
 #
 # EDGE.YML IS THE WHOLE TRUTH about this hostname's Access objects, and this play only
 # adds. So an application on the hostname that edge.yml does not ask for — left over after

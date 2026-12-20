@@ -159,4 +159,4 @@ A backup of the init script, made when the token moved out of it, sat in that di
 
 Do not touch `/boot`, the kernel, the bootloader, `/etc/init.d/cloudflared`, or any bind-mount source under `/media`.
 
-**Never `apk del containerd` on a Docker host.** `docker-engine` depends on the package: `/usr/bin/containerd` and `containerd-shim-runc-v2` are the binaries that dockerd's own containerd and every running container's shim run from. Removing it kills every container at the next start or boot, and the dev containers do not come back on their own. The standalone `containerd` service is unused and is out of the runlevel; the package stays.
+**Never `apk del containerd` on a Docker host.** `docker-engine` depends on the package: `/usr/bin/containerd` and `containerd-shim-runc-v2` are the binaries that dockerd's own containerd and every running container's shim run from. Removing it kills every container at the next start or boot. The standalone `containerd` service is unused and is out of the runlevel; the package stays.

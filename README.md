@@ -92,7 +92,7 @@ Worth knowing without opening either: `ssh-zero.gsrpi.uk` reaches zero's sshd, w
 
 | Host | |
 |---|---|
-| `one` | **8080** qBittorrent (via gluetun) · ~~**7777** ionic-traces~~ — **stopped**, see [`decisions.md`](docs/decisions.md) § *From the management plane* · **8384/22000** syncthing · *the dev containers publish nothing — `ssh dev`, or `make shell` on one* · *send2ereader, calibre-web and garmin-mcp publish nothing — each is reached only through its own tunnel's sidecar* |
+| `one` | **8080** qBittorrent (via gluetun) · ~~**7777** ionic-traces~~ — **stopped**, see [`decisions.md`](docs/decisions.md) § *From the management plane* · **8384/22000** syncthing · *the dev workspace publishes nothing — `ssh dev`, or `make shell` on one* · *send2ereader, calibre-web and garmin-mcp publish nothing — each is reached only through its own tunnel's sidecar* |
 | `zero` | **2283** Immich · **8384/22000** syncthing · *pearl-wallet publishes nothing; its RPC is on the container's own loopback* |
 | `three` | **none published** — `syncthing-three` on host networking (its GUI bound to loopback); **445** `samba`, on host networking, bound to the LAN interfaces and loopback only; the backup pull is a tailnet/ssh + snapper service, not a port. See `deployments/syncthing-three/compose.yaml` and `deployments/samba/smb.conf` |
 | `two` | **none published** — the bot's web UI (8080) and break-glass sshd (2222) exist inside the container and are deliberately not mapped. See the commented `ports:` block in `deployments/destiny-director/compose.yaml` |
@@ -125,7 +125,7 @@ None are in git. `.gitignore` covers `.env`, `*.key`, `qBittorrent.conf`, `*.sql
 | [recovery.md](docs/recovery.md) | It broke, or it rebooted. Start here. |
 | [fleet-inventory.md](docs/fleet-inventory.md) | What is *actually* running, read off the boxes. Generated — never hand-edited. |
 | [management-plane.md](docs/management-plane.md) | How the fleet is managed, and why it is Ansible. |
-| [ssh-clients.md](docs/ssh-clients.md) | Reaching the fleet and the dev containers from a laptop or a phone. The generated `~/.ssh/config` blocks point here. |
+| [ssh-clients.md](docs/ssh-clients.md) | Reaching the fleet and the dev workspace from a laptop or a phone. The generated `~/.ssh/config` blocks point here. |
 | [host-setup.md](docs/host-setup.md) | Building one of these boxes from bare Alpine. |
 | [port-forwarding.md](docs/port-forwarding.md) | The fragile bit. Read before touching the torrents deployment. |
 | [roadmap.md](docs/roadmap.md) | What's next, and the traps waiting in it. |

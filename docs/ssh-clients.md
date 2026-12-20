@@ -1,6 +1,6 @@
 # SSH from a client
 
-How a laptop or a phone reaches this fleet and the dev containers on it, and why each part is shaped the way it is. **The generated blocks in `~/.ssh/config` point here.** They used to carry this reasoning inline, which meant the dev-container explanation was written into every client config once per container — 484 lines to say 130 lines of configuration.
+SSH from the phone or laptop to the fleet and dev workspace.
 
 The configs themselves keep only what you need with a wedged connection in front of you. Everything that is background rather than emergency is here.
 
@@ -25,13 +25,13 @@ Three blocks land in `~/.ssh/config`, each edited in place on re-runs:
 
 Do not hand-edit between the markers. Change the template and re-run — a hand edit survives until the next run and then vanishes, which is the worst of both.
 
-**The marker names the playbook, so renaming a playbook orphans its blocks.** The run after the 2026-08-29 rename found no block under the new marker and inserted a second one *below* the old, which ssh then never read past: on the phone, `ssh infra-dev` kept attaching `abduco` after the template had moved to the door, and that was only the change visible enough to notice — any edit since the rename to a keyword the old block also set reached the file and lost to the block above it. Each play now removes its block under the pre-rename marker (`ssh-client.yml`, `dev-client.yml`) before writing its own, and on the laptop's Windows side also the bare `# BEGIN infra-fleet` the Termux paste file used to carry. The paste file now uses the real marker, so a pasted block is adopted by the next run from WSL rather than shadowing it.
+When renaming a playbook, remove its old SSH block markers first.
 
 ## Ordering: first value wins
 
 `ssh` takes the **first** value it obtains for each keyword, so specific blocks go above wildcards and `Host *` stays last. This is the opposite of `sshd_config`, where `Match` blocks go last, and the two are easy to conflate.
 
-Both playbooks therefore insert **before `Host *`** rather than appending. They used to insert at the top of the file, which is a stronger claim than the requirement and had a cost: the header a human wrote got pushed below the generated blocks, one block deeper per dev container provisioned. If `Host *` is absent the block appends, which is right for a file with no defaults section to lose to.
+Insert managed blocks before `Host *` so defaults cannot override them.
 
 A note that must stay next to `Host *` belongs **inside** that block, indented, not above it — anything above it is separated from it by the next block a playbook inserts.
 
@@ -73,11 +73,11 @@ For a shell if Access is down: `ssh -t one 'cd ~/infra/dev && make shell'`.
 
 Each Pi's ssh hostname sits behind an Access application, `fleet ssh <host>`, and all three link one reusable policy, `fleet ssh service tokens`, which admits each client's own `fleet-<client>` service token. All three were gated on 2026-10-25, one host per run of `server-create-fleet-ssh-access.yml`; `-e host=<host> -e remove=true` opens one again.
 
-**Each box's tunnel alias runs `~/.config/fleet/access-ssh`.** That script loads `~/.config/fleet/token` into the one `cloudflared` it starts, as the dev containers' ProxyCommand does. Without a whole token it prints a warning naming the fix and connects without one. That works on a host not yet gated, and on a gated host Cloudflare refuses with `websocket: bad handshake`, below the warning. The dev containers' ProxyCommand stops instead; the fleet's does not, because a client that has not caught up should still reach a host that is not gated, and this is the way in when everything else is broken.
+**Each box's tunnel alias runs `~/.config/fleet/access-ssh`.** That script loads `~/.config/fleet/token` into the one `cloudflared` it starts. Without a whole token it prints a warning naming the fix and connects without one. That works on a host not yet gated, and on a gated host Cloudflare refuses with `websocket: bad handshake`, below the warning. The dev containers' ProxyCommand stops instead; the fleet's does not, because a client that has not caught up should still reach a host that is not gated, and this is the way in when everything else is broken.
 
 **The token never expires.** Cloudflare's default lifetime is one year, which would shut every client out of every Pi at once, a year after minting. The client play mints with `duration: forever`, reads the token back, and writes no file unless Cloudflare reports `forever`; the server play refuses to admit any fleet token that expires.
 
-On Windows the ProxyCommand is `cf-access-fleet.cmd`, the dev containers' wrapper shape (*Windows has no `sh`*, below). The laptop's `-s24` aliases run the **phone's** copy of the script, so the phone's token is the one the gate sees, and the phone has to have run the client play first.
+On Windows the ProxyCommand is `cf-access-fleet.cmd` (*Windows has no `sh`*, below). The laptop's `-s24` aliases run the **phone's** copy of the script, so the phone's token is the one the gate sees, and the phone has to have run the client play first.
 
 A new client runs `client-home-ssh-config.yml`. If the policy exists, its token joins it in the same run and every gated host admits it at once.
 
@@ -93,7 +93,7 @@ A new client runs `client-home-ssh-config.yml`. If the policy exists, its token 
 
 `two` is an ARM1176 with no AES acceleration, where software AES is both slower and exposed to cache-timing side channels. Ordered, not pinned — AES-GCM stays available, so this rescue path cannot fail closed.
 
-## One host key per box, and per container — not per path
+## SSH host keys
 
 Without a shared `HostKeyAlias`, each route keeps its own `known_hosts` entry. A rarely-used path then has no stored key and simply prompts you to accept whatever it is handed — during a rescue, which is exactly when you are least likely to check.
 
@@ -129,13 +129,13 @@ The `-s24` aliases have the laptop reach the fleet **through the phone**, over a
 
 ## The service token, and where it is allowed to live
 
-`dev` and `or3-dev` — and, until the cutover, every old per-container tunnel — sit behind a Cloudflare Access application admitting service tokens, one per client. The client holds it at `~/.config/<alias>/token`, mode 600, and the `ProxyCommand` sources it:
+`dev` and `or3-dev` each have an Access application. The SSH `ProxyCommand` reads the client token from `~/.config/<alias>/token` (0600):
 
 ```
 ProxyCommand sh -c 'if [ -r ~/.config/<alias>/token ]; then . ~/.config/<alias>/token; exec cloudflared access ssh --hostname %h; fi; echo "<alias>: no Access token at … - run …" >&2; exit 1'
 ```
 
-(abbreviated; the real line names absolute paths and the exact run). **The ssh block and the token are separate, and the block does not need the token to be written.** A client gets a block for every container in the registry, up or not; one without a token says so on `ssh <alias>` and stops **before `cloudflared` starts** — never falling through to Access's browser login, which these apps do not admit (service tokens only) and which is no use from Termux anyway. The split is in the playbook too, as tags:
+Without a token, the proxy stops before starting `cloudflared`. Run either half separately:
 
 ```sh
 ansible-playbook playbooks/client-home-ssh-config.yml --tags ssh      # every block, no prompts
@@ -150,7 +150,7 @@ So the secret is in the environment of exactly one short-lived `cloudflared` and
 
 The file is POSIX `sh`, because `ProxyCommand` runs under `/bin/sh` whatever your login shell is. fish syntax there fails with a message about `set` that names neither the file nor ssh.
 
-**Nothing is typed.** Since 2026-10-04 the play mints this client's own service token over the Cloudflare API — named `<alias>-<client>`, added to the container's Access policy, written straight to the file — using the API token at `~/.config/cloudflare/api-token` (`ansible/README.md` § *The Cloudflare API token*). A lost laptop is one token to delete in Zero Trust → Access → Service credentials; no other client notices.
+The play uses `~/.config/cloudflare/api-token` to mint `<alias>-<client>`. Revoke each lost client’s tokens in Cloudflare Access.
 
 Re-running leaves an existing file alone. `-e replace_token=true` rotates this client's token and rewrites the file; delete and recreate is refused by Cloudflare while a policy references a token, and is never needed.
 

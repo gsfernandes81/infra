@@ -4,44 +4,7 @@
 # infra-path: /etc/init.d
 # infra-name: devpool
 # infra-mode: 0755
-# One memory limit for every dev container: the cgroup v2 group /sys/fs/cgroup/devpool, which
-# dev/compose.yaml names as each dev container's cgroup_parent once DEV_CGROUP_PARENT=/devpool
-# is set in dev/.env (plans/dev-pool.md, step 1).
-#
-# WHY A POOL. zero runs Immich and Syncthing in 3.9 GB, and the dev containers beside them
-# are many and mostly idle: what costs memory is live claude sessions, ~250 MB each, wherever
-# they are. Each container's own mem_limit stays as a ceiling inside the pool; the pool is the
-# one number that says how much of zero the dev work may take in total. When it is full, the
-# kernel kills a process INSIDE it — the pool's largest, which may be a busy session in
-# another repo than the one that grew — and nothing outside it, Immich above all, is touched.
-#
-# THE TWO NUMBERS ARE THE OWNER'S (2026-10-27): 2560M of RAM, which leaves about 1.4 GB for
-# Immich, Syncthing, Docker and the host — what 2026-10-25's measurement left free with nothing
-# in the pool; and 6G of swap, so idle sessions can spill through all of zram (zram-swap, 2G,
-# priority 100) and on into the SSD swap partition behind it rather than being killed. Each dev
-# container's own ceiling is 2048M of RAM and 4G of swap (dev/compose.yaml, 2026-10-28), so
-# one container alone reaches the pool's soft line but not its kill line or its whole swap.
-#
-# AND A SOFT LIMIT UNDER THE HARD ONE, memory.high at 2048M (owner, 2026-10-27). Above it the
-# kernel throttles the pool's processes and reclaims their pages — idle claudes' first, into
-# zram — instead of killing anything; 2560M stays the kill line. Without it the pool would fill
-# to 2560M before any reclaim, competing with Immich for what is left, and swap hard all at
-# once. memory.high does not bound swap or disk traffic by itself: it makes the pool give
-# memory back early and gradually, so only a runaway ever reaches far into the 6G.
-#
-# Not boot-critical, and it starts nothing: it makes an empty group and writes its limits.
-# A failed start costs only this — the dev containers are restart: no, `make up` would then
-# fail to place them, and leaving DEV_CGROUP_PARENT empty puts them back under Docker's own
-# parent. `before docker` so the group exists before anything could be started in it.
-#
-#   rc-service devpool show    what the pool holds now, and how often it has had to kill
-#
-# ON MicroOS THIS FILE GOES, and so does the `/devpool` value. There Docker (or podman) runs
-# with the systemd cgroup driver, which takes a SLICE as a parent, not a path: a
-# `devpool.slice` unit with MemoryMax=2560M and MemorySwapMax=6G replaces this service, and
-# DEV_CGROUP_PARENT in dev/.env becomes `devpool.slice`. Compose's cgroup_parent passes the
-# value through untouched, so nothing else in dev/compose.yaml changes. Measure the kill
-# landing inside the slice again there; the proof in hosts/zero/system/README.md is the shape.
+# Unused Alpine service from the former multi-container setup.
 
 name="dev container memory pool"
 description="cgroup v2 group /devpool and its memory limits, for dev/compose.yaml"

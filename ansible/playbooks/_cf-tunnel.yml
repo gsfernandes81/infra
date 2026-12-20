@@ -44,9 +44,7 @@
 #   cf_unknown_id     the inline filler for ids only a write could produce; the reason it is
 #                     inline and not a set_fact is beside its definition in
 #                     _dev-container-tunnel.yml, and it is the reason --check is a real dry run
-#   cf_creds_path     where the tunnel credentials file lives on the host. NEVER inside
-#                     the repo checkout, gitignored or not: the checkout is bind-mounted
-#                     into infra-dev, whose whole point is having no route to the fleet.
+#   cf_creds_path     host credentials file outside the checkout
 #   cf_dns_comment    the record's comment at Cloudflare, naming who manages it
 #   cf_dead_tunnel_hint  one sentence on what fails while the credentials name a dead tunnel
 # and, only when the reader of the credentials is not the ssh user:

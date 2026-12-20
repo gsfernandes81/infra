@@ -118,7 +118,7 @@ Kept here for whoever changes a first boot or the harness next.
 
 ## Working with CI
 
-`.github/workflows/microos-sim.yml` runs on a push touching `sim/microos/`, `leap/`, `hosts/*/leap/` or what the deploy play reads. The `host` job takes about 30 minutes; its report is the job summary and the `leap-host-<host>` artifact. Runs queue per branch and the hub's token cannot cancel one, so iterate on a branch and merge when green. When the guest cannot be reached, the harness logs in as root on the serial console and prints why. Use `claude-sessions keepalive` while waiting. A Fable review comes before every merge.
+`.github/workflows/microos-sim.yml` runs on a push touching `sim/microos/`, `leap/`, `hosts/*/leap/` or what the deploy play reads. The `host` job takes about 30 minutes; its report is the job summary and the `leap-host-<host>` artifact. Runs queue per branch, so iterate on a branch and merge when green. When the guest cannot be reached, the harness logs in as root on the serial console and prints why.
 
 Two failures come from the runners, not the branch, and land on whatever branch runs then: a guest that gives no ssh within 10 minutes, and Docker Hub's `toomanyrequests` rate limit on an image pull. Both hit several branches on 2026-11-20. Rerun the failed jobs before reading either as a fault.
 
