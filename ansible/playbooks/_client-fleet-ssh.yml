@@ -254,16 +254,7 @@
         modification_time: preserve
         access_time: preserve
 
-    # LF THROUGHOUT, BEFORE ANY blockinfile TOUCHES THE FILE, removals included — here
-    # and again for the laptop's Windows file below. blockinfile finds its block by
-    # comparing each line to the marker plus os.linesep, "\n" here, so in a CRLF file its
-    # own markers do not match: it inserts a second block below the first, ssh, taking
-    # the first value it obtains, keeps reading the stale one, and the removals find
-    # nothing. Not only a Windows file's problem: WSL's own ~/.ssh/config turned out to be
-    # CRLF too, on 2026-10-03, by the dry run's diff adding an infra-dev block under the
-    # one already there. LF, not CRLF, because LF is the only ending blockinfile can
-    # write, and every ssh here, Windows OpenSSH included, reads it; the .cmd wrapper is
-    # the one file that must be CRLF, and _client-dev-ssh.yml says why.
+    # Normalise CRLF before matching blockinfile markers.
     #
     # grep and sed, not `replace`: that module opens the file with universal newlines,
     # never sees a "\r", and reports ok. rc 2 is a missing or unreadable file: missing only
@@ -304,15 +295,7 @@
         - ansible_check_mode
         - posix_crlf.rc == 0
 
-    # THE MARKER NAMES THE PLAYBOOK, so the 2026-08-29 rename (ssh-client.yml ->
-    # configure-client-fleet.yml) orphaned every block written before it: the next run
-    # inserted a second fleet block instead of editing the first, and ssh, taking the
-    # first value it obtains, kept reading the old one. Harmless for the Pis, whose
-    # stanzas match; not for anything the template has since changed or dropped — the
-    # `zero-dev-*` aliases lived on in the old block. The 2026-10-04 rename to
-    # client-home-ssh-config.yml (the play you run; this half is imported by it) adds the
-    # second entry. _client-dev-ssh.yml carries the same task for its own blocks, where
-    # the stale one hid the claude-sessions door.
+    # Remove old markers first: ssh takes the first matching value.
     - name: Delete old-marker fleet blocks from ~/.ssh/config
       ansible.builtin.blockinfile:
         path: "{{ ssh_config }}"

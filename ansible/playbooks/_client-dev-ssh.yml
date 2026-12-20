@@ -1,41 +1,5 @@
 ---
-# NOT A PLAYBOOK YOU RUN — the underscore says so, as it does for _assert-inventory.yml.
-# client-home-ssh-config.yml imports this once per dev container; run THAT. This file is
-# the dev-container half of it: it configures the machine you ssh FROM — the phone, or the
-# laptop — to reach ONE dev container through its Cloudflare tunnel. Targets the control
-# node itself.
-#
-#     cd ansible
-#     ansible-playbook playbooks/client-home-ssh-config.yml --check --diff
-#     ansible-playbook playbooks/client-home-ssh-config.yml -e container=or3-dev    # this half, one container
-#
-# RUN IT FROM THIS DIRECTORY. ansible.cfg is read from the cwd and is the only thing that
-# points at ./inventory; from anywhere else `hosts: control` matches nothing and the play
-# is skipped whole, with an empty recap and exit 0. `_assert-inventory.yml` below turns
-# that silence into a failure — it is imported for exactly this reason and the reasoning
-# is in that file.
-#
-# ONE IMPORT PER CONTAINER, and the defaults are the workspace's (`dev`). The wrapper names each one
-# with `alias:` on the import; `-e container=<alias>` on the wrapper is how you reach a single
-# container from the command line (an `-e alias=` would override every import at once).
-#
-# THE HOSTNAME IS NOT PASSED. It is `<alias>.<dns_zone>` — the repo standard, derived
-# below from the same two values _dev-container-tunnel.yml derives it from. `-e hostname=`
-# still wins, for a container that does not follow the pattern.
-#
-# Everything a run writes is keyed on `alias` — the token file, the ssh block's marker,
-# the Windows wrapper — so two containers do not overwrite each other. They did before
-# 2026-08-24: the token path and the marker were the literal string `infra-dev`, which is
-# invisible until the second container exists and then loses the first one's token to the
-# second run.
-#
-# It answers "how does the service token get used automatically when I ssh in", and the
-# answer is deliberately not "export it in your shell profile". See below.
-#
-# Run it once per client. On a second machine, run it there — the token file and the ssh
-# block are per-client, and nothing about this is shared state. The exception, and it is
-# the whole point of the Windows half, is WSL: from there C:\Users\gavin is a directory
-# this play can write, so ONE RUN IN WSL PROVISIONS TWO CLIENTS.
+# client-home-ssh-config.yml imports this once per SSH alias. Keep tokens and markers separate.
 #
 # ── THE LAPTOP IS TWO CLIENTS, AND ANSIBLE ONLY RUNS ON ONE OF THEM ──────────────
 #
@@ -113,11 +77,6 @@
 
   vars:
     dev_alias: "{{ alias | default('dev') }}"
-    # DERIVED, and it is the same expression _dev-container-tunnel.yml uses to CREATE the
-    # hostname — so a client block cannot name something the edge was never provisioned
-    # under. The old default was the literal `infra-dev.gsrpi.uk`, which meant every
-    # caller for every OTHER container had to pass a hostname that was, in all four
-    # cases, its alias with the zone appended. An override still wins for the exception.
     #
     # `if … is defined`, NOT `| default(…)`, and the difference is not style. Jinja
     # evaluates `default()`'s ARGUMENT eagerly, so `hostname | default(dev_alias ~ '.' ~
@@ -132,8 +91,6 @@
     # not writable — the same trap host_vars/localhost.yml already documents for
     # remote_tmp, and it fails here in exactly the same unhelpful way.
     home: "{{ lookup('env', 'HOME') }}"
-    # Keyed on the alias, NOT a literal — one directory per container, so provisioning
-    # or3-dev does not overwrite the token that reaches infra-dev.
     token_file: "{{ home }}/.config/{{ dev_alias }}/token"
     # ── minting the service token ────────────────────────────────────────────
     cf_api: https://api.cloudflare.com/client/v4
@@ -451,9 +408,6 @@
 
     - name: "If no Access app: print that {{ dev_alias }} gets no token"
       tags: [access]
-      # The one skip left in this play, and it is a state rather than a mistake: dd-dev and
-      # ds-dev have no tunnel today. Its ssh block is still written, and `ssh {{ dev_alias }}`
-      # names this play until the token exists.
       ansible.builtin.debug:
         msg: >-
           {{ dev_alias }}: no Access application for {{ dev_hostname }}, so its tunnel has
@@ -922,17 +876,7 @@
 
     - name: Delete old-marker {{ dev_alias }} blocks from ~/.ssh/config
       tags: [ssh]
-      # THE MARKER NAMES THE PLAYBOOK, so every rename changes the key blockinfile finds
-      # its block by: dev-client.yml -> configure-client-dev.yml on 2026-08-29, and
-      # configure-client-dev.yml -> client-home-ssh-config.yml (the play you actually
-      # run) on 2026-10-04. After the first one, every client provisioned before it kept
-      # the old block, and the next run did not edit it — it inserted a second one BELOW
-      # it, above `Host *`. ssh takes the first value it obtains, so the stale block's
-      # RemoteCommand (`abduco -A claude claude`) and its ProxyCommand, which never
-      # checked the token was there, won — while the config visibly held the right ones
-      # further down. Found on the phone 2026-10-03, as `ssh infra-dev` never showing
-      # the door. AGENTS.md § Repo invariants: a rename carries an absent row for its
-      # old marker, and the list only grows.
+      # Remove old markers first: ssh takes the first matching value.
       #
       # `create: true` creates nothing here: with state=absent and no file, blockinfile
       # returns "File not present". Without it, a fresh client fails rc=257 on a removal.
@@ -953,19 +897,6 @@
       # insertbefore, NOT the default append: ssh takes the FIRST value it obtains for
       # each keyword, so a `Host *` block already in this file would win over anything
       # appended after it.
-      #
-      # ABOVE `Host *`, NOT AT THE TOP OF THE FILE, and the difference is not cosmetic.
-      # The anchor here was BOF until 2026-08-25, which is a stronger claim than the
-      # requirement: what a specific host needs is to precede the wildcard, and BOF also
-      # made it precede everything a human had written. The phone's own header — the file
-      # title and its ORDERING RULE, the thing you read first when something is wrong with
-      # this file — ended up below two generated blocks, and every dev container
-      # provisioned after that would have pushed it down again. `Host *` is the anchor
-      # _client-fleet-ssh.yml has always used; both plays now agree, and a hand-kept header stays
-      # where its author put it.
-      #
-      # If `Host *` is absent, blockinfile appends, which is correct for a file that has
-      # no defaults section to lose to.
       ansible.builtin.blockinfile:
         path: "{{ ssh_config }}"
         mode: "0600"
@@ -1183,10 +1114,7 @@
       tags: [always]
       ansible.builtin.debug:
         msg:
-          - "ssh {{ dev_alias }}         the claude-sessions menu, over Cloudflare"
-          - "ssh {{ dev_alias }} <cmd>   runs it in ~ (in-workspace <cmd> for /workspace); scp/sftp/Zed too"
-          - "ssh -t {{ dev_alias }} in-workspace   a login shell in /workspace"
-          - "    break glass: ssh -t <host> 'cd ~/infra/dev && make shell' (sudo asks)"
+          - "{{ 'ssh dev opens a shell.' if dev_alias == 'dev' else 'or3-dev accepts reverse forwarding only.' }}"
           - ""
           - "wsl/posix: block {{ ('in ' ~ ssh_config) if block_now.rc == 0 else ('NOT in ' ~ ssh_config ~ ' — run with --tags ssh') }}; token {{ ('at ' ~ token_file ~ ' (0600), sourced by the ProxyCommand, so it reaches one cloudflared and no other environment') if token_now.stat.exists | default(false) else ('NOT on this client, so ssh ' ~ dev_alias ~ ' says so and stops: client-home-ssh-config.yml --tags access -e container=' ~ dev_alias ~ ' mints it once the tunnel exists') }}."
           - ""

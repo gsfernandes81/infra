@@ -73,9 +73,8 @@ One line each; each says where its detail is. Struck when closed, deleted at the
 - 182 SATA link downshifts on `one`'s MX500 (2026-11-02, the SSD at 98 % life), likeliest from August's bridge stalls behind the SP900; the SSD and its Sabrent stay on `one`, so a count that keeps rising there points at that enclosure. `three` has no Sabrent — its drives hang off the Argon EON's own Daughter board (SATA), so a rising count on *its* drives points at that board. A watch on both. On 2026-12-10 `one`'s count was still 182 (5 UDMA CRC errors, 98 % life), and the same day its Sabrent did not come up after a reboot ([`recovery.md`](recovery.md) § *Why a missing disk does not stop boot*).
 
 **Dev workspace**
-- Before cutover: correct `_client-dev-ssh.yml`'s menu and `in-workspace` instructions, `ssh-fleet-block.j2`'s old routes and `docs/cloudflare.md`'s retired `infra-dev` Access guidance. `server-retire-dev-tunnels.yml` still reads credentials on `zero`; keep that historical play out of the current procedure.
-- Other stale references: Alpine `devpool` installation instructions, the old forwarding comments in tracked `sshd-infra.conf` copies, `_assert-inventory.yml`'s global `ANSIBLE_CONFIG` assumption, `ansible/README.md`'s token and hub notes, and `sim/microos/README.md`'s `claude-sessions keepalive`.
-- [Shared OpenCode workspace](../dev/README.md): pending the owner's cutover on `one`. Verify the phone forward, API, existing workspaces, logins and dependency sync before retiring the old App. The per-container pool, cache and agent checks are superseded.
+- The historical `server-retire-dev-tunnels.yml` targets `zero`. Do not rerun it against the current workspace.
+- [Shared OpenCode workspace](../dev/README.md): pending the owner's cutover on `one`. Verify the phone forward, API, existing workspaces, logins and dependency sync before retiring the old App.
 
 **Cloudflare**
 - The `Restricted` and `or3-dev` Access applications, carried from the visit's handoff unexamined.
@@ -159,7 +158,7 @@ A compose file's `deploy.resources.limits.memory` is enforced by Docker, and wou
 
 ### `oom_score_adj` is a mitigation, not a replacement
 
-It decides who dies once the box is already out of memory; a memory cap makes a runaway fail inside its own cgroup first. `two` uses it for the job it is good at, pinning `cloudflared` to −1000 to keep the way in alive. Moving the dev containers off the box serving Immich (phase 10) removes the constraint without any cgroup configuration.
+It decides who dies once the box is already out of memory; a memory cap makes a runaway fail inside its own cgroup first. `two` uses it for the job it is good at, pinning `cloudflared` to −1000 to keep the way in alive.
 
 ### What `one` must answer before `zero` is considered
 

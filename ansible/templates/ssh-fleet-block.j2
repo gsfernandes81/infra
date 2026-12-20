@@ -96,18 +96,6 @@ Host {{ h }}-ts
 {% endif %}
 
 {% endfor %}
-# NO DEV CONTAINER IS IN THIS BLOCK, and the reason is what they are rather than where
-# they are. `zero-dev-dd`, `zero-dev-ds` and `zero-dev-or3` were aliases for the
-# `ssh-zero-dev-*` rules on ZERO'S host tunnel - a door zero opens on a container's
-# behalf. Every dev container now comes up with its own connector, its own hostname and
-# its own Access token, and client-home-ssh-config.yml writes two aliases for each. dd-dev and
-# ds-dev are not running at all until they are deployed that way, so an alias for either
-# would name a hostname with nothing behind it, which fails exactly like a container being
-# down. or3's rule is already gone (7bb2075).
-#
-# The rules themselves are still in hosts/zero/system/cloudflared-config.yml. Removing
-# them is an edit to a boot-path file plus a connector cycle on zero, which is the owner's
-# to run - phase 2i in docs/management-plane.md, and not something dropping an alias does.
 {% if adb_jump %}
 
 # -- the phone as a jump host - WINDOWS ONLY -----------------------------------

@@ -1,5 +1,5 @@
 ---
-# Add one client's PUBLIC key to the dev containers' authorized_keys on the host.
+# Add one client's public key to the selected SSH listeners on one.
 #
 #     cd ansible
 #     ansible-playbook playbooks/server-add-authorized-keys.yml \
@@ -45,7 +45,7 @@
   vars:
     required_group: fleet
 
-- name: Write a client's public key to the dev containers
+- name: Add a client key for dev SSH access
   hosts: "{{ dev_host | default('one') }}"
   gather_facts: true
   become: false
@@ -152,13 +152,13 @@
           not leave the machine it is on.
         success_msg: "public key looks like one"
 
-    - name: Note each dev container's secrets directory
+    - name: Note each SSH secrets directory
       ansible.builtin.set_fact:
         resolved_dirs: >-
           {{ dict(dev_clients | zip(dev_clients | map('regex_replace', '^(.*)$',
              host_home ~ '/.\1-secrets'))) | combine(dev_secrets_overrides) }}
 
-    - name: Probe each dev container's secrets directory on {{ inventory_hostname }}
+    - name: Probe SSH secrets directories on {{ inventory_hostname }}
       # Never created here. An existing secrets directory is the evidence that this is
       # the path the container actually mounts; creating one would put an authorized_keys
       # somewhere nothing reads and report success.

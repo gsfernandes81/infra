@@ -1,72 +1,6 @@
 ---
-# NOT A PLAYBOOK YOU RUN — the underscore says so. server-create-dev-container.yml
-# imports it as its first half; run that. This half provisions the Cloudflare side of a
-# dev container's tunnel, over the API.
-#
-#     cd ansible
-#     ansible-playbook playbooks/server-create-dev-container.yml --check    # prove, no -K
-#     ansible-playbook playbooks/server-create-dev-container.yml            # apply
-#
-# Three objects, and every one of them idempotent — each is looked up before it is
-# created, so a re-run after a partial failure is the intended way to finish:
-#
-#   1. a locally-managed tunnel   -> credentials written to {{ infra_secrets }}/tunnel.json on one
-#   2. a proxied CNAME            -> {{ cf_hostname }}
-#   3. an Access application      -> self_hosted, no identity provider, and NO policy yet
-#
-# 1 and 2 are _cf-tunnel.yml since 2026-10-24, shared with server-create-deployment-tunnel.yml;
-# 3 is this play's own.
-#
-# THE POLICY AND THE SERVICE TOKENS BELONG TO THE CLIENT PLAY. Until 2026-10-04 this play
-# minted one service token per container, printed its secret once, and the owner typed it
-# into every client. client-home-ssh-config.yml now mints a token PER CLIENT
-# (`<alias>-<client>`) over the same API and adds it to the application's policy itself,
-# so no secret is ever shown or pasted and a lost laptop is one token to delete. An
-# application with no policy admits nobody, which is the right state between this play
-# and the first client run. docs/decisions.md has the row.
-#
-# WHY THIS IS A PLAYBOOK AND NOT A SCRIPT. It was written as dev/cf-provision.sh first
-# and that was the wrong instinct — the same one that put bin/compose in this repo.
-# Provisioning the way in to a managed box is management-plane work, and the plane is
-# here. Four things follow from being in it rather than beside it: `uri` returns parsed
-# JSON so there is no hand-rolled extractor; `--check` is a real dry run, which has
-# already caught one bad change in this repo; `no_log` is a mechanism rather than
-# discipline; and the API token stays one per machine, out of Vault (decided 2026-10-25).
-# It is also not a one-off — dd-dev, ds-dev and or3-dev want the same three objects, and
-# rotating the fleet's own tunnel credentials (2e, done 2026-08-29) used most of them.
-#
-# WHY `uri` AND NOT `community.general.cloudflare_dns`. That module exists and would do
-# task 2. It would do only task 2 — tunnel, Access application, policy and service token
-# have no module and must be `uri` regardless. One mechanism with one error-handling
-# style beats a module for a quarter of the work, and the collection's parameter names
-# could not be verified when this was written (Galaxy was unreachable). If someone
-# checks them, swapping task 2 is a small, contained change.
-#
-# THE API TOKEN IS A FILE, ~/.config/cloudflare/api-token (mode 600) on the machine
-# running this — read and verified by _cf-api-token.yml, the one tasks file every play
-# that talks to Cloudflare imports; group_vars/all.yml names the file and holds the
-# instructions printed when it is missing. One token, the union of what every
-# play needs; ansible/README.md § "The Cloudflare API token" has the permissions. Until
-# 2026-10-04 it was prompted for on every run and deliberately never stored; the owner
-# asked for the file and for no prompts, and the trade is recorded in docs/decisions.md.
-#
-# It must NEVER go in {{ infra_secrets }}: that directory is mounted into the container,
-# and a container able to rewrite the Access policy in front of itself is not protected
-# by it. Nothing the running container does needs this token. And never in the repo
-# checkout, gitignored or not: the checkout is bind-mounted into infra-dev, whose whole
-# point is having no route to the fleet.
-#
-# Deleting the API token in the dashboard costs nothing already built: the tunnel, the
-# DNS record, the Access application and the service token all keep working, since none
-# of them authenticate with it. Rotation is: delete it there, mint a new one, overwrite
-# the file.
-#
-# WHAT THIS PLAY CANNOT MINT IS THE API TOKEN ITSELF. Cloudflare does have
-# POST /user/tokens, and it requires an existing token with User:API Tokens:Edit — so it
-# cannot bootstrap from nothing, and neither can anything else. One credential has to be
-# made by a person in a browser. That is the whole of the manual surface here, and
-# `cloudflared tunnel login` would not avoid it: it is also a browser round trip, and it
-# would cover only the tunnel and DNS, leaving Access to be clicked.
+# server-create-dev-container.yml provisions the tunnel, DNS and Access app.
+# client-home-ssh-config.yml adds the policy and per-client tokens.
 
 - name: Create a dev container's tunnel and Access app
   # one, because the ONLY thing that lands on a host is the tunnel credentials file. Every
@@ -98,19 +32,7 @@
     # Deliberately not a plausible UUID: if it ever escapes into a real request, that
     # request should fail obviously rather than create something against the wrong object.
     cf_unknown_id: WOULD-BE-CREATED-BY-A-REAL-RUN
-    # Where the container's read-only secrets mount points on the host — and so where
-    # tunnel.json lives, which is how this play decides whether the tunnel ALREADY EXISTS.
-    # Keyed on the container's name, `~/.<name>-secrets`, the convention
-    # server-add-authorized-keys.yml also relies on: a literal infra-dev path here made
-    # `-e container=or3-dev` read infra-dev's credentials, find its tunnel alive, and CNAME
-    # or3-dev at it. -e secrets_dir= for a container whose mount is somewhere else.
-    #
-    # -e via_hub=true: SERVE THIS HOSTNAME FROM THE HUB'S TUNNEL instead of one of its own.
-    # The credentials read are dev's (~/.dev-secrets), so the tunnel is found alive and
-    # the CNAME is re-pointed at it; the Access application, matched by hostname, is kept
-    # with every client's token. For or3-dev, whose phone tunnel must reach its own sshd
-    # (dev/cloudflared.yml). It never mints: the check below refuses if dev's tunnel
-    # does not exist yet, rather than creating a tunnel named for this container there.
+    # or3-dev shares dev's tunnel but retains its own Access application.
     hub_route: "{{ via_hub | default(false) | bool }}"
     infra_secrets: >-
       {{ secrets_dir | default('~/.dev-secrets' if hub_route

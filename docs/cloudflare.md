@@ -1,19 +1,14 @@
 # Cloudflare
 
-What exists, which parts are load-bearing, and what is safe to delete. Written 2026-08-23, when it turned out the repo recorded **one** of zero's eight public hostnames and nothing at all about which Cloudflare objects a service depends on. Rewritten the same day, twice, because most of what it first said stopped being true.
-
 ## Where routing lives, per host
 
 | Host | Tunnel | Managed | Ingress rules are in |
 |---|---|---|---|
-| `zero` | `ce28c17c-a722-4ba1-8e46-21985337f13f` | **locally** | `hosts/zero/system/cloudflared-config.yml` |
+| `zero` | `ce28c17c-a722-4ba1-8e46-21985337f13f` | **locally** | `hosts/zero/leap/system/cloudflared-config.yml` |
 | `one` | `1e7fde2e-ac2f-4a5e-8ad4-591208c1e2a6` | **locally** | `hosts/one/leap/system/cloudflared-config.yml` |
 | `two` | `f9407a5c-9361-4b59-85ab-a1f61811fb37` | **locally** | `hosts/two/system/cloudflared-config.yml` |
 | `three` | `c971c4e9-5bf9-452e-bc60-b25a22ea1b64` | **locally** | `hosts/three/leap/system/cloudflared-config.yml` |
-| `infra-dev` | separate, in the container | locally | `dev/entrypoint.sh` writes it |
-| `or3-dev` | separate, in the container | locally | the same `dev/entrypoint.sh`, from the base image |
-
-**All three now work the same way**, since 2026-08-29: the tracked file **is** the routing — edit it, commit it, `bin/install-system-file cloudflared-config.yml`, and cycle. `two` was the last holdout and carried only a tunnel id, credentials path and metrics port while its ingress lived at Cloudflare; the paragraph below about not clearing its remote configuration described that state and no longer applies to any host here. It is kept because the RULE it states is still true of any remotely-managed tunnel.
+| `dev`, `or3-dev` | shared connector on `one` | locally | `dev/cloudflared.yml` |
 
 ## The rule that makes that distinction matter
 
@@ -64,11 +59,7 @@ Snapshot; the file above is the source of truth. Regenerate with `curl -s 127.0.
 | `immich.gsrpi.uk` | `http://127.0.0.1:2283` | no Access — 200 unauthenticated |
 | *(catch-all)* | `http_status:404` | |
 
-`ssh-zero-dev-dd`, `-ds` and `-or3` are gone from zero's ingress: or3's in `7bb2075` once it had its own tunnel, `dd` and `ds` under 2i on 2026-08-29. They were doors zero opened on a container's behalf, and each was a second way in beside that container's own connector.
-
-**Removing a rule does not remove its CNAME.** A record still pointing at zero's tunnel now gets the catch-all 404, which reads like a container that is merely down. All four — `ssh-zero-dev-dd`, `-ds`, `-or3` and `anchor-two` — were deleted on 2026-10-25, verified NXDOMAIN on two resolvers.
-
-`infra-dev.gsrpi.uk` is **not** here — it has its own tunnel, run by a connector inside the container, the pattern the dev containers chose in August 2026. Since the hub (2026-10-27) every dev container is reached through `ssh dev` and the hub's one sidecar tunnel (`dev/README.md`); `or3-dev`'s hostname rides that tunnel too.
+**Removing an ingress rule leaves its CNAME in place.**
 
 ## One's hostnames
 
@@ -117,17 +108,15 @@ WARP is not used on this fleet — that route was left from an experiment with W
 - **Deleting a Public Hostname in the UI deletes its DNS record.** The CNAMEs are load-bearing; the dashboard's ingress entries are not, for the two locally-managed hosts. Clearing the dashboard "tidily" takes services down and presents as a broken tunnel.
 - **A deleted tunnel cannot be recreated with the same UUID.** A DNS record aimed at one does not degrade, it breaks permanently. The delete play refuses unless every straggler is named with `-e abandon=`.
 - **Never delete a tunnel that still has a CNAME aimed at it.** Check DNS first; the play does.
-- **Leave infra-dev's Access application, policy and service token alone.** They are the way into the container. Different tunnel; confirm which you are looking at.
 - **An Access service token is not an API token is not a tunnel token.** Three unrelated credentials sharing a word. Every play that talks to Cloudflare reads the API token from `~/.config/cloudflare/api-token` and prints how to mint one if it is missing (`ansible/README.md` § *The Cloudflare API token*); the service tokens are minted per client by `client-home-ssh-config.yml`; the tunnel token, once passed as `--token` in argv, is now the tunnel credentials file.
 - **A service token in a policy cannot be deleted — rotate it.** `400`, code `12139`, `service_token_in_use`. Every token this fleet uses is named by an Access policy, so this is the normal case, not an edge one. `POST …/service_tokens/{id}/rotate` keeps the id and the policy, returns a fresh `client_id`/`client_secret`, and invalidates every client holding the old pair. Deleting is only for a token nothing references.
 - **`no_log` on a `uri` task hides the response as well as the headers.** It cost the only copy of a service token secret in August, and hid a `400` from the delete play in the same way. Register the result, let the task not fail, and print the API's own error list separately.
 
 ## Safe to delete
 
-**Swept by the owner on 2026-10-25**, the dashboard sweep's plan with it. The list stays as what to look for after the next failed provisioning run. Since 2026-10-04 every live service token is named `<container>-<client>` and is the `TUNNEL_SERVICE_TOKEN_ID` in some client's `~/.config/<container>/token`; anything else is a candidate, removed from its policy first.
+Check every client and Access policy before retiring a service token.
 
 - **API tokens after use.** Rotation and migration need `Account -> Cloudflare Tunnel -> Edit`, `Zone -> Zone -> Read` and `Zone -> DNS -> Edit` on `gsrpi.uk`, and nothing else. **Zone -> Zone -> Read is not optional and was missing from this list**: the cutover begins by finding the zone id with `GET /zones?name=gsrpi.uk`, which a tunnel-only token cannot do. It cost a run on `two`, 2026-08-28 — a 403 whose body was censored by `no_log`, so the answer was in the response nobody could see.
-- **Orphaned Access service tokens.** At least one is expected: created 2026-08-22, its secret censored by `no_log` before it was printed and unrecoverable. Identify the live one by the `client_id` in the phone's `~/.config/infra-dev/token`.
 - **Duplicate Access applications** from the same failed runs.
 
 ## Open

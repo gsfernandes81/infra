@@ -470,7 +470,7 @@ on 'su gavin -c "cd /home/gavin/infra && git checkout -q hosts/zero/system/sudoe
 # second name by now, is pointed at a checkout with no dev/, which must be refused. Every
 # other run names `-e target=zero`, the box's own name: the play's default is `one`, where the
 # stack lives, and `one` here is the runner, which has no checkout.
-echo "== the dev containers play: refusals, --check, the real Makefile's guard, a stand-in's up"
+echo "== the dev startup play: refusals, --check, the real Makefile's guard, a stand-in's up"
 on 'apk add --quiet make' || fail "could not install make in the box"
 if play server-start-dev-containers.yml -e target=nowhere; then fail "ran against a host not in the fleet"; else
 	says 'is not in the inventory' && pass "refused a target outside the fleet" || fail "a stray target failed, but not by its check"

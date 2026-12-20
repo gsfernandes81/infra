@@ -1,17 +1,5 @@
 ---
-# NOT A PLAYBOOK YOU RUN — the underscore says so. client-home-ssh-config.yml imports it;
-# run that. This is the other direction of _client-dev-ssh.yml: it REMOVES, from the machine
-# you ssh from, what that play wrote for a dev container that no longer has a door of its own.
-#
-# Since the 2026-10-27 cutover every dev container is reached through the hub (`ssh dev`), so
-# infra-dev's, dd-dev's and ds-dev's own blocks name tunnels that are being retired. Left in
-# place they are not harmless: `ssh infra-dev` would hang on a hostname with no connector
-# behind it, which reads as the tunnel being down rather than gone. or3-dev keeps its block —
-# its hostname rides the hub's tunnel (dev/cloudflared.yml) for the vessel's reverse forward.
-#
-# AGENTS.md § Repo invariants: a block a play stops writing needs a `state: absent` for its
-# marker, or every client keeps it for good. The list below only grows; an alias in it is never
-# written again under that name without first being taken out of here.
+# Remove obsolete client aliases. Keep or3-dev for the vessel forward.
 #
 # What goes, per alias, and nothing else:
 #   - the block in ~/.ssh/config, under every marker the dev play has ever used;
