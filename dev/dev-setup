@@ -2,16 +2,26 @@
 # Re-running never changes branches or pulls over local work.
 # rollback-env LINK TARGET restores a legacy link and preserves regular files.
 set -euo pipefail
+root=${DEV_WORKSPACE:-/workspace}
 if [[ ${1:-} == rollback-env ]]; then
-    [[ $# == 2 && $1 != /* ]]
-    link=/workspace/$1
-    [[ $2 == /* ]]
+    shift
+    [[ $# == 2 ]] || { echo "usage: dev-setup rollback-env LINK TARGET" >&2; exit 1; }
+    link_rel=$1 target=$2
+    [[ -n $link_rel && $link_rel != /* ]] || {
+        echo "rollback-env needs a relative link: $link_rel" >&2
+        exit 1
+    }
+    case "/$link_rel/" in
+        *"/../"*) echo "rollback-env refuses parent path: $link_rel" >&2; exit 1 ;;
+    esac
+    [[ $target == /* ]] || { echo "rollback-env needs an absolute target: $target" >&2; exit 1; }
+    link="$root/$link_rel"
     test -L "$link" || { echo "$link is not a symlink; move it aside yourself." >&2; exit 1; }
-    test "$(readlink "$link")" == "$2" || ln -sfnT "$2" "$link"
+    test "$(readlink "$link")" == "$target" || ln -sfnT "$target" "$link"
     exit 0
 fi
 mapfile -t repos < "$(dirname "$0")/repos"
-cd "${DEV_WORKSPACE:-/workspace}"
+cd "$root"
 export GIT_TERMINAL_PROMPT=0
 for repo in "${repos[@]}"; do
     if [[ ! -e $repo/.git ]]; then
