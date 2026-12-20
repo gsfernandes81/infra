@@ -16,7 +16,7 @@ Done phases keep their labels and are ordered by date. Future phases are numbere
 | ~~2f~~ | ~~`cloudflared`'s init script logs somewhere~~ | | | done 2026-08-23 → the headers of `hosts/*/system/cloudflared` |
 | ~~2c~~ | ~~`one`'s array: both "broken services" were the SP900, pulled~~ | | | done 2026-08-24 → AGENTS.md § *Mount guards*; `decisions.md` § *From the management plane* (`ionic-traces` stays down) |
 | ~~2h~~ | ~~`cloudflared` autoupdate staggered: `one` 6 h, `two` 72 h, `zero` 240 h~~ | | | done 2026-08-24 → `hosts/*/system/cloudflared`; `decisions.md` § *One cloudflared build on all three* |
-| ~~2d~~ | ~~One base image for the dev containers~~ | | | done 2026-08-29 → [`dev/README.md`](../dev/README.md) § *Four copies of this* |
+| ~~2d~~ | ~~One base image for the dev containers~~ | | | done 2026-08-29 → [`dev/README.md`](../dev/README.md) |
 | ~~2e~~ | ~~The fleet's own tunnel tokens rotated~~ | | | done 2026-08-29 → `decisions.md`; [`recovery.md`](recovery.md) |
 | ~~2g~~ | ~~Every tunnel locally managed, its ingress in git~~ | | | done 2026-08-29, dashboard sweep 2026-10-25 → `decisions.md`; [`cloudflare.md`](cloudflare.md) § *Safe to delete* |
 | ~~2i~~ | ~~The `ssh-zero-dev-*` rules and `anchor-two` retired~~ | | | done 2026-10-25 → `decisions.md` |
@@ -28,7 +28,7 @@ Done phases keep their labels and are ordered by date. Future phases are numbere
 | ~~10~~ | ~~The dev hub moves from `zero` to `one`~~ | | | done 2026-11-24 → `decisions.md` § *The dev hub runs on `one`* |
 | ~~12~~ | ~~`zero` to Leap 16.1 Immutable~~ | | | done 2026-12-13 → `decisions.md` § *`zero` moves to Leap 16.1 Immutable*; what it left open is under *Open items: `zero`* and in [`plans/zero-leap.md`](../plans/zero-leap.md) |
 | 11 | **The backup proven.** Slice 4: the whole tree compared through the restore module, Immich's database started from `three`'s copy, `syncthing-three`'s login, a lock and an unlock. Then `zero`'s old `media-immich-data` and `media-immich-db` deleted (measured first), PR #22's change list (in [`plans/three-backup-pull.md`](../plans/three-backup-pull.md)) merged or closed, and a watch on `TIMELINE_LIMIT_HOURLY`: hourly snapshots are kept 24 hours, so a pull from Singapore longer than that meets snapper's cleanup; raise it to 48 if one does | `three`, `zero` | nothing; runs over the tailnet | Open: [`plans/visit-runbook.md`](../plans/visit-runbook.md) § *Slice 4* |
-| 13 | **Rootless podman on `one`**: declared memory limits proven to bind, the dev build key under podman, the dev containers' autostart, the `containers.podman` collection. Was 7 | `one` | 10 settled | Open. Notes below |
+| 13 | **Rootless podman on `one`**: declared memory limits proven to bind, dev workspace startup, the `containers.podman` collection. Was 7 | `one` | 10 settled | Open. Notes below |
 | 14 | **Fleet monitoring: a dead man's switch**, designed first. Covers `three`'s daily pull (its alert was deferred here), garmin-mcp's login lapsing, host uptime, "`zero` rebooted while you were away", and with uptime known, the gated `server-update-cloudflared.yml` becomes usable. Candidates: a prebuilt mesh (the owner's direction), the Worker with cron and email (proposed 2026-10-25: `gsrpi.uk` already has Email Routing, and a Worker's `send_email` binding reaches the owner's verified inbox; garmin-mcp's probe runs on `one` inside its own compose project, over the compose network, and posts to the Worker behind a service token; the signal must be a real Garmin call, `tools/call get_full_name`, or a scheduled restart plus `/readyz`), `two`'s lifeboat job ([`roadmap.md`](roadmap.md) §5) | fleet | nothing | Open |
 | 15 | **Secrets: deferred, no mechanism chosen.** Ansible Vault, SOPS with age and the rest are all open. Nothing the fleet holds is lost for want of a store: the only secrets that cannot be regenerated are the two LUKS passphrases, both in Proton Pass. What a store would buy is a move that is the same for every stack. Was 4 | fleet | nothing | Deferred 2026-11-25: `decisions.md` § *Secrets wait, with no mechanism chosen* |
 | 16 | **`zero`'s encryption protection on**: the first step is done (2026-12-17, `decisions.md` § *`zero` asks for its passphrase at boot*): crypttab names no key file and a boot leaves the array closed, opened by `server-unlock-arrays.yml`. What is left: prove the passphrase on keyslot 1 of both members (done 2026-12-17), `luksKillSlot <device> 0` on each, the key file deleted, and any older header backup destroyed and a new one taken | `zero` | 14, so a reboot while away is noticed, and the Immich start after an unlock settled (*Open items: `zero`*) | Open: `decisions.md` § *`zero`'s encrypted member*; [`roadmap.md`](roadmap.md) §4 |
@@ -72,18 +72,9 @@ One line each; each says where its detail is. Struck when closed, deleted at the
 - ~~`PermitOpen` in every `sshd-infra.conf` names `three` at `192.168.86.103`; `three` is now in Singapore on DHCP, so that mesh route no longer exists. Keep, or drop on the next edit?~~ dropped 2026-11-30: `192.168.86.103` removed from every PermitOpen line (installed on each host next).
 - 182 SATA link downshifts on `one`'s MX500 (2026-11-02, the SSD at 98 % life), likeliest from August's bridge stalls behind the SP900; the SSD and its Sabrent stay on `one`, so a count that keeps rising there points at that enclosure. `three` has no Sabrent — its drives hang off the Argon EON's own Daughter board (SATA), so a rising count on *its* drives points at that board. A watch on both. On 2026-12-10 `one`'s count was still 182 (5 UDMA CRC errors, 98 % life), and the same day its Sabrent did not come up after a reboot ([`recovery.md`](recovery.md) § *Why a missing disk does not stop boot*).
 
-**Dev containers** (after phase 10 unless said)
-- No file transfer through the hub: scp and sftp go as a stream, `ssh dev ssh <c> 'cat f' > f`.
-- The fleet-access plumbing in the base (`dev/ssh_config`, `entrypoint.sh`, `status.sh`, login's step 2) serves a control node the owner declined, and could go.
-- Each workspace moves from `/workspace` to `~`, the child repos first (dd's and ds's Dockerfiles `COPY` into `/workspace` and `child-init.sh` installs from it), then the entrypoint's clone and env links, `in-workspace`, trust seeding, `config.fish`, `ANSIBLE_CONFIG`, the claude-sessions agent's workspace and `DEV_ENV_FILES`, with `CLAUDE_CODE_PROJECT_DIR_NAME` set to the old project key, `-workspace`, so memories and transcripts are not orphaned.
-- `entrypoint.sh` warns "no id_* keys" for containers meant to have none.
-- `login.sh`'s `git ls-remote` check passes without a token; the honest check is `gh api installation/repositories`, as invective's login does.
-- The owner's OAuth login in each container's `gh` volume: done in `infra`, the others still to check.
-- The deploy probe hook does not read `make verify` (its `pi`, `pi-ext`, `pi-tui` and claude-sessions version lines).
-- `dev-smoke` runs Compose v2.38, not the fleet's v5.6.1.
-- Each base bump rebuilds all nine images; needs a design decision first.
-- A container cannot report which base tag it runs: an `/etc/dev-base-version` next time the base is touched.
-- [`plans/dev-pool.md`](../plans/dev-pool.md) step 1 is written for `zero`'s OpenRC, and the hub moved to `one` with no pool: re-scope it as a systemd slice on `one`, or delete it (the owner's call; phase 13's design, since podman on `one` is where a slice would bind). Either way `hosts/zero/system/devpool`, written and never installed, goes with its row and section in `hosts/zero/system/README.md`, and the references in `dev/README.md`, `dev/.env.example`, `dev/compose.yaml`, `dev/status.sh` and `dev-smoke.yml` are repointed at whatever replaces it.
+**Dev workspace**
+- The historical `server-retire-dev-tunnels.yml` targets `zero`. Do not rerun it against the current workspace.
+- [Shared OpenCode workspace](../dev/README.md): pending owner cutover on `one`.
 
 **Cloudflare**
 - The `Restricted` and `or3-dev` Access applications, carried from the visit's handoff unexamined.
@@ -95,6 +86,8 @@ One line each; each says where its detail is. Struck when closed, deleted at the
 - The status board (below) was last updated 2026-10-25, at `a4364f6`, and uses the labels from before the 2026-11-20 renumbering: rebuild it from the table.
 
 **Housekeeping**
+- `microos-sim`: `three` cannot set up its stand-in for `zero`, and `zero` fails both checks for `three`'s snapshot access ([main](https://github.com/gsfernandes81/infra/actions/runs/50176818736), [dev branch](https://github.com/gsfernandes81/infra/actions/runs/50530526691), 2026-12-19).
+- `alpine-sim` still treats `zero` as Alpine after `leap/MOVED`. Its dmcrypt and sudoers checks select Leap files in an OpenRC guest ([main](https://github.com/gsfernandes81/infra/actions/runs/50174762487), [dev branch](https://github.com/gsfernandes81/infra/actions/runs/50530526646), 2026-12-19). Decide whether to retain the old Alpine fixture.
 - Renovate: no PR since 2026-10-25; check it still runs: [#26](https://github.com/gsfernandes81/infra/issues/26).
 - Delete the branches `send-receive`, `three-array-play`, `ci-speed` and `plan-three-send-receive`, and the eleven session worktrees under `.claude/worktrees/` (nine on branches merged into `main`; `send-receive` and `three-array-play` are not merged, so read them first). Remove each by path; prune only entries under `/workspace` that are gone (AGENTS.md § *Git & workflow*).
 - `one`'s dead containerd store: moot now the Alpine card is retired; confirm, then strike.
@@ -123,12 +116,12 @@ There was no single record of what runs where, so every fact about a host's work
 
 - **No key on `zero` authorising it to reach `one` or `two`** ([`decisions.md`](decisions.md)).
 - **`check-system-drift` and `hw-inventory` still refuse to operate on a host you are not standing on.** Ansible reads the target over ssh, so it is a different mechanism, not an exception to that rule.
-- ~~Claude dev containers stay in their own app repos.~~ Every dev container is now in one `dev/compose.yaml` here (`decisions.md` § *Dev containers: one compose file*).
+- The shared dev image and Compose live in `dev/`. Child repositories supply source and lockfiles.
 - **`gavin` is not in the `docker` group, and nothing privileged runs from an agent session.** Playbooks are run by a person, from the phone or the laptop, in their own terminal.
 
 ### A control node inside the fleet: no
 
-The owner's call, 2026-10-25: `infra` stays a development container with no route to the fleet. The argument, and what would change it, is in `decisions.md` § *From the management plane*. The control nodes are the phone and the laptop (`decisions.md` § *Two control nodes*).
+The owner's call, 2026-10-25: the shared workspace stays a development container with no route to the fleet. The argument, and what would change it, is in `decisions.md` § *From the management plane*. The control nodes are the phone and the laptop (`decisions.md` § *Two control nodes*).
 
 ## Placement
 
@@ -142,7 +135,7 @@ The owner's call, 2026-10-25: `infra` stays a development container with no rout
 | pearl-wallet | `zero` | yes | habit |
 | destiny-director (stopped) | `two` | yes | armv6 images today ([infra#11](https://github.com/gsfernandes81/infra/issues/11)) |
 | ionic-traces (stopped) | none | yes | `decisions.md` § *From the management plane* |
-| The dev hub and every dev container | `one` (`zero`'s stopped copy goes in phase 10) | yes | habit |
+| Shared dev workspace | `one` | yes | habit |
 
 What actually runs where is [`fleet-inventory.md`](fleet-inventory.md), which wins over this table when they disagree.
 
@@ -165,7 +158,7 @@ A compose file's `deploy.resources.limits.memory` is enforced by Docker, and wou
 
 ### `oom_score_adj` is a mitigation, not a replacement
 
-It decides who dies once the box is already out of memory; a memory cap makes a runaway fail inside its own cgroup first. `two` uses it for the job it is good at, pinning `cloudflared` to −1000 to keep the way in alive. Moving the dev containers off the box serving Immich (phase 10) removes the constraint without any cgroup configuration.
+It decides who dies once the box is already out of memory; a memory cap makes a runaway fail inside its own cgroup first. `two` uses it for the job it is good at, pinning `cloudflared` to −1000 to keep the way in alive.
 
 ### What `one` must answer before `zero` is considered
 

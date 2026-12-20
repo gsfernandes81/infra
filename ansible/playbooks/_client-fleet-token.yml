@@ -7,9 +7,9 @@
 #     cd ansible
 #     ansible-playbook playbooks/client-home-ssh-config.yml --tags access
 #
-# One token per client, named `fleet-<client>`, admitted on all three hosts by one reusable
+# One token per client, named `fleet-<client>`, admitted on all fleet hosts by one reusable
 # Access policy, `fleet ssh service tokens`, which server-create-fleet-ssh-access.yml
-# creates and links to each host's application. The dev containers' tokens work the same
+# creates and links to each host's application. The dev SSH tokens work the same
 # way (_client-dev-ssh.yml), and most of the reasoning there applies unchanged: why the
 # token is a sourced file and not a profile or a command line, why WSL writes both of the
 # laptop's sides, why the Windows file has no mode. Three things differ here:

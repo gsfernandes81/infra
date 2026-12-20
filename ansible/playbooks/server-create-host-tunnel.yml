@@ -8,7 +8,7 @@
 #
 # NOT server-create-tunnel.yml. That play is 2g's: it makes a second tunnel beside a host's
 # existing one, for a cutover. This one makes a host's first, by the same shared tasks the
-# dev containers and the deployment sidecars use (_cf-tunnel.yml), so a new host's tunnel is
+# dev workspace and the deployment sidecars use (_cf-tunnel.yml), so a new host's tunnel is
 # made the way every other new tunnel on this fleet is.
 #
 # WHAT IT MAKES: a locally-managed tunnel named for the host, its credentials at

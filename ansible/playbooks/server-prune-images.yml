@@ -17,15 +17,15 @@
 #                --images` for every hosts/<host>/<name> deployment. An image pulled ahead
 #                of its `up` (server-deploy-compose.yml pulls before it plans) is not in use
 #                yet and must survive.
-#   keep list    its repository is in `prune_keep_images` (group_vars/fleet.yml): an image
-#                nothing runs from but a rebuild needs, such as the dev containers' base.
+#   keep list    its repository is in the optional `prune_keep_images` list for images
+#                that a rebuild needs even when no container uses them.
 # Every other image is removed with `docker image rm`, by name, WITHOUT -f, so the daemon
 # itself refuses anything a container does use; a refusal is printed and is not a failure.
 #
 # BUILD CACHE: entries not used for `build_cache_days` days (default 7) are pruned, so a
 # recent build stays fast; -e build_cache_days=0 prunes it all. Dangling images go too.
 #
-# NEVER: volumes (the dev containers' logins, garmin-tokens, model caches) and containers,
+# NEVER: volumes (dev logins, garmin-tokens, model caches) and containers,
 # stopped ones included. `docker system prune` is not used here for that reason.
 #
 # --check reads everything and prints the plan, the sizes and docker system df, and asks

@@ -51,7 +51,7 @@ On `zero`, recreating `immich_postgres` is fine, but losing or shadowing its mou
 
 **`two`:** nothing to bring back. Its one deployment, `destiny-director`, is stopped since 2026-10-25 with its files kept ([README](../README.md)).
 
-**Two things the greps do not show, by design.** The dev containers publish no port on `one` at all since the hub (their sshd is reached on the project's own network, and the hub through its tunnel), so there is nothing of theirs to grep for. And 8384 and 22000 are Syncthing on host networking, on both boxes: they appear in `netstat` but not in `docker ps`'s ports. `one`'s Syncthing is part of the `torrents` deployment and syncs a different share from `zero`'s.
+**Two things the greps do not show, by design.** The dev project publishes no port on `one` (its connector reaches SSH on the project's own network), so there is nothing of theirs to grep for. And 8384 and 22000 are Syncthing on host networking, on both boxes: they appear in `netstat` but not in `docker ps`'s ports. `one`'s Syncthing is part of the `torrents` deployment and syncs a different share from `zero`'s.
 
 ## Immich's database
 
@@ -75,20 +75,11 @@ A dump named this way counts towards the three the play keeps, so the next redep
 
 **Restoring** is Immich's procedure ([backup and restore](https://docs.immich.app/administration/backup-and-restore)), with one of these files as its input and the server version in the name. It starts from an empty database, which here means an empty `/media/immich/db`: move the old cluster aside on the same array and keep it until the restore is proved. It has not been rehearsed on this fleet.
 
-## The dev containers on `one`
+## Development on `one`
 
-Since the 2026-10-27 cutover (on `one` since 2026-11-20) they are one Compose project, `dev`, in `~/infra/dev` ([dev/README.md](../dev/README.md)). The hub (`dev-hub`) and its tunnel (`dev-cloudflared`) are `restart: unless-stopped` and come back by themselves: `ssh dev` works after a reboot. The dev containers (`infra`, `or3` and the other repos', each named for its repo, `destiny-director` with `dd-postgres`) are `restart: no` and stay down, because each holds live sessions. Start each by hand, as stop-then-start, so nothing is recreated:
+Check `sudo docker ps -a --filter label=com.docker.compose.project=dev` first. If `dev-hub` is present the old project is still installed. Use the matching checkout; do not bring up both layouts on the same volumes. See the [cutover and rollback](../dev/README.md).
 
-```fish
-cd ~/infra/dev; sudo docker start dd-postgres
-for c in infra or3 destiny-director dossier invective nibbles ionic-traces claude-sessions; make restart C=$c; end
-```
-
-`make restart` never re-reads `compose.yaml`. A container that is missing rather than stopped comes back through the deploy play from the control node, not through `up` here.
-
-**Their volumes cannot be recreated.** `<project>_*-claude` holds the Claude Code login and the session history (22 MB of it for `or3`), so a container rebuilt without its volume comes back logged out and empty. Check `sudo docker volume ls` on `zero`, or the Volumes section of [fleet-inventory.md](fleet-inventory.md), before removing anything.
-
-**The `infra` container is not a control node.** It carries Ansible and the inventory but has no route to `zero`, `one` or `two`, by decision ([management-plane.md](management-plane.md) § *A control node inside the fleet*), so it cannot run a playbook against a host. When the fleet is broken, the phone or the laptop is the control node. It also runs on `one`, so it cannot help when `one` is down ([dev/README.md](../dev/README.md)).
+After cutover, from an independent `ssh one` session, `cd ~/infra/dev` and `sudo docker compose start` bring existing containers back after reboot. Check `make status` and `make verify`. Use `make shell` if the tunnel is down. If a container is missing, use the deploy play after checking the volumes. Preserve all workspace, env, SSH identity, config, state and share volumes. The retired dev database is disposable. The workspace has no fleet credentials.
 
 ## The mount trap
 
@@ -168,4 +159,4 @@ A backup of the init script, made when the token moved out of it, sat in that di
 
 Do not touch `/boot`, the kernel, the bootloader, `/etc/init.d/cloudflared`, or any bind-mount source under `/media`.
 
-**Never `apk del containerd` on a Docker host.** `docker-engine` depends on the package: `/usr/bin/containerd` and `containerd-shim-runc-v2` are the binaries that dockerd's own containerd and every running container's shim run from. Removing it kills every container at the next start or boot, and the dev containers do not come back on their own. The standalone `containerd` service is unused and is out of the runlevel; the package stays.
+**Never `apk del containerd` on a Docker host.** `docker-engine` depends on the package: `/usr/bin/containerd` and `containerd-shim-runc-v2` are the binaries that dockerd's own containerd and every running container's shim run from. Removing it kills every container at the next start or boot. The standalone `containerd` service is unused and is out of the runlevel; the package stays.
