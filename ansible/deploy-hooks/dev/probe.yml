@@ -1,5 +1,5 @@
 ---
-- name: Probe both SSH listeners and OpenCode
+- name: Check SSH, OpenCode and GitHub token freshness
   ansible.builtin.command:
     argv: [make, --no-print-directory, -C, "{{ dep_dir }}", verify]
   register: dev_probe

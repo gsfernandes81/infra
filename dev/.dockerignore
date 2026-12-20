@@ -5,3 +5,6 @@
 !ssh_config
 !sshd_config
 !opencode.json
+!github_token.py
+!gh
+!repos

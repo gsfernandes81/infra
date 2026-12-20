@@ -1,9 +1,10 @@
 #!/bin/bash
-# Run after gh auth login. Re-running never changes branches or pulls over local work.
+# Re-running never changes branches or pulls over local work.
 set -euo pipefail
+mapfile -t repos < "$(dirname "$0")/repos"
 cd "${DEV_WORKSPACE:-/workspace}"
 export GIT_TERMINAL_PROMPT=0
-for repo in infra or3 destiny-director dossier bewitch zwana-quota nibbles ionic-traces claude-sessions; do
+for repo in "${repos[@]}"; do
     if [[ ! -e $repo/.git ]]; then
         git clone "https://github.com/gsfernandes81/$repo.git" "$repo"
         # Nibbles recommends running its test suites before a push.

@@ -9,7 +9,7 @@ FROM python:3.13-slim-trixie@sha256:bf44cdfcb76cd3b41e879bc058fc37ec5872002ccfde
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git make screen fish openssh-client openssh-server procps \
-        curl gnupg ca-certificates tzdata less iproute2 \
+        curl gnupg openssl ca-certificates tzdata less iproute2 \
         build-essential clang llvm pkg-config libssl-dev musl-tools \
         libjemalloc2 libgl1 libgomp1 postgresql-client mariadb-client fonts-liberation \
     && rm -rf /var/lib/apt/lists/* \
@@ -34,7 +34,8 @@ RUN set -eux; \
     esac; \
     curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.tar.gz" \
       | tar -xz -C /usr/local/bin --strip-components=2 "gh_${GH_VERSION}_linux_${arch}/bin/gh"; \
-    /usr/local/bin/gh --version
+    /usr/local/bin/gh --version; \
+    mv /usr/local/bin/gh /usr/local/bin/gh-real
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ripgrep fd-find jq tree file unzip zip xz-utils rsync sqlite3 \
@@ -135,22 +136,12 @@ COPY --from=rust /usr/local/rustup /usr/local/rustup
 COPY --from=rust /usr/local/cargo/bin/ /usr/local/bin/
 ENV RUSTUP_HOME=/usr/local/rustup \
     UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_LINK_MODE=copy \
-    PLAYWRIGHT_BROWSERS_PATH=/opt/playwright RAILWAY_NO_AUTO_UPDATE=1
+    PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
 RUN uv python install 3.12 --no-bin \
     && pip install --no-cache-dir rust-just==1.59.0 playwright==1.62.0 \
     && playwright install --with-deps chromium-headless-shell \
     && chmod -R a+rX /opt/playwright /opt/uv-python \
     && rm -rf /var/lib/apt/lists/* /root/.cache/uv
-
-ARG RAILWAY_VERSION=v5.23.3
-RUN set -eu; \
-    case "$(dpkg --print-architecture)" in \
-      arm64) target=aarch64-unknown-linux-musl ;; \
-      amd64) target=x86_64-unknown-linux-gnu ;; \
-    esac; \
-    curl -fsSL "https://github.com/railwayapp/cli/releases/download/${RAILWAY_VERSION}/railway-${RAILWAY_VERSION}-${target}.tar.gz" \
-      | tar -xz -C /usr/local/bin railway; \
-    railway --version
 
 ARG OPENCODE_VERSION=2.6.1
 RUN set -eu; \
@@ -167,12 +158,13 @@ RUN groupadd -g 1001 dev && useradd -m -u 1001 -g dev -s /usr/bin/fish dev \
     && install -d -o dev -g dev /workspace
 COPY sshd_config ssh_config /etc/dev/
 COPY opencode.json /opt/dev/
-COPY --chmod=755 entrypoint.sh dev-health dev-setup /usr/local/bin/
+COPY --chmod=755 entrypoint.sh dev-health dev-setup gh /usr/local/bin/
+COPY repos github_token.py /usr/local/bin/
 USER dev
 WORKDIR /workspace
 # Docker seeds empty volumes with the mountpoint's ownership.
 RUN mkdir -p infra or3 destiny-director dossier nibbles ionic-traces claude-sessions bewitch zwana-quota \
-    && mkdir -p ~/.config ~/.local/share ~/.local/state ~/.railway ~/.hub ~/.ssh-host ~/.ssh/cp ~/.env.d/dd ~/.env.d/or3 \
+    && mkdir -p ~/.config ~/.local/share ~/.local/state ~/.github-token ~/.hub ~/.ssh-host ~/.ssh/cp ~/.env.d/dd ~/.env.d/or3 \
     && chmod 700 ~/.ssh ~/.hub ~/.ssh-host ~/.env.d \
     && cargo mutants --version && rustc --version && just --version
 CMD ["entrypoint.sh"]

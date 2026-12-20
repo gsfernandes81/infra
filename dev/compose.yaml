@@ -36,10 +36,10 @@ services:
       - dev-config:/home/dev/.config
       - dev-share:/home/dev/.local/share
       - dev-state:/home/dev/.local/state
-      - dev-railway:/home/dev/.railway
+      - app-token:/home/dev/.github-token:ro
       - hub-state:/home/dev/.hub
       - or3-ssh-host:/home/dev/.ssh-host
-      # Mount individual inputs. The old App key and or3 deploy key stay outside.
+      # The App key and or3 deploy key stay outside the workspace.
       - &input
         type: bind
         source: ${HUB_SECRETS:?set HUB_SECRETS in dev/.env}/authorized_keys
@@ -52,6 +52,28 @@ services:
       - <<: *input
         source: ${OR3_SECRETS:?set OR3_SECRETS in dev/.env}/id_ed25519_or3ecr_m
         target: /run/vessel-key
+
+  github:
+    image: infra-opencode
+    pull_policy: never
+    container_name: dev-github
+    command: ["python", "-I", "/usr/local/bin/github_token.py"]
+    restart: "no"
+    read_only: true
+    mem_limit: 96m
+    environment:
+      HUB_GITHUB_APP_ID: ${HUB_GITHUB_APP_ID:?set HUB_GITHUB_APP_ID in dev/.env}
+    volumes:
+      - app-token:/home/dev/.github-token
+      - <<: *input
+        source: ${HUB_SECRETS:?set HUB_SECRETS in dev/.env}/github-app.pem
+        target: /run/github-app.pem
+    healthcheck:
+      test: ["CMD", "python", "-I", "/usr/local/bin/github_token.py", "check"]
+      interval: 60s
+      start_period: 60s
+      start_interval: 3s
+      timeout: 5s
 
   cloudflared:
     image: cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39
@@ -91,10 +113,10 @@ networks:
   dev:
 
 volumes:
+  app-token:
   dev-config:
   dev-share:
   dev-state:
-  dev-railway:
   hub-state:
   or3-ssh-host: { name: or3-dev_or3-ssh-host, external: true }
   infra-workspace:

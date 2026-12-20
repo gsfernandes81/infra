@@ -587,6 +587,16 @@ Each Python project supplies pytest through its lockfile.
 Postgres data has no value. Remove only `destiny-director_dd-postgres-data`
 at cutover; an empty volume suffices for rollback. Keep the Railway volume.
 
+**⚠︎SUPERSEDED in part 2026-12-20:** Omit Railway from the shared workspace.
+Development needs no Railway login. Keep the old volume for rollback.
+
+**⚠︎SUPERSEDED in part 2026-12-20:** Replace personal `gh auth login` with
+the existing GitHub App. A separate service keeps its signing key outside
+the workspace. All nine checkouts share one short-lived write token.
+The owner accepts unprotected private history on GitHub Free: Termux and
+Windows retain fetched commits. Protect `destiny-director` before cutover
+because pushes can deploy it.
+
 **Decided 2026-10-25**, the owner's three calls on `plans/dev-pool.md` (retired). **Built 2026-10-26 on a branch and not yet on the fleet** (*The hub, as built* below). Until the owner brings it up, every row it marks ⚠︎ above still describes the boxes.
 
 - **One compose file in `infra` for every dev container**, the hub and the sidecar, so starting, stopping and limiting them is one place. This reverses *Claude dev containers stay in their own app repos*, knowingly: `make dev` from a fresh app clone stops being the way in. The child repos keep their own Dockerfiles; the compose file builds them from ~~an absolute checkout path in its `.env`, never `..` (Repo invariants)~~ — ⚠︎SUPERSEDED 2026-10-27: from each repo's GitHub URL (*The hub, as built*, below).

@@ -5,21 +5,35 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 test ! -e .env
 tmp=$(mktemp -d)
-trap 'docker compose logs --tail 30 dev; docker compose down; rm -rf "$tmp" .env' EXIT
+test ! -e compose.override.yaml
+trap 'docker compose logs --tail 30 dev github; docker compose down; rm -rf "$tmp" .env compose.override.yaml' EXIT
 ssh-keygen -q -t ed25519 -N '' -f "$tmp/client"
 cp "$tmp/client.pub" "$tmp/authorized_keys"
 cp "$tmp/client" "$tmp/id_ed25519_or3ecr_m"
 chmod 644 "$tmp/id_ed25519_or3ecr_m"
+openssl genrsa -out "$tmp/github-app.pem" 2048
+chmod 644 "$tmp/github-app.pem"
+cat > compose.override.yaml <<'YAML'
+services:
+  github:
+    network_mode: none
+    command: ["python", "-I", "/run/fake-github.py"]
+    volumes:
+      - ./ci/fake-github.py:/run/fake-github.py:ro
+YAML
 sed -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' \
+    -e 's/^HUB_GITHUB_APP_ID=.*/HUB_GITHUB_APP_ID=123/' \
     -e "s|^\\(.*_SECRETS=\\).*|\\1$tmp|" .env.example > .env
 docker volume create or3-dev_or3-ssh-host
 make up
 make verify
 docker compose exec -T dev bash -eu <<'SH'
 test "$(id -u)" = 1001
-test -w "$HOME/.railway"
 test ! -e /var/run/docker.sock
-for tool in opencode git gh ansible uv just cargo rustc clang llvm-ar railway psql mariadb playwright; do
+test ! -e /run/github-app.pem
+test ! -w "$HOME/.github-token/token"
+printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credential fill | grep -qx 'password=fixture'
+for tool in opencode git gh ansible uv just cargo rustc clang llvm-ar psql mariadb playwright; do
     command -v "$tool"
 done
 for repo in /workspace/*; do test -w "$repo"; done
