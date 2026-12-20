@@ -1,6 +1,5 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "openrouter/deepseek/deepseek-v4-pro-0813",
   "providers": {
     "openrouter": {
       "settings": { "apiKey": "{file:/run/openrouter-key}" }

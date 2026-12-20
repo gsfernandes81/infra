@@ -568,8 +568,8 @@ the laptop's permission reviewer and no local model provider. Preserve the
 volume names and SSH identities to keep local work and allow rollback.
 [Cutover](../dev/README.md) is pending; this decision does not record a deploy.
 
-**⚠︎SUPERSEDED in part 2026-12-20:** Remove the permission reviewer so the
-user handles shell approvals while the ruleset is under consideration.
+**⚠︎SUPERSEDED in part 2026-12-20:** The permission reviewer and explicit
+shell rule go. Use OpenCode's native defaults and rely on sandboxing instead.
 
 **⚠︎SUPERSEDED 2026-12-20:** The manual `.env` cutover step is replaced by
 a temporary check in `dev-setup` for the exact old target. Remove it after
