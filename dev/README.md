@@ -26,7 +26,7 @@ http://127.0.0.1:14096` and closes its own tunnel on exit. The directory is on
 hold the forward open and use that URL with the service's authentication.
 Do not expose the listener on the LAN or put credentials in a URL.
 
-The default is DeepSeek V4 Pro 0813 via OpenRouter. OpenCode uses its own
+Choose models with `/models`. OpenCode uses its own
 permission, update and language-server defaults. The `dev-config`,
 `dev-share` and `dev-state` volumes retain user settings, logins and sessions.
 
@@ -92,6 +92,10 @@ statuses **read**. Keep independent clones on Termux and Windows current.
    any work outside them. Absolute worktree paths under the old `/workspace`
    will need repair after moving. Record `git rev-parse HEAD` and `sudo docker
    compose ps -a` in `~/infra/dev`. Confirm the old compose project is `dev`.
+   In each old checkout, record its `.env` target and verify that it points
+   into that container's own volume, normally `/home/dev/.env.d/.env`. A
+   symlink pointing into another volume must not be reused. Preserve these
+   values for the rollback below.
 2. After review and merge, from `~/infra/dev` on `one`, use the **old** compose
    file to run `sudo docker compose down` without volume removal. Pull the
    reviewed commit with `git pull --ff-only` and confirm `git rev-parse HEAD`.
@@ -115,9 +119,11 @@ statuses **read**. Keep independent clones on Termux and Windows current.
    the phone forward, the local client, both `.env` links and git status.
 
 For rollback, stop the new project with `sudo docker compose down` from its
-directory. Restore the two old `.env` symlinks from backup (the old containers
-each used `/home/dev/.env.d/.env`), preserving any
-new environment data. Use the saved revision in a separate checkout with the
+directory. In `dev`, run `unlink /workspace/or3/.env` and
+`unlink /workspace/destiny-director/.env`, then link each to its saved target.
+Verify before restarting. This preserves both environment files and any changes
+made through the new links, but an environment edit that changes credentials
+may itself require a rollback. Use the saved revision in a separate checkout with the
 old `.env` at mode 0600 and `sudo docker compose up -d --no-build` there.
 Confirm both original SSH routes. Never reset the host's main branch.
 
