@@ -3,7 +3,7 @@
 # sessions' orphans get reaped).
 #
 # Order matters and is not arbitrary:
-#   ssh (+ the hub's key) -> claude state -> opencode's config -> clone or pull -> env links
+#   ssh (+ the hub's key) -> claude state -> pi's agent dir -> clone or pull -> env links
 #   -> child-init -> sshd host key -> reconcile -> keep-alive skill -> sshd(fg)
 #
 # NO OFFLOADER AND NO TUNNEL HERE since base 2026.10.26: both are the hub's (dev/hub/). The hub
@@ -275,45 +275,21 @@ if dirty:
     os.chmod(path, 0o600)
 PY
 
-# ── opencode: its config, written at every start ─────────────────────────────
-# OPENCODE_CONFIG (an image ENV, Dockerfile.base) names this file. A provider's key is read from
-# the file the hub mounts at /run/github, never from the environment, and opencode fails its
-# WHOLE config on a `{file:...}` that is not there, so only the key files that exist are named:
-# a start with no OpenRouter key still gets opencode, and the provider is left to the owner's own
-# login (auth.json, on the ~/.local/share volume, which nothing here touches). Written through a
-# temp file and a rename, the path cleared first, because a redirection follows a link.
-OC_CONFIG="${OPENCODE_CONFIG:-$HOME/.config/opencode/infra.json}"
-mkdir -p "$(dirname "$OC_CONFIG")" 2>/dev/null
-if oc_say="$(python3 -I - "$OC_CONFIG" <<'PY'
-import json, os, sys
-
-path = sys.argv[1]
-# provider id -> the key file the hub copies in (dev/hub/entrypoint.sh)
-providers = {"openrouter": "openrouter-key", "opencode-go": "opencode-go-key"}
-cfg = {"$schema": "https://opencode.ai/config.json", "autoupdate": False, "share": "disabled"}
-named = []
-for provider, name in providers.items():
-    key = "/run/github/" + name
-    if os.path.isfile(key) and os.path.getsize(key) > 0:
-        cfg.setdefault("provider", {})[provider] = {"options": {"apiKey": "{file:" + key + "}"}}
-        named.append(provider)
-tmp = path + ".tmp"
-for stale in (tmp, path):
-    try:
-        os.unlink(stale)
-    except FileNotFoundError:
-        pass
-fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-with os.fdopen(fd, "w") as f:
-    json.dump(cfg, f, indent=2)
-    f.write("\n")
-os.replace(tmp, path)
-print("key files for: " + (", ".join(named) or "none"))
-PY
-)"; then
-    say "opencode config $OC_CONFIG: $oc_say"
+# ── pi: its agent dir on the volume, seeded and linked at every start ────────
+# pi keeps its settings, its package list and its policy in PI_CODING_AGENT_DIR, which the
+# image points into the ~/.local/share volume; the volume hides what the image baked there,
+# so the image keeps its copy in /opt/pi/seed and pi-seed.sh restores it. The functions and
+# their reasoning are in that file, beside this one, so its test can call them without
+# running this. The skills and the extension are linked further down, with Claude's skills.
+PI_DIR="${PI_CODING_AGENT_DIR:-$HOME/.local/share/pi}"
+PI_SEED_SH="$(dirname "${BASH_SOURCE[0]}")/pi-seed.sh"
+# shellcheck source-path=SCRIPTDIR source=pi-seed.sh
+if ! . "$PI_SEED_SH"; then
+    say "pi: could not load $PI_SEED_SH — its agent dir is not seeded or linked"
+elif [ ! -d /opt/pi/seed ]; then
+    say "pi: no /opt/pi/seed in this image — its agent dir is not seeded"
 else
-    say "opencode: could not write $OC_CONFIG — it starts on its own defaults and logins"
+    pi_seed /opt/pi/seed "$PI_DIR"
 fi
 
 # ── the workspace ───────────────────────────────────────────────────────────
@@ -552,12 +528,17 @@ for skill in keepalive; do
         rm -rf "$link"
         say "skill $skill NOT in the hub's volume — removed here"
     fi
+    # pi reads the same skills, from its agent dir (pi-seed.sh § pi_link_skill).
+    if declare -F pi_link_skill >/dev/null; then
+        pi_link_skill /opt/claude-sessions "$PI_DIR" "$skill"
+    fi
 done
 
-# A link into the hub's volume whose skill the volume no longer ships is removed: the three mail
-# skills went in claude-sessions 0.18.0, and the list above no longer names them. Only a dangling
-# link INTO the volume goes, so a person's own skills, and links that resolve, are never touched.
-for link in "$CFG"/skills/*; do
+# A link into the hub's volume whose skill the volume no longer ships is removed, here and in
+# pi's dir: the three mail skills went in claude-sessions 0.18.0, and the list above no longer
+# names them. Only a dangling link INTO the volume goes, so a person's own skills, and links
+# that resolve, are never touched.
+for link in "$CFG"/skills/* "$PI_DIR"/skills/*; do
     [ -L "$link" ] && [ ! -e "$link" ] || continue
     case "$(readlink "$link")" in
         /opt/claude-sessions/skills/*)
@@ -565,6 +546,11 @@ for link in "$CFG"/skills/*; do
             say "skill link $link: the hub's volume no longer ships it — removed" ;;
     esac
 done
+
+# pi's hook into claude-sessions, linked like a skill (pi-seed.sh § pi_link_extension).
+if declare -F pi_link_extension >/dev/null; then
+    pi_link_extension /opt/claude-sessions "$PI_DIR"
+fi
 
 # ── the offloader and the tunnel: the hub's, since base 2026.10.26 ────────────
 # This entrypoint started both until then: a fixed-rate loop running `claude-sessions offload`

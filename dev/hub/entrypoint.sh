@@ -151,41 +151,36 @@ else
     say "WARNING: $HUB_QUEUE is not a directory — no router; the hub stays unhealthy"
 fi
 
-# ── the API keys: one file each, beside each container's GitHub token ────────────
-# Every container's opencode reads its provider keys from /run/github/<name> (the entrypoint
-# writes the config that names them), once per process: `openrouter-key` and `opencode-go-key`.
-# They are the owner's own keys, put in $SECRETS by hand, and each OPTIONAL: absent there, any
-# copy a container still holds is removed and that provider has no key; nothing else fails. A
+# ── the OpenRouter key: one file, beside each container's GitHub token ───────────
+# Every container's pi reads its key from /run/github/openrouter-key (dev/pi-models.json), once
+# per process. It is the owner's one key, put in $SECRETS by hand, and OPTIONAL: absent there,
+# any copy a container still holds is removed and pi in it has no key; nothing else fails. A
 # file in each container's tokens directory, never the environment: no secret reaches a
-# container that way. Copied once per start, never watched: a key changes when the owner changes
-# it, and `make restart C=hub` then copies it (`make up` recreates the hub only when its image
-# or config changed), after which a container needs a restart to write its opencode config
-# again. Through a temp file and a rename, as the public key above, so an opencode starting
-# mid-copy reads the old key or the new one. Never printed. OpenAI's login is not here: it is
-# OAuth, done in each container, on that container's volume.
+# container that way. Copied once per start, never watched: the key changes when the owner
+# changes it, and `make restart C=hub` then copies it (`make up` recreates the hub only when
+# its image or config changed). Through a temp file and a rename, as the public
+# key above, so a pi starting mid-copy reads the old key or the new one. Never printed.
 # AFTER the container list, and after `github-tokens dirs` made each directory.
-for name in openrouter-key opencode-go-key; do
-    if [ -s "$SECRETS/$name" ]; then
-        copied='' failed=''
-        for h in $CLAUDE_SESSIONS_HOSTS; do
-            tmp="$TOKENS/$h/.$name.tmp"
+if [ -s "$SECRETS/openrouter-key" ]; then
+    copied='' failed=''
+    for h in $CLAUDE_SESSIONS_HOSTS; do
+        tmp="$TOKENS/$h/.openrouter-key.tmp"
+        rm -f "$tmp"
+        if cp "$SECRETS/openrouter-key" "$tmp" && chmod 644 "$tmp" \
+            && mv -fT "$tmp" "$TOKENS/$h/openrouter-key"; then
+            copied="$copied $h"
+        else
             rm -f "$tmp"
-            if cp "$SECRETS/$name" "$tmp" && chmod 644 "$tmp" \
-                && mv -fT "$tmp" "$TOKENS/$h/$name"; then
-                copied="$copied $h"
-            else
-                rm -f "$tmp"
-                failed="$failed $h"
-            fi
-        done
-        say "$name copied for:${copied:- (none)}${failed:+ — WARNING: could not copy it for:$failed}"
-    else
-        for h in $CLAUDE_SESSIONS_HOSTS; do
-            rm -f "$TOKENS/$h/$name" "$TOKENS/$h/.$name.tmp"
-        done
-        say "no $name in $SECRETS, or it is empty — no container has one"
-    fi
-done
+            failed="$failed $h"
+        fi
+    done
+    say "openrouter-key copied for:${copied:- (none)}${failed:+ — WARNING: could not copy it for:$failed}"
+else
+    for h in $CLAUDE_SESSIONS_HOSTS; do
+        rm -f "$TOKENS/$h/openrouter-key" "$TOKENS/$h/.openrouter-key.tmp"
+    done
+    say "no openrouter-key in $SECRETS, or it is empty — no container has one, so pi has no key"
+fi
 
 # ── the offloader, for every container ──────────────────────────────────────────
 # `claude-sessions offload-all` runs `claude-sessions offload` in each container over ssh, all
