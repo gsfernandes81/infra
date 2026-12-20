@@ -567,6 +567,11 @@ the laptop's permission reviewer and no local model provider. Preserve the
 volume names and SSH identities to keep local work and allow rollback.
 [Cutover](../dev/README.md) is pending; this decision does not record a deploy.
 
+**2026-12-20:** Keep the old `.env` link migration in the cutover instructions
+so routine setup never redirects an existing link. Enable Nibbles' pre-push
+checks on fresh clones because the phone deploys from pushes. Reruns respect
+the checkout's existing hook configuration.
+
 **Decided 2026-10-25**, the owner's three calls on `plans/dev-pool.md` (retired). **Built 2026-10-26 on a branch and not yet on the fleet** (*The hub, as built* below). Until the owner brings it up, every row it marks ⚠︎ above still describes the boxes.
 
 - **One compose file in `infra` for every dev container**, the hub and the sidecar, so starting, stopping and limiting them is one place. This reverses *Claude dev containers stay in their own app repos*, knowingly: `make dev` from a fresh app clone stops being the way in. The child repos keep their own Dockerfiles; the compose file builds them from ~~an absolute checkout path in its `.env`, never `..` (Repo invariants)~~ — ⚠︎SUPERSEDED 2026-10-27: from each repo's GitHub URL (*The hub, as built*, below).

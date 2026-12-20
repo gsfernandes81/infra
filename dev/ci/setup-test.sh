@@ -1,5 +1,5 @@
 #!/bin/bash
-# Offline fixture: empty volumes, two old .env links, an existing dirty checkout.
+# Exercise fresh setup and a rerun offline, without GitHub or package downloads.
 set -euo pipefail
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -10,11 +10,6 @@ for name in infra or3 destiny-director dossier nibbles ionic-traces claude-sessi
     git init -q --bare "$tmp/repos/$name.git"
     mkdir "$DEV_WORKSPACE/$name"
 done
-for name in or3 destiny-director; do
-    git init -q "$DEV_WORKSPACE/$name"
-    ln -s "$HOME/.env.d/.env" "$DEV_WORKSPACE/$name/.env"
-done
-echo local > "$DEV_WORKSPACE/or3/unpublished"
 cat > "$tmp/bin/uv" <<'SH'
 #!/bin/sh
 echo "${PWD##*/} $*" >> "$HOME/syncs"
@@ -31,7 +26,10 @@ grep -qx 'dossier sync --frozen --all-extras --group driver' "$tmp/syncs"
 grep -qx 'ionic-traces sync --frozen --python 3.12' "$tmp/syncs"
 rm "$DEV_WORKSPACE/or3/.env"
 echo keep > "$DEV_WORKSPACE/or3/.env"
+echo local > "$DEV_WORKSPACE/or3/unpublished"
+git -C "$DEV_WORKSPACE/nibbles" config core.hooksPath custom
 if FAIL_REPO=dossier "$setup"; then exit 1; fi
+test "$(git -C "$DEV_WORKSPACE/nibbles" config core.hooksPath)" = custom
 test "$(wc -l < "$tmp/syncs")" = 10
 grep -qx keep "$DEV_WORKSPACE/or3/.env"
 grep -qx local "$DEV_WORKSPACE/or3/unpublished"
