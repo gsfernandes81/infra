@@ -47,6 +47,9 @@ services:
         read_only: true
         bind: { create_host_path: false, selinux: z }
       - <<: *input
+        source: ${HUB_SECRETS:?set HUB_SECRETS in dev/.env}/openrouter-key
+        target: /run/openrouter-key
+      - <<: *input
         source: ${OR3_SECRETS:?set OR3_SECRETS in dev/.env}/authorized_keys
         target: /run/or3-keys
       - <<: *input
