@@ -45,8 +45,8 @@ opencode auth login
 Select OpenRouter. `dev-setup` clones missing repositories and syncs each Python
 project into its own `.venv` from `uv.lock`. Run it again after lockfile or image
 changes. It never updates an existing branch. A fresh `nibbles` clone gets its
-pre-push checks because the phone deploys from pushes. Subsequent runs leave
-the checkout's hook settings alone. Run Ansible checks from `infra/ansible`
+recommended pre-push tests. The phone updates its editable checkout with
+`git pull`. Subsequent setup runs leave hook settings alone. Run Ansible checks from `infra/ansible`
 so they pick up the current checkout. Start bots and tests by hand.
 
 | `/workspace/` checkout | What the image or setup provides |
@@ -93,18 +93,11 @@ Never use `down -v`, prune volumes or run the two layouts together.
    The first build compiles cargo-mutants and downloads Chromium. For direct
    operation on `one`, see `make help` in `dev/`. Use `make shell` if the
    tunnel is down. A cold boot leaves the workspace and database stopped.
-4. For reused workspaces only, inside `ssh dev` before `dev-setup`, remove
-   just the old symlinks. Setup creates the missing per-repo links. Skip this
-   step if the links have already been migrated.
-
-   ```fish
-   for link in /workspace/or3/.env /workspace/destiny-director/.env
-       if test -L "$link"; and test (readlink "$link") = /home/dev/.env.d/.env
-           unlink "$link"
-       end
-   end
-   ```
-
+4. During first login, `dev-setup` redirects only `.env` symlinks pointing at
+   `/home/dev/.env.d/.env`. The two volumes retain their contents. Verify
+   `readlink /workspace/or3/.env` gives `/home/dev/.env.d/or3/.env` and
+   `readlink /workspace/destiny-director/.env` gives `/home/dev/.env.d/dd/.env`.
+   Once confirmed on `one`, remove the legacy branch in `dev-setup`.
 5. Check `make verify`, both original SSH fingerprints, the first-login steps,
    the phone forward, and the local client. Verify shell review before relying
    on it. Check both `.env` links and git status. Only then retire the unused

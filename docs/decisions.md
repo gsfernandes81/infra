@@ -568,10 +568,11 @@ the laptop's permission reviewer and no local model provider. Preserve the
 volume names and SSH identities to keep local work and allow rollback.
 [Cutover](../dev/README.md) is pending; this decision does not record a deploy.
 
-**2026-12-20:** Keep the old `.env` link migration in the cutover instructions
-so routine setup never redirects an existing link. Enable Nibbles' pre-push
-checks on fresh clones because the phone deploys from pushes. Reruns respect
-the checkout's existing hook configuration.
+**⚠︎SUPERSEDED 2026-12-20:** The manual `.env` cutover step is replaced by
+a temporary check in `dev-setup` for the exact old target. Remove it after
+verification on `one`; permanent CI covers fresh setup and reruns.
+Nibbles' pre-push hook runs its tests on new clones where setup enables it.
+The phone updates its editable checkout only when it pulls.
 
 **Decided 2026-10-25**, the owner's three calls on `plans/dev-pool.md` (retired). **Built 2026-10-26 on a branch and not yet on the fleet** (*The hub, as built* below). Until the owner brings it up, every row it marks ⚠︎ above still describes the boxes.
 

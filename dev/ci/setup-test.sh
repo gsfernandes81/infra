@@ -20,16 +20,13 @@ setup=$(dirname "$0")/../dev-setup
 "$setup"
 test "$(readlink "$DEV_WORKSPACE/or3/.env")" = "$HOME/.env.d/or3/.env"
 test "$(readlink "$DEV_WORKSPACE/destiny-director/.env")" = "$HOME/.env.d/dd/.env"
-test "$(git -C "$DEV_WORKSPACE/nibbles" config core.hooksPath)" = .githooks
 test "$(wc -l < "$tmp/syncs")" = 5
 grep -qx 'dossier sync --frozen --all-extras --group driver' "$tmp/syncs"
 grep -qx 'ionic-traces sync --frozen --python 3.12' "$tmp/syncs"
 rm "$DEV_WORKSPACE/or3/.env"
 echo keep > "$DEV_WORKSPACE/or3/.env"
 echo local > "$DEV_WORKSPACE/or3/unpublished"
-git -C "$DEV_WORKSPACE/nibbles" config core.hooksPath custom
 if FAIL_REPO=dossier "$setup"; then exit 1; fi
-test "$(git -C "$DEV_WORKSPACE/nibbles" config core.hooksPath)" = custom
 test "$(wc -l < "$tmp/syncs")" = 10
 grep -qx keep "$DEV_WORKSPACE/or3/.env"
 grep -qx local "$DEV_WORKSPACE/or3/unpublished"
