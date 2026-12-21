@@ -5,8 +5,8 @@
 # Immich's own. No sha is meaningful, so the pin lives elsewhere. Read these two together.
 #
 # compose.yaml is Immich's release file, UNMODIFIED, and
-# compose.override.yaml beside it holds what is ours: image pins, resource limits, the
-# server cache volume and machine learning's model revision. Compose merges the two with no
+# compose.override.yaml beside it holds what is ours: image pins, resource limits and the
+# server cache volume. Compose merges the two with no
 # command change. To take a release, download that release's file over compose.yaml and
 # read `git diff`; there is nothing to merge. Latest:
 #     https://github.com/immich-app/immich/releases/latest/download/docker-compose.yml

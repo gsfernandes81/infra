@@ -4,8 +4,8 @@
 #
 # What is ours: the server and machine-learning images pinned to one version, the database
 # image pinned to the regular PostgreSQL 19 image after the upgrade, the resource limits
-# (measured on the host it runs on, not Immich's advice), the server cache's named volume
-# on Docker's SSD store, and machine learning's MODEL_REVISION (below).
+# (measured on the host it runs on, not Immich's advice), and the server cache's named volume
+# on Docker's SSD store.
 #
 # THE PINS are v4.0.0, committed 2026-12-21 for the combined v4.0.0 + PostgreSQL 19
 # upgrade. The server and machine-learning digests are the multi-arch index ones from the
@@ -57,17 +57,8 @@ services:
 
   immich-machine-learning:
     image: ghcr.io/immich-app/immich-machine-learning:v4.0.0@sha256:bf48002b2d1a0e0a63fd4c9d9f43e554fc92c3f488bcf11952f3efe33fb5ca87
-    # Immich's re-exported models: opt-in from v3.3.0, the default from v4.0.0. Their
-    # outputs are numerically equivalent, so no job is re-run; the first load of each model
-    # prepares and caches it (a one-off, slower start). Set to v2 since v3.3.5, so the
-    # models are already in the model-cache volume; kept explicit here until v4 is proven,
-    # then the default makes the line removable. Measured 2026-10-25 on x86 CPU with
-    # ViT-B-32 and buffalo_l loaded: v3.3.5 holds ~270 MB of its own memory plus ~770 MB of
-    # model files mapped from disk (droppable under pressure), where v3.0.1 held ~1.19 GB
-    # of its own. Most of that is v3.3 itself; v2 against v1 differed by little on x86.
-    # docs/decisions.md has the numbers.
-    environment:
-      MACHINE_LEARNING_MODEL_REVISION: v2
+    # Its re-exported models are the default from v4.0.0; the explicit v2 pin was removed
+    # once v4 was proven. docs/decisions.md has the measurements.
     deploy:
       resources:
         limits:
