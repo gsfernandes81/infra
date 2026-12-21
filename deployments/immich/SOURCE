@@ -13,8 +13,7 @@
 #
 # The postgres and valkey images follow that release file, not the newest tag on a
 # registry: the postgres tag names its Postgres major version and the vector extension
-# versions, so a newer tag can be a dump-and-restore upgrade (a bot's first
-# proposal here was 14 to 16). Renovate is switched off for compose.yaml for that reason. Check the
-# release's two `image:` lines for postgres and valkey, and its release notes, before
-# deploying.
+# versions, so a newer tag can be a dump-and-restore upgrade (a bot's first proposal
+# here was 14 to 16). Check the release's two `image:` lines for postgres and valkey,
+# and its release notes, before deploying.
 https://github.com/immich-app/immich.git

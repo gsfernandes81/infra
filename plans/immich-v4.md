@@ -6,10 +6,9 @@ Immich v3.3.5 on PostgreSQL 14, from the release file in
 `compose.override.yaml`. The chosen path is **one combined v4.0.0 + PostgreSQL 19
 upgrade** through the `-upgrade` image, then switching to the regular PG19 image
 as soon as v4 is seen working. The server cache is a named volume on the SSD;
-the pre-upgrade dump is copied to the owner's machine over `ssh zero-local`;
-Renovate's PostgreSQL ignore is being handled separately. Read with
-`deployments/immich/SOURCE`, `docs/recovery.md` § *Immich's database* and the
-upstream [v4 migration guide](https://immich.app/blog/v4-migration).
+the pre-upgrade dump is copied to the owner's machine over `ssh zero-local`.
+Read with `deployments/immich/SOURCE`, `docs/recovery.md` § *Immich's database*
+and the upstream [v4 migration guide](https://immich.app/blog/v4-migration).
 
 ## What v4 changes here
 
@@ -65,9 +64,7 @@ changes to `3add1a…` and it adds `./cache`), and keep both PostgreSQL pins in
 `compose.override.yaml`. Update the override header, `SOURCE`'s description of
 what the override holds, and `.env.example`'s `IMMICH_VERSION` to `v4`. The
 live `.env` on `zero` can move to `v4` too, though the override pins the images
-and `IMMICH_VERSION` no longer selects them. **Renovate's postgres ignore is
-being done separately with another agent**; coordinate that before `main`
-carries a postgres image in the override so Renovate cannot propose a major.
+and `IMMICH_VERSION` no longer selects them.
 
 ## Before the combined deploy, on `zero`
 
