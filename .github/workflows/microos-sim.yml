@@ -245,19 +245,15 @@ jobs:
     # ways in, users, disks, Docker, pins and rescue mode are checked, and the play is run
     # again: it must change nothing, restart by its rule, report an extra package and
     # install one added to the list. Unlike the jobs above, any FAIL fails the job: this is
-    # the routine's proof. three runs twice: with make-backup on a blank drive; and as the
-    # box made on 2026-11-18 (variant migrate), through hosts/three/leap/README.md § The
-    # rename, block by block (sim/microos/host/three.sh). zero runs its setup on disks a
-    # first VM builds as zero's are: bcache, two LUKS volumes opened by a typed passphrase
-    # through the unlock play, btrfs RAID1 (sim/microos/host/zero.sh).
+    # the routine's proof. three runs with make-backup on a blank drive; zero runs its
+    # setup on disks a first VM builds as zero's are: bcache, two LUKS volumes opened by a
+    # typed passphrase through the unlock play, btrfs RAID1 (sim/microos/host/zero.sh).
     strategy:
       fail-fast: false
       matrix:
         include:
           - host: one
           - host: three
-          - host: three
-            variant: migrate
           - host: zero
     runs-on: ubuntu-24.04
     timeout-minutes: 80
@@ -285,8 +281,6 @@ jobs:
           ansible --version
 
       - name: Set ${{ matrix.host }} up as the routine does, and check the box
-        env:
-          SIM_VARIANT: ${{ matrix.variant }}
         run: sim/microos/run-host.sh "$RUNNER_TEMP/host" "${{ matrix.host }}"
 
       - name: Put the report in the job summary

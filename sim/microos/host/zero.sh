@@ -122,7 +122,15 @@ sim_after_setup() {
 # snapshot, which checks-zero.sh had snapper-immich.service take with --no-dbus, so the
 # forced command, sudo's rule and setpriv are all proved at once.
 sim_pull() {
-	local newest out rsh
+	local newest out rsh key
+	# The setup play installs the tracked key, which is three's real one; the runner holds
+	# only its stand-in. Put the stand-in in that one line, with the runner's address in its
+	# from=, so what this proves is the forced command and the sudo rule, not the key's text.
+	key=$(cut -d' ' -f1,2 pull-key.pub)
+	if ! root_sh "sed -i -e 's|$three_pull_key|$key|' -e 's|$three_addr|192.168.86.1|' /home/backup/.ssh/authorized_keys && grep -qF '$key' /home/backup/.ssh/authorized_keys"; then
+		echo "FAIL could not put the run's pull key into zero's authorized_keys"
+		return
+	fi
 	rsh="ssh -i $PWD/pull-key -p $(cat port) -o StrictHostKeyChecking=no"
 	rsh+=" -o UserKnownHostsFile=/dev/null -o BatchMode=yes"
 	echo "===== three's pull of zero's snapshots, from the runner"
