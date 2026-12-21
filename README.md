@@ -27,7 +27,6 @@ bin/check-sources                   # is the deployed sha still the pinned one?
 bin/check-system-drift              # do tracked /etc copies still match live?
 bin/install-system-file <name>      # install one of them (dry run without --commit)
 bin/check-boot-layout               # can /boot be tampered with without a reboot?
-sudo bin/check-mount-guards         # can a failed mount still eat the data? (any host)
 ```
 
 **`two` is the exception.** Its one deployment, `destiny-director`, is **stopped since 2026-10-25, files kept**. It runs on podman, not docker: its images are `linux/arm/v6` and its `.env` exists only on that box.

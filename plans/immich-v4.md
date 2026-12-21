@@ -68,7 +68,7 @@ and `IMMICH_VERSION` no longer selects them.
 
 ## Before the combined deploy, on `zero`
 
-- `sudo bin/check-mount-guards`; confirm `/media/immich` is mounted.
+- `findmnt /media/immich`; confirm `/media/immich` is mounted.
 - `df -h /media/immich /var/backups/immich /var/lib/docker`; `sudo du -sh
   /media/immich/db`; `sudo docker system df`. The dump hook wants 2 GiB or twice
   the largest dump free in `/var/backups/immich`; the PG19 upgrade wants room

@@ -70,7 +70,6 @@ bin/install-system-file fstab                      # dry run: the diff is the tw
 sudo bin/install-system-file fstab --commit --allow-content-change
 sudo mount /media/calibre/library; sudo mount /media/calibre/config
 sudo chown (id -u):(id -g) /media/calibre/library /media/calibre/config
-sudo bin/check-mount-guards                        # all six /media mounts: nofail and +i
 ```
 
 ### 3. The library

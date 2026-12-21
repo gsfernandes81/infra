@@ -22,8 +22,8 @@
 #
 # The bin/ programs are deliberately NOT wrapped here yet. Wrapping them is wanted —
 # `make` is the management interface everywhere else in this fleet's repos — but
-# check-sources, check-system-drift, install-system-file and check-mount-guards take
-# arguments and flags that a bare target would have to invent names for, and a name
+# check-sources, check-system-drift and install-system-file take arguments and flags
+# that a bare target would have to invent names for, and a name
 # invented here is a second interface to keep in step with the one in bin/. Do it as
 # its own change, with the argument shapes decided rather than papered over.
 

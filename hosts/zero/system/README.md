@@ -45,7 +45,7 @@ The table below is a summary for humans. **The header is what the checker reads*
 | `backup-authorized-keys` | `/home/backup/.ssh/authorized_keys` | `three`'s pull key: `restrict`, only from `three`'s tailnet address, forced to the daemon above through sudo. Holds `three`'s key. **Installed 2026-11-20**; read `ok` on 2026-12-12. |
 | `backup-age-check` | `/etc/periodic/daily/backup-age-check` | **Not used, and not to be installed.** It read the push's `last-success`, and the push is gone: with the pull, `zero` never learns whether a pull succeeded. The owner deferred the alert to a dead man's switch for the whole fleet, designed separately; this file and `server-store-backup-ntfy-url.yml` stay until that design says whether it reuses them. Named `mirror-backup-age-check` until 2026-11-20; the ntfy URL it reads moves from `/var/lib/mirror-backup` to `/var/lib/backup-alert` (§ The install, below). |
 
-**The mountpoints are `chattr +i`.** That is the actual protection against a failed mount silently destroying the Immich library, and it is not visible in any file here. `sudo bin/check-mount-guards` verifies it — including attempting a real write rather than trusting the flag. Read [`../../../docs/recovery.md`](../../../docs/recovery.md) before touching a bare mountpoint, or you will get `Permission denied` as root and not know why.
+**The mountpoints are `chattr +i`.** That is the actual protection against a failed mount silently destroying the Immich library, and it is not visible in any file here. Read [`../../../docs/recovery.md`](../../../docs/recovery.md) before touching a bare mountpoint, or you will get `Permission denied` as root and not know why.
 
 ## After `zero` moves to Leap
 

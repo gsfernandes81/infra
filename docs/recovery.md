@@ -6,11 +6,7 @@ What should be running is [fleet-inventory.md](fleet-inventory.md), which a play
 
 ## First, on any host
 
-```fish
-sudo bin/check-mount-guards
-```
-
-It checks that every `/media` mount is `nofail` and that every bare mountpoint under it is immutable, by trying a write. If it fails, start nothing: read *The mount trap* below first, because a container started over an unmounted path writes into it.
+Before starting anything, check the data mounts are what you expect (`findmnt`), and read *The mount trap* below first, because a container started over an unmounted path writes into it.
 
 ## Bring the deployments back
 
@@ -87,7 +83,7 @@ After cutover, from an independent `ssh one` session, `cd ~/infra/dev` and `sudo
 
 If a volume fails to mount, a container that bind-mounts that path starts against an empty directory and writes into it. On `zero` that is Immich coming up with a blank library and Postgres running `initdb` over nothing. Docker's init script declares only `need sysfs cgroups net`, so nothing in the boot order waits for the mounts.
 
-Two guards stop it, and `bin/check-mount-guards` verifies both:
+Two guards stop it:
 
 1. **`nofail`** on every `/media/*` fstab entry, so a missing array never stalls boot.
 2. **`chattr +i` on the bare mountpoints**, the directories on the root filesystem underneath the btrfs mounts. While the array is mounted the flag is hidden and does nothing. If the array fails to mount, every write to that path returns EPERM, even for root, so a container fails loudly instead of writing.
@@ -102,16 +98,15 @@ sudo chattr -i /media/immich      # the step you will forget
 #   ... the work ...
 sudo chattr +i /media/immich      # put it back
 sudo mount /media/immich
-sudo bin/check-mount-guards            # prove you put it back
 ```
 
-`lsattr -d` on a mounted path reports the mounted filesystem's root, not the directory underneath it. `bin/check-mount-guards` bind-mounts `/` to see the real directories.
+`lsattr -d` on a mounted path reports the mounted filesystem's root, not the directory underneath it.
 
 An OpenRC service that checked the mounts and refused to start Docker was tried and dropped. It put new code on the boot path, made a new way for a box to come up with no containers, and had a false failure: renaming a Syncthing share would have stopped Docker at the next reboot. The immutable flag makes the bad write impossible rather than detected. On MicroOS, `RequiresMountsFor=` replaces it.
 
 ## Why a missing disk does not stop boot
 
-**`one`:** every `/media` mount is on the MX500 (`/dev/sda1`, the only disk), with `nofail`, and every bare mountpoint is immutable. The first four were checked empty before the flag went on, in August 2026, and `calibre-web`'s two (`/media/calibre/library` and `/media/calibre/config`) came with its README's step 2, which puts both guards on; `sudo bin/check-mount-guards` is the proof for all six. **`/var/lib/docker` is on the same array** since 2026-10-26 ([decisions.md](decisions.md)), a subvolume with the same two guards. So a missing array means dockerd cannot start, and **nothing at all runs on `one`**, `send2ereader` and `garmin-mcp` included, though neither touches `/media`. The box still boots and ssh still works: its tunnel is the host's `cloudflared`, not a container. That is the guard firing, not a Docker fault. OpenRC would boot without the array regardless: `critical_mounts` is empty in `/etc/conf.d/localmount`, so `localmount` exits 0, and every `/media` entry has fsck pass 0. Only `/` and `/boot`, both on the SD card, are checked. A reboot with no hands was tested on 2026-08-24: every subvolume mounted, every container up, the guards intact.
+**`one`:** every `/media` mount is on the MX500 (`/dev/sda1`, the only disk), with `nofail`, and every bare mountpoint is immutable. The first four were checked empty before the flag went on, in August 2026, and `calibre-web`'s two (`/media/calibre/library` and `/media/calibre/config`) came with its README's step 2, which puts both guards on. **`/var/lib/docker` is on the same array** since 2026-10-26 ([decisions.md](decisions.md)), a subvolume with the same two guards. So a missing array means dockerd cannot start, and **nothing at all runs on `one`**, `send2ereader` and `garmin-mcp` included, though neither touches `/media`. The box still boots and ssh still works: its tunnel is the host's `cloudflared`, not a container. That is the guard firing, not a Docker fault. OpenRC would boot without the array regardless: `critical_mounts` is empty in `/etc/conf.d/localmount`, so `localmount` exits 0, and every `/media` entry has fsck pass 0. Only `/` and `/boot`, both on the SD card, are checked. A reboot with no hands was tested on 2026-08-24: every subvolume mounted, every container up, the guards intact.
 
 If `one`'s array is missing after a reboot, read what the kernel found with `cat /proc/partitions`, not `lsblk`, which opens the block devices and can hang a fragile USB bridge. A wedged USB-SATA bridge cannot be fixed from software: every kernel-side reset was tried in August 2026, and only cutting the enclosure's power brought it back (2026-08-24). The MX500 is still in that Sabrent enclosure. It happened again on 2026-12-10, at the setup play's reboot, with the MX500 alone in it: cutting the enclosure's power and then restarting `one` brought it back. So a reboot of `one` may need someone there.
 

@@ -386,7 +386,7 @@ Read-only on Taxuspt is `GARMIN_ENABLED_TOOLS` (its 108 read tools). The deploy 
 
 **At the array's top level, and in fstab by `subvol=` name.** `subvol=` resolves relative to the top level whatever the default subvolume is, and a new subvolume's id is unknown until it is made, by hand, after the commit that adds its fstab line. Creating it needs the top level mounted, which is what `/mnt`'s `noauto` entry is for; the setup checks `get-default` says ID 5 first, because `/mnt` mounts the default, not the top level.
 
-**One directory per stack under `/media`.** A stack's mounts sit together, and `/media/<stack>` is a plain directory on the root filesystem, never a mount and **left mutable**, so a later subvolume can be added beside the others. The guards go where the mounts land — `nofail` on each fstab line, `chattr +i` on each `/media/<stack>/<name>` — and `bin/check-mount-guards` needs no change: it finds every `/media/` entry in fstab at any depth and reads the bare directories through a non-recursive bind of `/`.
+**One directory per stack under `/media`.** A stack's mounts sit together, and `/media/<stack>` is a plain directory on the root filesystem, never a mount and **left mutable**, so a later subvolume can be added beside the others. The guards go where the mounts land — `nofail` on each fstab line, `chattr +i` on each `/media/<stack>/<name>` — and `bin/check-mount-guards` needs no change: it finds every `/media/` entry in fstab at any depth and reads the bare directories through a non-recursive bind of `/`. ⚠︎SUPERSEDED 2026-12-21: `bin/check-mount-guards` is deleted (§ *`check-mount-guards` is deleted*); the guard decision stands.
 
 **The four existing mounts are not renamed.** `/media/ionic-mysql`, `/media/torrents`, `/media/torrents-config` and `/media/syncthing-config` hold live data behind working guards. Moving them buys a tidier listing at the cost of a stop, an unmount, re-guarding and an fstab change on a box that is fine; do it only when one of those stacks is being rebuilt anyway.
 
@@ -1421,6 +1421,10 @@ The routine every Leap Pi now takes (`leap/README.md` § The routine), with `zer
 ## Renovate is switched off
 
 **Decided 2026-12-21** (the owner): Renovate is disabled completely. It was installed 2026-10-25 to propose image bumps as pull requests, but it was not used as much as expected and its pull requests sat open. `renovate.json` was reduced to `"enabled": false`, then deleted once the owner uninstalled the Mend app from the repository, so there is no Renovate configuration or code left. Image bumps are by hand. The reasoning above for the override file and for why a bot must not move Immich's vendored `compose.yaml` lines still stands.
+
+## `check-mount-guards` is deleted
+
+**Decided 2026-12-21** (the owner): `bin/check-mount-guards` and its references are removed, not ported to Leap. It was written for Alpine's `chattr +i` guard and never learned Leap: on `zero` it bind-mounts `/` non-recursively, so `/var`'s own subvolume hides the bare `/var/lib/docker` and it reports it missing, while its fstab filter skips `noauto` and so silently ignores `zero`'s `/media/immich` and `/media/syncthing`. On Leap the guards are different and already proven: the read-only root refuses writes to the bare `/media/*` directories, and `RequiresMountsFor=/var/lib/docker` keeps dockerd from starting without the SSD. The owner's call is that the check is not worth carrying; the guards themselves stay. Earlier rows that mention the tool are history.
 
 ## Immich to v4.0.0 and PostgreSQL 19 in one deploy
 
