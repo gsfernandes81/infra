@@ -20,10 +20,11 @@ if [[ ${1:-} == rollback-env ]]; then
     test "$(readlink "$link")" == "$target" || ln -sfnT "$target" "$link"
     exit 0
 fi
-mapfile -t repos < "$(dirname "$0")/repos"
 cd "$root"
 export GIT_TERMINAL_PROMPT=0
-for repo in "${repos[@]}"; do
+repos_text=$(gh repo list gsfernandes81 --limit 1000 --json name --jq '.[].name')
+[[ -n $repos_text ]] || { echo "gh repo list returned no repositories" >&2; exit 1; }
+while IFS= read -r repo; do
     if [[ ! -e $repo/.git ]]; then
         git clone "https://github.com/gsfernandes81/$repo.git" "$repo"
         # Nibbles recommends running its test suites before a push.
@@ -35,7 +36,7 @@ for repo in "${repos[@]}"; do
         echo "$repo needs a standalone checkout" >&2
         exit 1
     }
-done
+done <<< "$repos_text"
 
 link_env() {
     local link=$1/.env target=$HOME/.env.d/$2/.env

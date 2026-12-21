@@ -605,8 +605,14 @@ protection on `destiny-director`. Ordinary pushes can still deploy.
 token's default permission set so the agent can create or fork repositories
 without a manual browser step. It is the dedicated `repository_creation`
 permission, not repository administration, so it cannot delete or transfer
-existing repositories; access to existing repositories stays limited to
-`dev/repos`.
+existing repositories. ⚠︎SUPERSEDED IN PART 2026-12-21: access was initially
+limited to `dev/repos`; the allowlist is removed below.
+
+**2026-12-21:** The owner removes the `dev/repos` allowlist. The token is
+scoped by its permissions only and reaches every repository the App is
+installed on, so a new repository no longer needs an allowlist edit or a
+sidecar redeploy. `dev-setup` discovers repositories with `gh repo list`, and
+the token service verifies the installation still reports all repositories.
 
 **⚠︎SUPERSEDED in part 2026-12-20:** Keep every old volume, including
 Postgres, for rollback. Use OpenCode v2 defaults for permissions, updates

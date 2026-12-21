@@ -12,15 +12,12 @@ def reply(req, timeout):
         return BytesIO(b'{"id":42}')
     assert req.full_url == "https://api.github.com/app/installations/42/access_tokens"
     body = json.loads(req.data)
-    assert set(body["repositories"]) == {
-        "infra", "destiny-director", "or3", "dossier", "nibbles", "claude-sessions",
-        "ionic-traces", "bewitch", "zwana-quota", "opencode-notes",
-    }
+    assert "repositories" not in body
     assert body["permissions"]["contents"] == "write"
     assert body["permissions"]["repository_creation"] == "write"
     assert not {"administration", "workflows"} & body["permissions"].keys()
     return BytesIO(json.dumps({
-        "repositories": [{"full_name": f"gsfernandes81/{r}"} for r in body["repositories"]],
+        "repository_selection": "all",
         "token": "fixture",
         "permissions": {**body["permissions"], "metadata": "read"},
         "expires_at": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),

@@ -48,8 +48,9 @@ and **OpenAI → Sign in with ChatGPT** for Pro. Use `/models` to switch provide
 
 `~/src` is one Docker volume for all checkouts. Clone into it with `gh`, e.g.
 `cd ~/src && gh repo clone gsfernandes81/infra`; `gh` and `git` both use the
-rotating App token. `dev-setup` clones any missing repository listed in `dev/repos`
-and syncs each Python project into its own `.venv` from `uv.lock`. Run it again after lockfile or image
+rotating App token. `dev-setup` clones every repository returned by
+`gh repo list gsfernandes81` and syncs each Python project into its own `.venv`
+from `uv.lock`. Run it again after lockfile or image
 changes. It never updates an existing branch. A fresh `nibbles` clone gets its
 recommended pre-push tests. The phone updates its editable checkout with
 `git pull`. Subsequent setup runs leave hook settings alone. Run Ansible checks from `infra/ansible`
@@ -80,8 +81,8 @@ Keep all other old volumes for rollback too, including the unmounted Railway and
 Postgres volumes.
 
 **One trust boundary.** Any process as `dev` can read both project environments,
-the vessel identity, OpenCode login and a GitHub token writable across all
-[ten repos](repos). Git and `gh` read each renewal automatically. Avoid
+the vessel identity, OpenCode login and a GitHub token writable across all its
+repositories. Git and `gh` read each renewal automatically. Avoid
 personal GitHub logins. The App key, or3 deploy key and tunnel credential stay
 out of the workspace. `invective` and old Claude/Pi state are left on disk,
 unmounted. There is no menu, offloader, agent relay or automatic session resume.
@@ -96,12 +97,11 @@ Use a separate `ssh one` terminal. Keep the old commit, images, `.env`, keys
 and volumes until both SSH routes and a real OpenCode session have passed.
 Never use `down -v`, prune volumes or run the two layouts together.
 
-The App is installed on all repos. The workspace token covers only `dev/repos`:
-Contents, Pull requests and Issues **write**; Repository creation **write**;
-Actions, Checks and Commit statuses **read**. Repository creation lets the
-token create or fork a repository under `gsfernandes81`; its repository scope
-still limits access to existing checkouts. Keep independent clones on Termux
-and Windows current.
+The App is installed on all repositories. The workspace token is scoped by its
+permissions rather than a repository list: Contents, Pull requests and Issues
+**write**; Repository creation **write**; Actions, Checks and Commit statuses
+**read**. Repository creation lets the token create or fork a repository under
+`gsfernandes81`. Keep independent clones on Termux and Windows current.
 
 1. Before changing the host checkout, finish active sessions, check each repo
    for unpushed work and linked worktrees, and back up all volumes and

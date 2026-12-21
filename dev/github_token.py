@@ -11,7 +11,6 @@ import urllib.request
 from datetime import datetime
 
 OWNER = "gsfernandes81"
-REPOS = Path(__file__).with_name("repos").read_text().split()
 TOKEN = Path.home() / ".github-token/token"
 PERMISSIONS = {
     "contents": "write", "pull_requests": "write", "issues": "write",
@@ -51,12 +50,11 @@ def refresh():
     jwt = app_jwt()
     installation = request(jwt, f"/repos/{OWNER}/infra/installation")["id"]
     result = request(jwt, f"/app/installations/{installation}/access_tokens",
-                     {"repositories": REPOS, "permissions": PERMISSIONS})
-    scope = {r["full_name"] for r in result["repositories"]}
+                     {"permissions": PERMISSIONS})
     granted = result["permissions"].copy()
     if granted.get("metadata") == "read":
         del granted["metadata"]
-    if scope != {f"{OWNER}/{repo}" for repo in REPOS} or granted != PERMISSIONS:
+    if result.get("repository_selection") != "all" or granted != PERMISSIONS:
         raise ValueError("Unexpected GitHub App scope")
     expiry = datetime.fromisoformat(result["expires_at"].replace("Z", "+00:00")).timestamp()
     if not result["token"] or expiry < time.time() + 3000:
