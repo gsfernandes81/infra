@@ -1,14 +1,6 @@
 # Immich v4 upgrade
 
-**Owner-chosen direction, 2026-12-21; configuration committed, not yet deployed.** `zero` runs
-Immich v3.3.5 on PostgreSQL 14, from the release file in
-`deployments/immich/compose.yaml` and our pins and limits in
-`compose.override.yaml`. The chosen path is **one combined v4.0.0 + PostgreSQL 19
-upgrade** through the `-upgrade` image, then switching to the regular PG19 image
-as soon as v4 is seen working. The server cache is a named volume on the SSD;
-the pre-upgrade dump is copied to the owner's machine over `ssh zero-local`.
-Read with `deployments/immich/SOURCE`, `docs/recovery.md` § *Immich's database*
-and the upstream [v4 migration guide](https://immich.app/blog/v4-migration).
+**Owner-chosen direction, 2026-12-21; the combined upgrade ran and the regular image switch is committed, to deploy.** `zero` moved from Immich v3.3.5 on PostgreSQL 14 to v4.0.0 and PostgreSQL 19 from the release file in `deployments/immich/compose.yaml` and our pins and limits in `compose.override.yaml`. The path was **one combined v4.0.0 + PostgreSQL 19 upgrade** through the `-upgrade` image, then switching to the regular PG19 image as soon as v4 was seen working. The server cache is a named volume on the SSD; the local dump copy was skipped because `three` held a recent pull, with the deploy hook's own off-array dump left on `zero`. Read with `deployments/immich/SOURCE`, `docs/recovery.md` § *Immich's database* and the upstream [v4 migration guide](https://immich.app/blog/v4-migration).
 
 ## What v4 changes here
 
@@ -99,11 +91,14 @@ and `IMMICH_VERSION` no longer selects them.
   should print nothing.
 - Bring phone/tablet Immich apps to v3/v4.
 
-### The pre-upgrade dump, copied over ssh
+### The pre-upgrade dump
 
-The deploy hook dumps after you answer `y` and does not pause before `up`, so
-take and copy a dump **before** running the play. On `zero` (in fish, as in
-`docs/recovery.md`):
+The deploy hook dumps after you answer `y` and does not pause before `up`, so a
+local copy needs its own dump before the play. **On 2026-12-21 the owner skipped
+the local copy**, because `three` already held a recent pull; the hook still
+took its own off-array dump to `/var/backups/immich/` before `up`, named for
+`v3.3.5`. For a later run that wants a local copy, take one by hand on `zero`
+(in fish, as in `docs/recovery.md`):
 
 ```fish
 sudo -v
@@ -174,9 +169,10 @@ changing to the upgrade image; resource limits and the `/data` and
      digests are v4.0.0, `immich_postgres` runs the `-upgrade` image, and
      `docker inspect immich_server` shows the named volume at `/cache`;
    - in `immich_postgres`: `SELECT version();` is PostgreSQL 19,
-     `SELECT extname, extversion FROM pg_extension;` shows `vchord` 1.5.0 and no
-     `vectors`, an asset count matches, and `/media/immich/db/19` and
-     `/media/immich/db/14.bak` exist;
+     `SELECT extname, extversion FROM pg_extension;` shows `vchord` 1.5.0, the
+     depended-on pgvector `vector` (0.8.1 from the old cluster, within v4's
+     `>=0.7 <2` range), and no `vectors` (pgvecto.rs), an asset count matches,
+     and `/media/immich/db/19` and `/media/immich/db/14.bak` exist;
    - web login, timeline, thumbnails, search and faces (ML and vector indexes),
      a mobile upload, and server/PostgreSQL logs for migration errors.
    - If search or faces show indexing work, let the jobs finish; Immich
@@ -184,14 +180,9 @@ changing to the upgrade image; resource limits and the `/data` and
 
 ## Switch to the regular PG19 image
 
-Only do this once v4 is seen working on `zero`.
+Committed 2026-12-21 after the combined upgrade was verified on `zero`; the owner deploys it from the control node.
 
-1. Change the override database image to
-   `ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c185…`; commit and
-   push. Run the deploy play `--check` then for real. Expect **only**
-   `immich_postgres` recreated; the hook takes one more dump (`v4.0.0`), and
-   the server keeps running and reconnects. Verify all four containers and
-   `SELECT version();` again.
+1. Run the deploy play `--check` then for real. Expect **only** `immich_postgres` recreated; the hook takes one more dump (`v4.0.0`), and the server keeps running and reconnects. Verify all four containers and `SELECT version();` again.
 2. Measure `sudo du -sh /media/immich/db/14.bak`, then remove only that path.
    Do it before the next top-of-hour snapshot if possible, so `three`'s next
    pull does not copy the old cluster; any hourly snapshot that already holds
@@ -218,5 +209,5 @@ into an empty database per `docs/recovery.md` / Immich's restore procedure,
 with the v3.3.5 compose files and PG14 image, moving the current
 `/media/immich/db` aside on the same array first and keeping it until the
 restore is proved. The restore has not been rehearsed on this fleet; the
-pre-upgrade dump is the way back and its local copy is the one that survives
-losing the box.
+pre-upgrade dump on `zero` (and the recent pull on `three`) is the way back, and
+`three`'s copy is the one that survives losing `zero`.
