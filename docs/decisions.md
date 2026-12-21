@@ -600,13 +600,17 @@ because pushes can deploy it.
 **2026-12-20:** The owner accepts an all-repository App installation with
 the workspace token limited to `dev/repos`, and confirmed force-push
 protection on `destiny-director`. Ordinary pushes can still deploy.
+⚠︎SUPERSEDED 2026-12-21: the repository allowlist is removed below.
 
 **2026-12-21:** The owner adds Repository creation **write** to the workspace
-token's default permission set so the agent can create or fork repositories
-without a manual browser step. It is the dedicated `repository_creation`
-permission, not repository administration, so it cannot delete or transfer
-existing repositories. ⚠︎SUPERSEDED IN PART 2026-12-21: access was initially
-limited to `dev/repos`; the allowlist is removed below.
+token's default permission set so the agent can create repositories without a
+manual browser step. It is the dedicated `repository_creation` permission, not
+repository administration, so it cannot delete or transfer existing
+repositories. ⚠︎SUPERSEDED IN PART 2026-12-21: access was initially limited to
+`dev/repos`; the allowlist is removed below. The permission is kept for
+creating new repositories, but forking a repository owned by another account
+also needs the App installed on that source account, so those forks stay a
+browser step.
 
 **2026-12-21:** The owner removes the `dev/repos` allowlist. The token is
 scoped by its permissions only and reaches every repository the App is

@@ -100,8 +100,11 @@ Never use `down -v`, prune volumes or run the two layouts together.
 The App is installed on all repositories. The workspace token is scoped by its
 permissions rather than a repository list: Contents, Pull requests and Issues
 **write**; Repository creation **write**; Actions, Checks and Commit statuses
-**read**. Repository creation lets the token create or fork a repository under
-`gsfernandes81`. Keep independent clones on Termux and Windows current.
+**read**. Repository creation lets the token create new repositories under
+`gsfernandes81`. Forking an existing public repository through the API also
+requires the App to be installed on the source account, so third-party forks
+are created in the browser. Keep independent clones on Termux and Windows
+current.
 
 1. Before changing the host checkout, finish active sessions, check each repo
    for unpushed work and linked worktrees, and back up all volumes and
