@@ -18,7 +18,7 @@
   complete one by hand either.
 -->
 
-Generated 2026-12-13T01:24:02Z — from the hosts, not from this repo.
+Generated 2026-12-21T04:08:59Z — from the hosts, not from this repo.
 
 Asked this run: zero, one, two, three.
 
@@ -32,31 +32,33 @@ SL-Micro 16.1 · kernel 6.12.0-160100.9-default
 
 | Container | Image | State | Restart | Compose project | Published |
 |---|---|---|---|---|---|
+| `immich_postgres` | ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3 | running | always | immich | — |
+| `immich_server` | ghcr.io/immich-app/immich-server:v4.0.0@sha256:88829492f94adbfd74200408039fb0be870ebeff1c374976a55a8bfdc7f90ed0 | running | always | immich | 0.0.0.0:2283->2283/tcp |
+| `immich_machine_learning` | ghcr.io/immich-app/immich-machine-learning:v4.0.0@sha256:bf48002b2d1a0e0a63fd4c9d9f43e554fc92c3f488bcf11952f3efe33fb5ca87 | running | always | immich | — |
+| `immich_redis` | docker.io/valkey/valkey:9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7 | running | always | immich | — |
 | `pearl-wallet` | pearl-wallet:v1.5.5 | running | unless-stopped | pearl-wallet | — |
 | `syncthing` | syncthing/syncthing:2.1.1@sha256:775c4aac486263ca8653055bba7d3061799281974b706695e17bc798da3f4e92 | running | unless-stopped | syncthing | host net — see Listening |
-| `immich_server` | ghcr.io/immich-app/immich-server:v3.3.5@sha256:485d546a2e31d6a8b4db8423fcba5c109de8c218d93410af115fd1ccfc4352a6 | running | always | immich | 0.0.0.0:2283->2283/tcp |
-| `immich_machine_learning` | ghcr.io/immich-app/immich-machine-learning:v3.3.5@sha256:5b28c9352c8374b8a1ed96fbdd8d6755fea6e43510ec43fdf6538aa02ea40f56 | running | always | immich | — |
-| `immich_redis` | docker.io/valkey/valkey:9@sha256:c123e3715db63d06d4ad6964884037aa0d5d4d703939b9929954112889708e1d | running | always | immich | — |
-| `immich_postgres` | ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23 | running | always | immich | — |
 
 ### Listening
 
 ```
-LISTEN 0      4096                                127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=2212,fd=10))
-LISTEN 0      4096                                  0.0.0.0:2283  0.0.0.0:* users:(("docker-proxy",pid=5033,fd=8))
-LISTEN 0      4096                100.121.158.58%tailscale0:62699 0.0.0.0:* users:(("tailscaled",pid=1930,fd=31)) 
-LISTEN 0      128                                   0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=1944,fd=6))        
-LISTEN 0      4096                                     [::]:2283     [::]:* users:(("docker-proxy",pid=5039,fd=8))
-LISTEN 0      4096                                        *:8384        *:* users:(("syncthing",pid=6676,fd=29))  
-LISTEN 0      128                                      [::]:22       [::]:* users:(("sshd",pid=1944,fd=7))        
-LISTEN 0      4096                                        *:9090        *:* users:(("systemd",pid=1,fd=83))       
-LISTEN 0      4096                                        *:22000       *:* users:(("syncthing",pid=6676,fd=26))  
-LISTEN 0      4096   [fd7a:115c:a1e0::2f2b:9e3b]%tailscale0:48803    [::]:* users:(("tailscaled",pid=1930,fd=33))
+LISTEN 0      4096                100.121.158.58%tailscale0:62699 0.0.0.0:* users:(("tailscaled",pid=1556,fd=31))  
+LISTEN 0      128                                   0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=1582,fd=6))         
+LISTEN 0      4096                                  0.0.0.0:2283  0.0.0.0:* users:(("docker-proxy",pid=27833,fd=8))
+LISTEN 0      4096                                127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=1932,fd=10)) 
+LISTEN 0      4096                                        *:22000       *:* users:(("syncthing",pid=9001,fd=32))   
+LISTEN 0      128                                      [::]:22       [::]:* users:(("sshd",pid=1582,fd=7))         
+LISTEN 0      4096                                        *:8384        *:* users:(("syncthing",pid=9001,fd=22))   
+LISTEN 0      4096                                     [::]:2283     [::]:* users:(("docker-proxy",pid=27840,fd=8))
+LISTEN 0      4096   [fd7a:115c:a1e0::2f2b:9e3b]%tailscale0:48803    [::]:* users:(("tailscaled",pid=1556,fd=33))  
+LISTEN 0      4096                                        *:9090        *:* users:(("systemd",pid=1,fd=83))
 ```
 
 ### Volumes
 
+- `50d078c7bbee1923bfbf63029b6563720ef70523e95ede98a560ac008a34ff38`
 - `immich_model-cache`
+- `immich_server-cache`
 - `pearl-wallet_wallet`
 
 ### Btrfs subvolumes
@@ -109,35 +111,34 @@ Filesystem `813c830a-0892-41e8-b39b-32d661c79e2c`, listed through `/media/immich
 | 282 | `immich/data/thumbs` | — |
 | 283 | `immich/data/encoded-video` | — |
 | 284 | `immich/.snapshots` | — |
-| 682 | `immich/.snapshots/398/snapshot` | — |
-| 706 | `immich/.snapshots/422/snapshot` | — |
-| 730 | `immich/.snapshots/446/snapshot` | — |
-| 754 | `immich/.snapshots/470/snapshot` | — |
-| 778 | `immich/.snapshots/494/snapshot` | — |
-| 794 | `immich/.snapshots/510/snapshot` | — |
-| 795 | `immich/.snapshots/511/snapshot` | — |
-| 796 | `immich/.snapshots/512/snapshot` | — |
-| 797 | `immich/.snapshots/513/snapshot` | — |
-| 798 | `immich/.snapshots/514/snapshot` | — |
-| 799 | `immich/.snapshots/515/snapshot` | — |
-| 800 | `immich/.snapshots/516/snapshot` | — |
-| 801 | `immich/.snapshots/517/snapshot` | — |
-| 802 | `immich/.snapshots/518/snapshot` | — |
-| 803 | `immich/.snapshots/519/snapshot` | — |
-| 804 | `immich/.snapshots/520/snapshot` | — |
-| 805 | `immich/.snapshots/521/snapshot` | — |
-| 806 | `immich/.snapshots/522/snapshot` | — |
-| 807 | `immich/.snapshots/523/snapshot` | — |
-| 808 | `immich/.snapshots/524/snapshot` | — |
-| 809 | `immich/.snapshots/525/snapshot` | — |
-| 810 | `immich/.snapshots/526/snapshot` | — |
-| 811 | `immich/.snapshots/527/snapshot` | — |
-| 812 | `immich/.snapshots/528/snapshot` | — |
-| 813 | `immich/.snapshots/529/snapshot` | — |
-| 814 | `immich/.snapshots/530/snapshot` | — |
-| 815 | `immich/.snapshots/531/snapshot` | — |
 | 816 | `immich/.snapshots/532/snapshot` | — |
-| 817 | `immich/.snapshots/533/snapshot` | — |
+| 840 | `immich/.snapshots/556/snapshot` | — |
+| 862 | `immich/.snapshots/578/snapshot` | — |
+| 869 | `immich/.snapshots/585/snapshot` | — |
+| 884 | `immich/.snapshots/600/snapshot` | — |
+| 885 | `immich/.snapshots/601/snapshot` | — |
+| 886 | `immich/.snapshots/602/snapshot` | — |
+| 887 | `immich/.snapshots/603/snapshot` | — |
+| 888 | `immich/.snapshots/604/snapshot` | — |
+| 889 | `immich/.snapshots/605/snapshot` | — |
+| 890 | `immich/.snapshots/606/snapshot` | — |
+| 891 | `immich/.snapshots/607/snapshot` | — |
+| 892 | `immich/.snapshots/608/snapshot` | — |
+| 893 | `immich/.snapshots/609/snapshot` | — |
+| 894 | `immich/.snapshots/610/snapshot` | — |
+| 895 | `immich/.snapshots/611/snapshot` | — |
+| 896 | `immich/.snapshots/612/snapshot` | — |
+| 897 | `immich/.snapshots/613/snapshot` | — |
+| 898 | `immich/.snapshots/614/snapshot` | — |
+| 899 | `immich/.snapshots/615/snapshot` | — |
+| 900 | `immich/.snapshots/616/snapshot` | — |
+| 901 | `immich/.snapshots/617/snapshot` | — |
+| 902 | `immich/.snapshots/618/snapshot` | — |
+| 903 | `immich/.snapshots/619/snapshot` | — |
+| 904 | `immich/.snapshots/620/snapshot` | — |
+| 905 | `immich/.snapshots/621/snapshot` | — |
+| 906 | `immich/.snapshots/622/snapshot` | — |
+| 907 | `immich/.snapshots/623/snapshot` | — |
 
 
 ## `one`
@@ -150,17 +151,9 @@ SL-Micro 16.1 · kernel 6.12.0-160100.9-default
 
 | Container | Image | State | Restart | Compose project | Published |
 |---|---|---|---|---|---|
-| `destiny-director` | destiny-director | running | no | dev | — |
-| `dossier` | dossier | running | no | dev | — |
-| `ionic-traces` | ionic-traces | running | no | dev | — |
 | `dev-cloudflared` | cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39 | running | unless-stopped | dev | — |
-| `or3` | or3 | running | no | dev | — |
-| `invective` | invective | running | no | dev | — |
-| `nibbles` | nibbles | running | no | dev | — |
-| `infra` | infra | running | no | dev | — |
-| `claude-sessions` | claude-sessions | running | no | dev | — |
-| `dev-hub` | dev-hub | running | unless-stopped | dev | — |
-| `dd-postgres` | postgres:17-alpine | running | no | dev | — |
+| `dev` | infra-opencode | running | no | dev | — |
+| `dev-github` | infra-opencode | running | no | dev | — |
 | `torrent` | linuxserver/qbittorrent:5.1.4-r2-ls442@sha256:065792d2b11f0facff340210fc1cf13623b029a94ecdf08b02d06d922205f618 | running | always | torrents | net of `torrents-gluetun-1` |
 | `torrents-gluetun-1` | qmcgaw/gluetun:latest@sha256:a70a461a9c86966193f543009cfedf57e51d2f4880f0d834d7b3c0091c9250d1 | running | always | torrents | 0.0.0.0:8080->8080/tcp |
 | `syncthing` | syncthing/syncthing:2.0.14@sha256:6d2ab058383b533e045cf2c32fc4c6bbe87c612c92bc2aca9f552fb099b2e123 | exited | unless-stopped | torrents | host net — see Listening |
@@ -198,12 +191,17 @@ LISTEN 0      4096                                     [::]:8080     [::]:* user
 - `destiny-director_dd-ssh-host`
 - `destiny-director_dd-uv-cache`
 - `destiny-director_dd-zed-server`
+- `dev_app-token`
+- `dev_bewitch`
 - `dev_claude-login`
 - `dev_claude-sessions`
 - `dev_claude-sessions-env`
 - `dev_claude-sessions-workspace`
 - `dev_dd-env`
 - `dev_dd-workspace`
+- `dev_dev-config`
+- `dev_dev-share`
+- `dev_dev-state`
 - `dev_ds-env`
 - `dev_ds-workspace`
 - `dev_github-tokens`
@@ -219,6 +217,9 @@ LISTEN 0      4096                                     [::]:8080     [::]:* user
 - `dev_or3-env`
 - `dev_or3-workspace`
 - `dev_queue`
+- `dev_src`
+- `dev_zed-binary-download`
+- `dev_zwana-quota`
 - `dossier_ds-claude`
 - `dossier_ds-gh`
 - `dossier_ds-local-share`
@@ -318,7 +319,7 @@ Not audited for containers by design — see `ansible/inventory`.
 ### Listening
 
 ```
-LISTEN 0      4096   127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=1965,fd=7))
+LISTEN 0      4096   127.0.0.1:20241 0.0.0.0:* users:(("cloudflared",pid=6244,fd=4))
 LISTEN 0      128      0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=2052,fd=6))
 LISTEN 0      128         [::]:22       [::]:* users:(("sshd",pid=2052,fd=7))
 ```
@@ -398,8 +399,6 @@ Filesystem `309b0353-9345-45aa-ab64-4a7adadebcd3`, listed through `/media/backup
 | 262 | `immich/current/.snapshots/1/snapshot` | — |
 | 263 | `immich/current/.snapshots/2/snapshot` | — |
 | 264 | `immich/current/.snapshots/3/snapshot` | — |
-| 265 | `immich/current/.snapshots/4/snapshot` | — |
-| 266 | `immich/current/.snapshots/5/snapshot` | — |
 | 267 | `immich/current/.snapshots/6/snapshot` | — |
 | 268 | `immich/current/.snapshots/7/snapshot` | — |
 | 269 | `samba` | — |
@@ -411,7 +410,10 @@ Filesystem `309b0353-9345-45aa-ab64-4a7adadebcd3`, listed through `/media/backup
 | 275 | `immich/current/.snapshots/13/snapshot` | — |
 | 276 | `immich/current/.snapshots/14/snapshot` | — |
 | 277 | `immich/current/.snapshots/15/snapshot` | — |
-| 278 | `immich/current/.snapshots/16/snapshot` | — |
+| 279 | `immich/current/.snapshots/17/snapshot` | — |
+| 280 | `immich/current/.snapshots/18/snapshot` | — |
+| 281 | `immich/current/.snapshots/19/snapshot` | — |
+| 282 | `immich/current/.snapshots/20/snapshot` | — |
 
 
 ---
