@@ -29,7 +29,7 @@ Two prefixes. **`client-`** runs on the machine you type on and changes only it.
 | rotate a dev SSH token on this client | `client-home-ssh-config.yml -e container=or3-dev -e replace_token=true` | the same |
 | let a new phone or laptop into the dev workspace | `server-add-authorized-keys.yml -e client_pubkey_file=~/laptop.pub` | a route to `one` |
 | gate one Pi's ssh hostname behind Access, admitting each client's fleet token, proved from here and undone if the proof fails. **One host per run, `one` first, `zero` last** | `server-create-fleet-ssh-access.yml -e host=one` · `-e remove=true` to undo · no `-K` | the API token, and this client set up by the play above |
-| create the dev project's tunnel, DNS, Access and host side (`ssh dev`), or put or3-dev's hostname on that tunnel | `server-create-dev-container.yml` · `-e container=or3-dev -e via_hub=true` | the [API token](#the-cloudflare-api-token) |
+| create the dev project's tunnel, DNS, Access and host side (`ssh dev`), or put or3-dev's hostname on that tunnel | `server-create-dev-container.yml` · `-e container=or3-dev -e via_dev=true` | the [API token](#the-cloudflare-api-token) |
 | bring the dev workspace up, or update it: build, plan, y/N, compare ids, probe | `server-deploy-compose.yml -e deployment=dev -K` | sudo |
 | start the dev workspace from the checkout on `one` | `server-start-dev-containers.yml -K` | sudo |
 | see what runs where, read-only, into `docs/fleet-inventory.md` — a full run that changed it commits it and asks before pushing | `server-generate-fleet-inventory.yml -K` · `-e push=true` / `push=false` / `commit=false` | sudo, and this checkout exactly at `origin/main` |
@@ -61,7 +61,6 @@ The halves, for reading rather than running:
 |---|---|
 | `_client-fleet-ssh.yml` | the fleet's aliases in this client's `~/.ssh/config`, Windows included: `<host>` and `<host>-cf` by the tunnel, `<host>-ts` by the tailnet address in `group_vars/all.yml` |
 | `_client-dev-ssh.yml` | SSH block and Access token per alias (`dev`, `or3-dev`) |
-| `_client-retired-dev-ssh.yml` | the other direction: removes the blocks and token files of `infra-dev`, `dd-dev` and `ds-dev`, whose own doors the cutover retired. Whole runs only |
 | `_dev-container-tunnel.yml` | tunnel, DNS and Access application |
 | `_cf-tunnel.yml` | tasks, shared by the three plays that give something its own tunnel: zone and account, the tunnel with its dead-tunnel assert, the CNAME. **No Access** — each caller adds its own or none |
 | `_cf-access-app.yml` | tasks: one Access application and its one policy, each read, compared on the fields the file sets and written only when one differs; the application read back after a write, the policies on every run — imported once per application by `server-create-deployment-tunnel.yml` and once by `server-create-browser-login.yml` |
@@ -146,7 +145,7 @@ From Termux `/mnt/c` does not exist, the Windows half is skipped, and the block 
 
 No task inside the play can catch that, because the play is skipped whole. So the client plays import `playbooks/_assert-inventory.yml` above their own play; it matches `localhost` (which Ansible provides even with no inventory) and fails, loudly, naming the working directory as the usual cause.
 
-The deploy play calls `make check`, builds, plans, asks, compares container IDs and checks SSH, OpenCode and GitHub token freshness. Follow [the cutover instructions](../dev/README.md) first. For an existing installation:
+The deploy play calls `make check`, builds, plans, asks, compares container IDs and checks SSH, OpenCode and GitHub token freshness. The dev stack is described in [dev/README.md](../dev/README.md). For an existing installation:
 
 ```sh
 ansible-playbook playbooks/server-start-dev-containers.yml -K   # make up on one, as root

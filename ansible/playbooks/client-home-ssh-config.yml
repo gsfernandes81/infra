@@ -69,9 +69,3 @@
   vars:
     alias: or3-dev
   when: container is not defined or container == 'or3-dev'
-
-# Last, and on a whole run only: what the old per-container doors left on this client.
-- name: Remove the retired dev containers' ssh blocks
-  ansible.builtin.import_playbook: _client-retired-dev-ssh.yml
-  tags: [ssh]
-  when: container is not defined

@@ -101,7 +101,7 @@ The Syncthings and `torrent` are on **host or shared networking**, so `docker ps
 
 ### Development on `one`
 
-The [new dev project](dev/README.md) replaces the Claude Sessions hub and per-repo images with one unprivileged OpenCode workspace. **Cutover pending**: the last recorded deployment still uses the hub. After cutover, `ssh dev` opens a shell, `dev/opencode-remote` connects a local client through SSH, and the phone keeps `or3-dev` for its reverse forward. No ports are published.
+The [dev project](dev/README.md) is one unprivileged OpenCode workspace, which replaced the Claude Sessions hub and per-repo images. `ssh dev` opens a shell, `dev/opencode-remote` connects a local client through SSH, and the phone keeps `or3-dev` for its reverse forward. No ports are published.
 
 ## Secrets
 
@@ -131,8 +131,8 @@ None are in git. `.gitignore` covers `.env`, `*.key`, `qBittorrent.conf`, `*.sql
 | [roadmap.md](docs/roadmap.md) | What's next, and the traps waiting in it. |
 | [decisions.md](docs/decisions.md) | Why it looks like this. Don't relitigate. |
 | [plans/](plans/) | Deferred plans, one per topic. Deleted once executed. |
-| `docs/handoff/` | Session handoff notes, `YYYY-MM-DD-<topic>.md`. One is open, [2026-10-26-dev-hub.md](docs/handoff/2026-10-26-dev-hub.md), kept only for its outstanding host and child-repo cleanup; a note is deleted once its items close. |
-| [dev/README.md](dev/README.md) | Shared workspace, SSH client, first login and cutover. |
+| `docs/handoff/` | Session handoff notes, `YYYY-MM-DD-<topic>.md`. Deleted once their open items close; **the directory is empty today**. |
+| [dev/README.md](dev/README.md) | Shared workspace, SSH client and first login. |
 | [ansible/README.md](ansible/README.md) | Running the management plane. |
 
 ## Three rules

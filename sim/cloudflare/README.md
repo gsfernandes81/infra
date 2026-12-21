@@ -30,7 +30,7 @@ Cloudflare's real API: the stand-in answers only the fields the shared tasks rea
 `run-fleet-ssh-access.sh` runs `server-create-fleet-ssh-access.yml` for `three`, whose `leap/MOVED` says it runs Leap, so its tunnel config is read from `leap/system/`. If that config is absent the script writes a stand-in in its shape and removes it on exit; otherwise it uses the committed one. It runs:
 
 - no `-e host`, a host in `[fleet]` with no tracked config, and a stand-in host with both directories whose ssh rule points at the wrong port in each: each must be refused by its own check, the stand-in first naming its `system/` file and then, once the script writes its `leap/MOVED`, its `leap/system/` file;
-- dry runs for `one`, which keeps its Alpine `system/` beside `leap/system/` and a `leap/MOVED`, and must read `leap/system/`, and for `three`, which must read `leap/system/` too; neither may write to Access;
+- dry runs for `one` and `three`, both on Leap, each of which must read `leap/system/`; neither may write to Access;
 - the real run: one application, `fleet ssh three`, on `ssh-three` only and not on `syncthing-three`, linked to one `non_identity` policy that admits the enabled fleet tokens and not the disabled one or a dev token, then the final message;
 - a re-run, which must add nothing, and `-e remove=true`, which must delete the application and keep the policy;
 - a gate that never takes, where the play's rescue must delete the application it made and say the hostname is open as before.

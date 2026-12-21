@@ -33,9 +33,9 @@
     # request should fail obviously rather than create something against the wrong object.
     cf_unknown_id: WOULD-BE-CREATED-BY-A-REAL-RUN
     # or3-dev shares dev's tunnel but retains its own Access application.
-    hub_route: "{{ via_hub | default(false) | bool }}"
+    dev_route: "{{ via_dev | default(false) | bool }}"
     infra_secrets: >-
-      {{ secrets_dir | default('~/.dev-secrets' if hub_route
+      {{ secrets_dir | default('~/.dev-secrets' if dev_route
          else '~/.' ~ cf_name ~ '-secrets') }}
     # Irrelevant to a service token, which does not expire with a session. Set explicitly
     # so the value is chosen rather than inherited from a Cloudflare default nobody read.
@@ -73,22 +73,22 @@
           own token. Nothing here to rotate or name.
         success_msg: "no retired flags"
 
-    - name: "via_hub: probe dev's tunnel credentials"
+    - name: "via_dev: probe dev's tunnel credentials"
       ansible.builtin.stat:
         path: "{{ infra_secrets }}/tunnel.json"
       register: hub_creds
-      when: hub_route
+      when: dev_route
       check_mode: false
 
-    - name: "via_hub: check dev's tunnel already exists"
+    - name: "via_dev: check dev's tunnel already exists"
       ansible.builtin.assert:
         that: hub_creds.stat.exists | default(false)
         fail_msg: >-
           No {{ infra_secrets }}/tunnel.json on {{ inventory_hostname }}: dev's tunnel
-          is not made yet, and via_hub must never mint one in its place. Run
+          is not made yet, and via_dev must never mint one in its place. Run
           server-create-dev-container.yml -e container=dev first.
         success_msg: "{{ cf_name }} will be served by dev's tunnel"
-      when: hub_route
+      when: dev_route
 
     # ── 0–2  the zone and its account, the tunnel, the DNS record ───────────
     # Shared since 2026-10-24 with server-create-deployment-tunnel.yml, which gives a compose
@@ -104,7 +104,7 @@
         cf_creds_mode: "0640"
         cf_creds_group: "1001"
         cf_dns_comment: >-
-          {{ cf_name }} {{ 'via the dev tunnel' if hub_route else 'container tunnel' }}
+          {{ cf_name }} {{ 'via the dev tunnel' if dev_route else 'container tunnel' }}
           — ansible/playbooks/_dev-container-tunnel.yml
         cf_dead_tunnel_hint: >-
           The container reads it and fails closed until you do; `make shell` on the host

@@ -4,7 +4,7 @@
 #     cd ansible
 #     ansible-playbook playbooks/server-create-dev-container.yml --check   # prove
 #     ansible-playbook playbooks/server-create-dev-container.yml           # dev (`ssh dev`)
-#     ansible-playbook playbooks/server-create-dev-container.yml -e container=or3-dev -e via_hub=true
+#     ansible-playbook playbooks/server-create-dev-container.yml -e container=or3-dev -e via_dev=true
 #                     # or3-dev's hostname onto dev's tunnel, at the cutover, so the phone's
 #                     # or3-tunnel reaches it unchanged (dev/cloudflared.yml)
 #
@@ -15,13 +15,13 @@
 # ~/.config/cloudflare/api-token on this machine; if that is missing it prints how to mint
 # one and stops — ansible/README.md § "The Cloudflare API token".
 #
-# The or3-dev name shares dev's tunnel for the vessel forward (via_hub=true).
+# The or3-dev name shares dev's tunnel for the vessel forward (via_dev=true).
 #
 # TWO HALVES, imported in the order that lets one run do it all:
 #   1. _dev-container-tunnel.yml  the EDGE: tunnel, CNAME, and an Access application with
 #                                 NO policy — each client adds its own service token to it
 #                                 when client-home-ssh-config.yml runs there. With
-#                                 via_hub=true it mints nothing and points the name at the
+#                                 via_dev=true it mints nothing and points the name at the
 #                                 shared tunnel. Idempotent — re-run after a partial failure.
 #   2. _dev-host.yml              the HOST, for `dev` only: secrets directories,
 #                                 authorized_keys, and the dev project's dev/.env lines.
@@ -42,9 +42,9 @@
       ansible.builtin.assert:
         that:
           - (container | default('dev')) in ['dev', 'or3-dev']
-          - (container | default('dev')) == 'dev' or (via_hub | default(false) | bool)
+          - (container | default('dev')) == 'dev' or (via_dev | default(false) | bool)
         fail_msg: >-
-          Only dev and or3-dev (-e container=or3-dev -e via_hub=true) have SSH routes.
+          Only dev and or3-dev (-e container=or3-dev -e via_dev=true) have SSH routes.
         success_msg: "{{ container | default('dev') }}"
 
 - name: Create the container's tunnel, DNS and Access app

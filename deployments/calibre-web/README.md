@@ -44,7 +44,7 @@ Already set up, and the Leap guard is different from the one this guide was writ
 | `media-calibre-library` (subvolid 260) | `/media/calibre/library` | the Calibre library — `metadata.db` and every book |
 | `media-calibre-config` (subvolid 261) | `/media/calibre/config` | Calibre-Web's own state — users, settings, Kobo sync tokens |
 
-On Leap the mount guard is the read-only root: the bare `/media/calibre/*` mountpoints sit on it, so a missing array refuses every write instead of filling the SD card. `chattr +i` was the Alpine guard and is retired with that card (`docs/decisions.md` § *Alpine card retired*). `hosts/one/system/fstab` is the Alpine way-back, and nothing reads it while `hosts/one/leap/MOVED` exists. If a line has to move, edit `fstab.append` and run `server-setup-leap.yml`; `bin/install-system-file fstab` has no file to find on Leap.
+On Leap the mount guard is the read-only root: the bare `/media/calibre/*` mountpoints sit on it, so a missing array refuses every write instead of filling the SD card. `chattr +i` was the Alpine guard and is retired with that card (`docs/decisions.md` § *Alpine card retired*). The Alpine copies under `hosts/one/system/` are gone (2026-12-21). If a line has to move, edit `fstab.append` and run `server-setup-leap.yml`; `bin/install-system-file fstab` has no file to find on Leap.
 
 From `one`, check what is there:
 

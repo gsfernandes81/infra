@@ -37,7 +37,7 @@ A note that must stay next to `Host *` belongs **inside** that block, indented, 
 
 ## The way in: `ssh dev`
 
-After the [OpenCode cutover](../dev/README.md), `ssh dev` and `ssh dev-sh` open a shell as `dev`. Commands, scp and SFTP use the same route. The local forward is restricted to `127.0.0.1:4096`; `dev/opencode-remote` sets it up for a local OpenCode v2 client. The service still requires authentication. Nothing is published on the host.
+`ssh dev` and `ssh dev-sh` open a shell as `dev`. Commands, scp and SFTP use the same route. The local forward is restricted to `127.0.0.1:4096`; `dev/opencode-remote` sets it up for a local OpenCode v2 client. The service still requires authentication. Nothing is published on the host.
 
 `or3-dev` and `or3-dev-sh` use the same Cloudflare connector but a separate listener, host key and client list. Only the phone's reverse forward to port 2236 is permitted; a shell request will fail. Both aliases retain their original host keys across the migration.
 

@@ -5,8 +5,7 @@
 # infra-mode: 0644
 #
 # ONE'S ROUTING since its move to Leap (hosts/one/leap/MOVED). Change the routing here.
-# hosts/one/system/cloudflared-config.yml is kept only as the way back to the Alpine card,
-# the same bytes from the next paragraph on; nothing reads it while MOVED exists.
+# The Alpine copies are gone; that card was retired on 2026-12-21.
 #
 # GENERATED INTO THE REPO by ansible/playbooks/cloudflare-tunnel-new.yml, from the
 # ingress the connector was actually serving — not from the dashboard and not from

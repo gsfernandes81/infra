@@ -149,7 +149,7 @@ if play -e host=simleap; then fail "ran for a wrong ssh rule"; else
 	says 'hosts/simleap/leap/system/cloudflared-config.yml has no rule sending ssh-simleap.gsrpi.uk' && pass "read leap/system/ once leap/MOVED exists, and refused its wrong rule" || fail "simleap with MOVED failed, but not by the ssh-rule check in leap/system/"
 fi
 
-echo "== --check: one, which keeps its Alpine system/ beside leap/system/ and leap/MOVED, then three"
+echo "== --check: one, which runs Leap, then three"
 if play -e host=one --check; then
 	says 'which hosts/one/leap/system/cloudflared-config.yml routes' && pass "one: leap/system/, by its leap/MOVED" || fail "one: did not read leap/system/"
 else fail "one: dry run failed"; fi
