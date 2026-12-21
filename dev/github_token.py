@@ -14,8 +14,8 @@ OWNER = "gsfernandes81"
 TOKEN = Path.home() / ".github-token/token"
 PERMISSIONS = {
     "contents": "write", "pull_requests": "write", "issues": "write",
-    "repository_creation": "write", "actions": "read", "checks": "read",
-    "statuses": "read",
+    "repository_creation": "write", "workflows": "write", "actions": "read",
+    "checks": "read", "statuses": "read",
 }
 
 

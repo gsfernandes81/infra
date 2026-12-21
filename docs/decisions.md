@@ -1426,6 +1426,10 @@ The routine every Leap Pi now takes (`leap/README.md` § The routine), with `zer
 
 **Decided 2026-12-21** (the owner): `bin/check-mount-guards` and its references are removed, not ported to Leap. It was written for Alpine's `chattr +i` guard and never learned Leap: on `zero` it bind-mounts `/` non-recursively, so `/var`'s own subvolume hides the bare `/var/lib/docker` and it reports it missing, while its fstab filter skips `noauto` and so silently ignores `zero`'s `/media/immich` and `/media/syncthing`. On Leap the guards are different and already proven: the read-only root refuses writes to the bare `/media/*` directories, and `RequiresMountsFor=/var/lib/docker` keeps dockerd from starting without the SSD. The owner's call is that the check is not worth carrying; the guards themselves stay. Earlier rows that mention the tool are history.
 
+## Workspace token gains Workflows: write
+
+**Decided 2026-12-21** (the owner): the workspace's GitHub App token now requests `workflows: write` in addition to its existing repository permissions. It was needed so the workspace could push a change under `.github/workflows/`; the App was granted Repository permissions -> Workflows: Read and write, `dev/github_token.py`'s permission set was widened, and `dev/ci/fake-github.py` and `dev/README.md` were updated to match. Workflow write lets the workspace edit CI definitions, so it is kept as an explicit entry in the audited permission set.
+
 ## Immich to v4.0.0 and PostgreSQL 19 in one deploy
 
 **Decided 2026-12-21** (the owner), the configuration committed the same day. The combined deploy and the switch to the regular PG19 image ran on `zero` that day, with no abnormal output, and Immich was verified working. The old cluster (`db/14.bak`), the old images and the regenerated inventory were cleaned up the same day; the plan has been deleted.

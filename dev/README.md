@@ -98,9 +98,9 @@ and volumes until both SSH routes and a real OpenCode session have passed.
 Never use `down -v`, prune volumes or run the two layouts together.
 
 The App is installed on all repositories. The workspace token is scoped by its
-permissions rather than a repository list: Contents, Pull requests and Issues
-**write**; Repository creation **write**; Actions, Checks and Commit statuses
-**read**. Repository creation lets the token create new repositories under
+permissions rather than a repository list: Contents, Pull requests, Issues and
+Workflows **write**; Repository creation **write**; Actions, Checks and Commit
+statuses **read**. Repository creation lets the token create new repositories under
 `gsfernandes81`. Forking an existing public repository through the API also
 requires the App to be installed on the source account, so third-party forks
 are created in the browser. Keep independent clones on Termux and Windows

@@ -15,7 +15,8 @@ def reply(req, timeout):
     assert "repositories" not in body
     assert body["permissions"]["contents"] == "write"
     assert body["permissions"]["repository_creation"] == "write"
-    assert not {"administration", "workflows"} & body["permissions"].keys()
+    assert body["permissions"]["workflows"] == "write"
+    assert "administration" not in body["permissions"]
     return BytesIO(json.dumps({
         "repository_selection": "all",
         "token": "fixture",
