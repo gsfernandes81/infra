@@ -1,6 +1,6 @@
 # Immich v4 upgrade
 
-**Owner-chosen direction, 2026-12-21; not yet applied or deployed.** `zero` runs
+**Owner-chosen direction, 2026-12-21; configuration committed, not yet deployed.** `zero` runs
 Immich v3.3.5 on PostgreSQL 14, from the release file in
 `deployments/immich/compose.yaml` and our pins and limits in
 `compose.override.yaml`. The chosen path is **one combined v4.0.0 + PostgreSQL 19
@@ -138,7 +138,7 @@ the repo; it holds every user password hash and API key.
 
 ## Combined upgrade: v4.0.0 + PG19 via `-upgrade`
 
-Files in one commit:
+Committed 2026-12-21; the owner deploys it from the control node. Files in the commit:
 
 - `compose.yaml`: the v4.0.0 release asset, unmodified.
 - `compose.override.yaml`: v4.0.0 server/ML pins; `server-cache:/cache` plus

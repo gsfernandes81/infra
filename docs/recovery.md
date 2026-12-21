@@ -73,6 +73,8 @@ sudo mv $f.partial $f                              # only if it did
 
 A dump named this way counts towards the three the play keeps, so the next redeploy may delete it; copy it elsewhere if it has to outlive that. A name that does not start with `immich-` and a digit is ignored by the play: neither counted nor deleted.
 
+**PostgreSQL 19, after the v4 upgrade.** The live cluster is in `/media/immich/db/19`, not at the mount root; the play's first combined deploy upgrades PG14 with the `-upgrade` image and keeps the old cluster's files in `/media/immich/db/14.bak` until they are removed once v4 is proven on the regular PG19 image. Those old files have already had their vector extensions dropped, so they are not a clean rollback. An empty database for a restore is still an empty `/media/immich/db`: the PG19 image creates its `19` cluster there. Restore with the server version named in the dump as usual, and use the Postgres image matching the snapshot's major when inspecting a backup: a pre-upgrade snapshot is PostgreSQL 14 (`14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23`), while the current compose file names the PG19 image.
+
 **Restoring** is Immich's procedure ([backup and restore](https://docs.immich.app/administration/backup-and-restore)), with one of these files as its input and the server version in the name. It starts from an empty database, which here means an empty `/media/immich/db`: move the old cluster aside on the same array and keep it until the restore is proved. It has not been rehearsed on this fleet.
 
 ## Development on `one`

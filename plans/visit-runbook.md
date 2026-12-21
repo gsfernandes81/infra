@@ -90,10 +90,10 @@ Once, after the first pull, and again only after a change to the backup path, su
    ```
 
    It reads every file on both boxes, so it takes a while, and prints nothing. The first connection asks to accept `three`'s host key: check its fingerprint against the one `make-stick` printed. The two placeholders are left out because btrfs makes up their times.
-2. **The database.** On `three`, a reflink copy of the snapshot's `db`, which costs no space, then a throwaway container of the Postgres image in `deployments/immich/compose.yaml` (its digest too), with no network, on that directory. Its entrypoint gives the files to its own user before it starts:
+2. **The database.** On `three`, a reflink copy of the snapshot's `db`, which costs no space, then a throwaway container of the Postgres image matching the snapshot's PostgreSQL major, with no network, on that directory. A snapshot taken before the v4 upgrade is PG14 (`14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf633…`); a later one is PG19 (`19-vectorchord1.5.0@sha256:a1c185…`, the image the compose file names after the v4 upgrade). Its entrypoint gives the files to its own user before it starts:
 
    ```fish
-   # on three: copy the db of snapshot N by reflink, and start Immich's Postgres image on it with no network; put the image and digest from deployments/immich/compose.yaml in place of IMAGE
+   # on three: copy the db of snapshot N by reflink, and start its matching Postgres image (PG14 for a pre-upgrade snapshot, PG19 from compose.override.yaml for a later one) on it with no network; put the image and digest in place of IMAGE
    sudo cp -a --reflink=always /media/backup/immich/current/.snapshots/N/snapshot/db /media/backup/restore-db; and sudo docker run -d --name restore-check --network none -v /media/backup/restore-db:/var/lib/postgresql/data IMAGE
    sudo docker logs -f restore-check
    ```

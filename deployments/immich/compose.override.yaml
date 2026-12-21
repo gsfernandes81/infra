@@ -2,21 +2,42 @@
 # UNMODIFIED, so a release is taken by replacing it and reading a plain diff (SOURCE says
 # how). Compose reads this one automatically; no command changes.
 #
-# Three changes: the server and machine-learning images pinned to one version, the resource
-# limits (measured on the host it runs on, not Immich's advice), and machine learning's
-# MODEL_REVISION (below).
+# What is ours: the server and machine-learning images pinned to one version, the database
+# image pinned for the PostgreSQL 19 upgrade, the resource limits (measured on the host it
+# runs on, not Immich's advice), the server cache's named volume on Docker's SSD store, and
+# machine learning's MODEL_REVISION (below).
 #
-# THE PINS are v3.3.5, committed 2026-10-25 and deployed on `zero` through the redeploy play
-# (server-deploy-compose.yml -e deployment=immich) by 2026-10-26, confirmed by `docker ps`. It ran
-# v3.0.1 before; v3.0.1's digests were read off the box on 2026-10-25, and it had been
-# started from `IMMICH_VERSION=v3`, a floating major tag, so `.env`'s IMMICH_VERSION no
-# longer reaches the image and can be deleted. These digests are the multi-arch index ones
-# from the registry, as v3.0.1's were. Both images are ONE version, so they move together;
-# a release also means replacing compose.yaml (SOURCE) — already v3.3.5's file, whose
-# postgres and valkey lines are the ones `zero` runs. The server migrates the database on
-# its first start on a new version and there is no migrating back, so the redeploy play
-# dumps it off the array first, after you answer y (ansible/deploy-hooks/immich/prepare.yml,
-# docs/recovery.md).
+# THE PINS are v4.0.0, committed 2026-12-21 for the combined v4.0.0 + PostgreSQL 19
+# upgrade. The server and machine-learning digests are the multi-arch index ones from the
+# registry; both images are ONE version, so they move together.
+#
+# THE DATABASE IMAGE is pinned twice across the upgrade, both from base-images commit
+# 977791e (2026-12-18), never from the release file. v4.0.0's release asset omits a digest
+# on its postgres line, and the digest in the v4.0.0 git tag's file (863f1c…, built
+# 2026-12-14) predates two fixes the upgrade needs: 5752fea falls back to --copy when
+# copy_file_range fails, and 977791e drops pgvecto.rs (`vectors`) as well as vchord from
+# the old cluster before pg_upgrade. The -upgrade image is the one for this file:
+#   1. first start (this pin): 19-vectorchord1.5.0-upgrade / 2f889b… upgrades the existing
+#      PostgreSQL 14 cluster in place: it starts the bundled PG14 to drop the vector
+#      extensions, runs pg_upgrade into db/19, moves the old cluster to db/14.bak, and
+#      starts PG19. Immich rebuilds its vector indexes on the v4 server's first start.
+#   2. once v4 is seen healthy: switch this line to the regular image
+#      19-vectorchord1.5.0 / a1c185… (same build); one more redeploy recreates only the
+#      database container. Do not use the regular image before the upgrade has run: it
+#      refuses an existing PG14 cluster.
+# The database is read by both the server and the play. The server migrates the schema on
+# its first start on a new version and the PG upgrade keeps no clean PG14 fallback (it has
+# dropped the extensions), so the redeploy play dumps the database off the array after you
+# answer y and before `up` (ansible/deploy-hooks/immich/prepare.yml, docs/recovery.md).
+# Keep the pre-upgrade dump copied off `zero`; the way back is a restore, not an image
+# revert.
+#
+# THE SERVER CACHE is a named volume, not upstream's `./cache:/cache` bind. That bind
+# would land in the checkout on `zero`'s SD card and inside the git tree; a named volume
+# lives in `/var/lib/docker` on the SSD on `sda2` (docs/decisions.md), is labeled by
+# Docker, and is not in snapper's snapshots. Compose merges volumes by container path, so
+# the `/cache` entry here replaces upstream's bind while `/data` and `/etc/localtime:ro`
+# stay unmodified (tested with Compose 5.6.1).
 #
 # NO `:?` GUARDS HERE, and that is tested, not forgotten. The data paths used to carry
 # `${UPLOAD_LOCATION:?…}` and `${DB_DATA_LOCATION:?…}` so an unset value stopped Compose
@@ -28,7 +49,9 @@
 # come back: re-state each volume here with `:?`, merged by its container path.
 services:
   immich-server:
-    image: ghcr.io/immich-app/immich-server:v3.3.5@sha256:485d546a2e31d6a8b4db8423fcba5c109de8c218d93410af115fd1ccfc4352a6
+    image: ghcr.io/immich-app/immich-server:v4.0.0@sha256:88829492f94adbfd74200408039fb0be870ebeff1c374976a55a8bfdc7f90ed0
+    volumes:
+      - server-cache:/cache
     deploy:
       resources:
         limits:
@@ -36,15 +59,16 @@ services:
           memory: '2000M'
 
   immich-machine-learning:
-    image: ghcr.io/immich-app/immich-machine-learning:v3.3.5@sha256:5b28c9352c8374b8a1ed96fbdd8d6755fea6e43510ec43fdf6538aa02ea40f56
-    # Immich's re-exported models, opt-in from v3.3.0 and to become the default later. Their
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.0@sha256:bf48002b2d1a0e0a63fd4c9d9f43e554fc92c3f488bcf11952f3efe33fb5ca87
+    # Immich's re-exported models: opt-in from v3.3.0, the default from v4.0.0. Their
     # outputs are numerically equivalent, so no job is re-run; the first load of each model
-    # prepares and caches it (a one-off, slower start). Measured 2026-10-25 on x86 CPU with
+    # prepares and caches it (a one-off, slower start). Set to v2 since v3.3.5, so the
+    # models are already in the model-cache volume; kept explicit here until v4 is proven,
+    # then the default makes the line removable. Measured 2026-10-25 on x86 CPU with
     # ViT-B-32 and buffalo_l loaded: v3.3.5 holds ~270 MB of its own memory plus ~770 MB of
     # model files mapped from disk (droppable under pressure), where v3.0.1 held ~1.19 GB
-    # of its own. Most of that is v3.3 itself; v2 against v1 differed by little on x86. It is
-    # here for the arm64 build, which the release notes say gains, and because it will be
-    # the default anyway. docs/decisions.md has the numbers.
+    # of its own. Most of that is v3.3 itself; v2 against v1 differed by little on x86.
+    # docs/decisions.md has the numbers.
     environment:
       MACHINE_LEARNING_MODEL_REVISION: v2
     deploy:
@@ -52,3 +76,9 @@ services:
         limits:
           cpus: '2'
           memory: '2000M'
+
+  database:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade@sha256:2f889bba4bae8f4dea738d6211339cd062a9ff59793d8eeafc820e2874c4d5ed
+
+volumes:
+  server-cache:
