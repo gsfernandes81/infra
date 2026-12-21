@@ -107,7 +107,7 @@ The Sabrent dual-bay USB enclosure reports the same serial (all zeros) and the s
 
 So the usual advice, `by-id` over `/dev/sdX`, is wrong here. Use the filesystem UUID, which is stored inside the filesystem: the fstabs do, and a systemd `.mount` unit must too (`What=/dev/disk/by-uuid/...`). The Leap hosts assemble bcache through `bcache-tools`' udev rule.
 
-The Leap hosts' tracked `fstab.append` files are under `hosts/<host>/leap/`, and `two`'s Alpine fstab is `hosts/two/system/fstab`; `bin/install-system-file` checks their UUIDs against the running system. Edit the tracked copy; never generate it.
+The Leap hosts' tracked `fstab.append` files are under `hosts/<host>/leap/`; `bin/install-system-file` checks their UUIDs against the running system. Edit the tracked copy; never generate it.
 
 ## Don't break the way in
 
