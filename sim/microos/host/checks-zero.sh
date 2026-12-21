@@ -95,5 +95,5 @@ home_dev=$(findmnt -no SOURCE /home | sed 's/\[.*//')
 home_id=$(btrfs subvolume show /home | awk '/Subvolume ID:/ { print $3 }')
 check "the label read finds the labels the first boot wrote under /home" sh -c "
 	n=\$(btrfs inspect-internal dump-tree -t $home_id $home_dev | grep -c 'name: security.selinux'); echo \"\$n\"; [ \"\$n\" -gt 0 ]"
-check "no file on the array holds an SELinux label, so Alpine reads it as it left it" sh -c "
+check "no file on the array holds an SELinux label, so the array reads the same on any system" sh -c "
 	n=\$(btrfs inspect-internal dump-tree /dev/mapper/data-4 | grep -c 'name: security.selinux'); echo \"\$n\"; [ \"\$n\" = 0 ]"

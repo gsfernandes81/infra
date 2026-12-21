@@ -2,7 +2,7 @@
 
 ## RUN THESE FROM A CONTROL NODE: THE PHONE OR THE LAPTOP
 
-**There is no `ansible` on `zero`, `one` or `two`, and there should not be** — they are the boxes being managed. Every command in this file is typed on a control node: Termux on the phone, or WSL on the laptop. `fish: Unknown command: ansible-playbook` on a Pi means you are on the wrong machine, not that something is missing from it. Ansible has no locking, so a play that changes a box runs from one of the two at a time, never both (`../docs/decisions.md` § *Two control nodes*).
+**There is no `ansible` on `zero`, `one`, `two` or `three`, and there should not be** — they are the boxes being managed. Every command in this file is typed on a control node: Termux on the phone, or WSL on the laptop. `fish: Unknown command: ansible-playbook` on a Pi means you are on the wrong machine, not that something is missing from it. Ansible has no locking, so a play that changes a box runs from one of the two at a time, never both (`../docs/decisions.md` § *Two control nodes*).
 
 **The `client-` plays are the exception, and only because they target the client.** `client-home-ssh-config.yml` writes `~/.ssh/config` on whatever machine runs it and reaches no host at all. `client-home-emacs.yml` sets up Emacs there. Each is run wherever that client is: the phone, or WSL on the laptop, where one run of the ssh play also configures Windows. See *The laptop is two clients* below. These plays reach no Pi.
 
@@ -47,7 +47,7 @@ Two prefixes. **`client-`** runs on the machine you type on and changes only it.
 | start Immich's four containers on `zero` after an unlock, in order, each waited for until healthy: `docker start` only, refused while `/media/immich` is not mounted. **Temporary**: deleted with the Podman move, when Quadlets carry the dependencies | `server-start-immich.yml -K` · `--check` reads and starts nothing | sudo |
 | set up a Leap Pi after Combustion's offline first boot, or put back what drifted on one: the one package list, `leap/packages`, in one snapshot with Tailscale's repository, the locks and the `/media` mountpoints, built after everything else so that one reboot brings in both, or first, with a reboot of its own, where a package the play uses is missing or a snapshot already waits; a report of packages on no list, never a removal; the `leap/pins` binaries; the checkout; the host's groups and users; the `.env` files and secrets Combustion staged in `/root/carry`, the dev stack's at group 1001; the tracked `/etc` files through `server-install-system-files.yml`; `fstab.append`, the units, firewalld, snapper and the motd; a restart of each running service whose file changed, by `leap_restart_on_change`, never `sshd`, `NetworkManager`, `cloudflared`, `tailscaled` or `docker`; a reboot only if one of those, the profile, crypttab, fstab or a waiting snapshot needs it, asking first; then the ways in the host has, failing on a file `install-system-file` refused. A fresh Pi reboots twice, and is reached over the LAN through another box | `server-setup-leap.yml -e target=<host> -K` · a fresh Pi: `-e ansible_host=<its DHCP address> -e '{"ansible_ssh_common_args": "-o ProxyCommand=\"ssh one nc %h %p\" -o HostKeyAlias=<host>"}'` (`ssh two` for `one`; not `-J`, which `PermitOpen` refuses for a DHCP address, and JSON because `-e key=value` splits at spaces) · `--check` on a host already set up · `-e confirm=yes` answers both questions | sudo; refuses a host outside the `leap` group, one without `hosts/<host>/leap/MOVED`, and one that is not Leap |
 | update a Leap host: `transactional-update`, then any package in `leap/packages` it lacks, into the same snapshot, the `cloudflared` and Compose pins from `leap/pins` (keeping the previous), the update recipes for logins, a reboot, then done only once the tunnel serves and the tailnet reaches `tailnet_peer` (`zero`, or `three` from `zero`); asks before the reboot, reports what a lock held back and the Compose openSUSE offers | `server-update-leap.yml -e target=<host> -K` · `--check` reads and changes nothing | sudo; refuses a host that is not Leap |
-| update cloudflared on a Pi, deliberately | `server-update-cloudflared.yml -e target=<host> -e version=… -e sha256=… -K` | sudo; refuses while that host autoupdates, which today is all of them |
+| update cloudflared on a Pi, deliberately | `server-update-cloudflared.yml -e target=<host> -e version=… -e sha256=… -K` | sudo; refuses while that host autoupdates, which today is `two` alone |
 
 **Three ways a play picks its host, each on purpose.** A play that changes one host at a time (the tunnel plays, the cloudflared and Leap updates, the Leap setup, and the three setup plays) is aimed with `-e target=<host>`; its `hosts:` is that variable, so leaving it out falls back to `one` (or refuses, for the updates and the setup plays) and can never widen to the whole fleet. A fleet-wide play (system files, the inventory, the unlock) runs on `fleet` and is narrowed with `-l <host>`. A deployment play (`server-create-deployment-tunnel.yml` and the two `server-deploy-` plays) reads its host from the `hosts/<host>/<name>` symlink and takes no `-l` at all, because `-l` would skip the play that finds the host. `server-stop-deployments.yml` is both: `-e target=<host>` for every deployment there, or `-e deployment=<name>` with the host from its symlink, never `-l`.
 
@@ -63,7 +63,7 @@ The halves, for reading rather than running:
 | `_client-dev-ssh.yml` | SSH block and Access token per alias (`dev`, `or3-dev`) |
 | `_client-retired-dev-ssh.yml` | the other direction: removes the blocks and token files of `infra-dev`, `dd-dev` and `ds-dev`, whose own doors the cutover retired. Whole runs only |
 | `_dev-container-tunnel.yml` | tunnel, DNS and Access application |
-| `_cf-tunnel.yml` | tasks, shared by the two plays that give something its own tunnel: zone and account, the tunnel with its dead-tunnel assert, the CNAME. **No Access** — each caller adds its own or none |
+| `_cf-tunnel.yml` | tasks, shared by the three plays that give something its own tunnel: zone and account, the tunnel with its dead-tunnel assert, the CNAME. **No Access** — each caller adds its own or none |
 | `_cf-access-app.yml` | tasks: one Access application and its one policy, each read, compared on the fields the file sets and written only when one differs; the application read back after a write, the policies on every run — imported once per application by `server-create-deployment-tunnel.yml` and once by `server-create-browser-login.yml` |
 | `_dev-host.yml` | `dev` client keys, tunnel id and `.env` on the host |
 | `_assert-inventory.yml` | imported above every play that targets `control` or `fleet`, so a run with no inventory fails instead of exiting 0 |
@@ -102,7 +102,7 @@ ansible-playbook playbooks/server-add-authorized-keys.yml \
   -e client_pubkey_file=~/laptop.pub
 ```
 
-A relative path is anchored to the directory you run from, not to `playbooks/` — which is what a bare `lookup('file', …)` would have done, and would have looked for a key in `ansible/playbooks/` that was sitting in `ansible/`. The file is read on the **control node**, never on `zero`.
+A relative path is anchored to the directory you run from, not to `playbooks/` — which is what a bare `lookup('file', …)` would have done, and would have looked for a key in `ansible/playbooks/` that was sitting in `ansible/`. The file is read on the **control node**, never on the host it is sent to.
 
 `Permission denied (publickey)` with a key visible in `ssh -v` means the client half is right and this half has not been run. It appends — the phone's key is untouched — and it refuses a secrets directory that is not there rather than creating one nothing mounts.
 
@@ -224,12 +224,12 @@ Which play uses which, so a 403 can be read: `server-create-fleet-ssh-access.yml
 | `ansible.cfg` | read from the **cwd**, so run from this directory |
 | `inventory` | deliberately thin — `~/.ssh/config` owns the transport |
 | `group_vars/all.yml` | the fleet inventory's path, `dns_zone` and each box's tailnet address; applies to `localhost` too |
-| `group_vars/fleet.yml` | the container CLI, a pointer to `leap/packages`, and the Tailscale pin for Alpine hosts |
+| `group_vars/fleet.yml` | the container CLI, the interpreter pin, a pointer to `leap/packages`, the checkout path and the tailnet peer |
 | `group_vars/leap.yml` | every Leap Pi's package locks, the units every Leap Pi enables, masks and keeps in rescue mode, and what a change to each tracked file restarts or leaves to the reboot; the packages are `leap/packages` |
 | `host_vars/` | four files: what `one`, `three` and `zero` add to a Leap Pi's setup, `zero`'s tailnet peer, and `localhost.yml`'s Termux fixes — see below |
 | `playbooks/` | the ones above; `_assert-inventory.yml` is imported, never run |
 | `playbooks/client-home-ssh-config.yml` | dev SSH aliases |
-| `templates/` | the report, the two ssh blocks, and the Windows ProxyCommand wrapper |
+| `templates/` | the report, the three ssh blocks, the Windows ProxyCommand wrappers and the fleet's POSIX one |
 
 ## `-K`, and why it is not a wart
 
@@ -258,9 +258,7 @@ ansible-galaxy collection install -r requirements.yml
 
 `playbooks/server-generate-fleet-inventory.yml` reads containers with a hand-rolled `docker inspect --format`, not `community.docker.docker_container_info`, and that is deliberate rather than left over. It is the first case where the rule recorded in `docs/management-plane.md` does not win, so the reason is here rather than assumed.
 
-**Checked 2026-08-21, after two wrong guesses.** `docker_container_info` talks to the Docker API through the Python Docker SDK on the *target*. The SDK is absent on `zero` and `one`; Alpine does package it, as **`py3-docker-py`** (an earlier probe of mine looked for `py3-docker`, found nothing, and nearly concluded it was unavailable). So adopting it is possible — it costs `py3-docker-py` plus `py3-requests`, `py3-urllib3`, `py3-websocket-client` and `py3-packaging` on two hosts.
-
-Two things make the hand-roll the better answer here anyway:
+`docker_container_info` talks to the Docker API through the Python Docker SDK on the *target*, which this fleet does not install on its hosts. Two things make the hand-roll the better answer anyway:
 
 - **The narrow format string is a safety property, not a style.** `docs/fleet-inventory.md` is committed to git. The format string extracts eight named fields, so `Config.Env` — which holds a live Discord token and a MySQL root password on the bot containers — is never in the data at all. `docker_container_info` returns the entire inspect dict, Env included, and one careless `to_nice_json` in the template would put those in git history. The module makes a leak possible that the current shape makes impossible. **Naming a seventh field is not the same act as widening**, and the one that was added — `.HostConfig.NetworkMode` — is what stopped the report being wrong: without it a host-networked or namespace-sharing container has no port mappings, so both Syncthings and `torrent` rendered a bare `—` under Published, which reads as "publishes nothing" and is false for all three. The bar is that a field is named, chosen, and known not to carry a secret; it is not that the list never grows. The eighth, `.Id`, is gathered and never rendered — it exists only so the template can turn NetworkMode's `container:<hex>` back into a name, because an id changes on every recreate and this file is committed.
 - **The cost lands on the critical box.** Five Python packages on `zero` to replace four lines of shell that work is not what "more to type" meant.

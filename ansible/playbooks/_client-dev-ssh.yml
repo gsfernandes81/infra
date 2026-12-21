@@ -228,7 +228,8 @@
             echo '7747d94570fb390cf47dcb4f9555c193c6355cda9793f0d878d9049e5d6a7790  '$PREFIX/bin/cloudflared | sha256sum -c -
             chmod +x $PREFIX/bin/cloudflared
 
-          The hash is the one pinned in dev/Dockerfile, checked on 2026-08-22.
+          The hash is for that release's binary, checked on 2026-08-22. A newer release
+          is fine too: take its URL and its published checksum.
 
           In WSL it is the amd64 build and it goes somewhere on the Linux PATH —
           /usr/local/bin/cloudflared. The Windows cloudflared.exe does NOT satisfy this:

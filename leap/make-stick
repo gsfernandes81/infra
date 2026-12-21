@@ -63,7 +63,7 @@
 # `combustion` partition is discarded the same way, then deleted, and its space given to
 # root (leap/README.md § One card).
 #
-# POSIX sh, because the old systems it runs on are Alpine's, with BusyBox's sh; its tools are
+# POSIX sh, because one of the systems it runs on is Alpine (`two`), with BusyBox's sh; its tools are
 # util-linux's and e2fsprogs', which Leap has as well, and each one missing is named before
 # anything happens. It reads; the only thing it writes is the device.
 set -eu

@@ -27,9 +27,9 @@ PORTABILITY
 -----------
 Python 3.11+, standard library only — 3.11 is the floor because `tomllib` landed
 there. That is not a constraint in practice: Alpine 3.24 ships 3.14 on both aarch64
-and the armv6 port, and MicroOS (Tumbleweed) defaults to 3.13, so every host in the
+and the armv6 port, and Leap 16.1 ships 3.13, so every host in the
 fleet clears it with room to spare. TOML over YAML specifically to keep the
-dependency count at zero — MicroOS is immutable, where installing PyYAML would mean
+dependency count at zero — Leap is immutable, where installing PyYAML would mean
 a transactional update and a reboot to run a script you reach for when a box is
 already unhealthy.
 
@@ -502,8 +502,8 @@ def main():
     host = args.host or host_name()
 
     # --host renames the OUTPUT. It cannot change whose hardware gets read: every fact
-    # below comes from THIS machine's /sys and /proc. So `--host one` run on zero reads
-    # zero's disks and writes them to hosts/one/system/hardware.md, silently replacing
+    # below comes from THIS machine's /sys and /proc. So `--host two` run on zero reads
+    # zero's disks and writes them to hosts/two/system/hardware.md, silently replacing
     # a record of hardware nobody inspected -- on a host whose real inventory documents
     # a failing drive. The legitimate use is a box whose hostname does not match its
     # directory name, where you ARE standing on the host; that still works, with

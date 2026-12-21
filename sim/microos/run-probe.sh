@@ -1,5 +1,6 @@
 #!/bin/bash
-# Boots openSUSE MicroOS (x86_64, KVM) with the probe's Combustion config and prints what
+# Boots the simulated OS (openSUSE Leap 16.1 Immutable by default, MicroOS with
+# SIM_OS=microos; x86_64, KVM) with the probe's Combustion config and prints what
 # sim/microos/probe/checks.sh finds, then reboots once and checks it again. CI runs it
 # (.github/workflows/microos-sim.yml); it also runs on any Linux box with KVM and qemu.
 #

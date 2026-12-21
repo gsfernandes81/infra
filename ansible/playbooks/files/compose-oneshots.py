@@ -12,8 +12,8 @@
 # `<project>-<service>-1` is the name `compose ps` prints. That output carries every
 # interpolated secret, so it is read here and only names leave: never print or save it.
 #
-# Docker Compose 5.6.1, which zero runs, cannot serialise a project whose service has a
-# `build.ssh` entry (dev's `or3`): `config --format json` exits 1 with `error calling
+# Docker Compose 5.6.1, which the fleet pins, cannot serialise a project whose service has
+# a `build.ssh` entry: `config --format json` exits 1 with `error calling
 # MarshalJSON for type types.SSHKey`. Compose 2.38 does not have the bug, so the plain read is
 # tried first, as it always was. On failure it is retried with a throwaway override file that
 # resets `build.ssh` on every service, which makes 5.6.1 serialise. The reset gives an image-only

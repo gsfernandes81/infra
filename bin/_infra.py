@@ -12,7 +12,7 @@ byte-identical means `md5sum <tracked> <live>` stays a valid check.
     # infra-init: openrc          init system it targets
     # infra-path: /etc/init.d     directory it installs into
     # infra-name: bcache-register filename there (split from the repo filename so a
-    #                             MicroOS variant can install under the same name)
+    #                             Leap variant can install under the same name)
     # infra-mode: 0755            catches a wrong-mode install, invisible to a diff
 """
 

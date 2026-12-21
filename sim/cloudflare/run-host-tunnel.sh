@@ -49,7 +49,7 @@ cat > "$repo/ansible/inventory.sim" <<'INV'
 # A made-up new host, with nothing under hosts/: the runner itself.
 simnew ansible_connection=local
 # Never reached: the play must refuse each of these, which have a tracked tunnel config,
-# zero under system/ and three under leap/system/, before any task touches it.
+# zero and three under leap/system/, before any task touches it.
 zero ansible_connection=local
 three ansible_connection=local
 

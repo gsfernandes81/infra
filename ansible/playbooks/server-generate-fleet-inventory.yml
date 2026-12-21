@@ -128,8 +128,8 @@
       # file, because it is what the kernel thinks. -p needs root for process names; the
       # socket list itself does not, so a failed become still leaves useful output.
       #
-      # ss(8) is iproute2, and only `zero` has it — BusyBox provides netstat but not ss,
-      # so this read came back UNREADABLE on `one` and `two` until the fallback existed.
+      # ss(8) is iproute2, which not every host has — BusyBox provides netstat but not ss,
+      # so this read can come back UNREADABLE without the fallback.
       # netstat is the right fallback rather than a second-best one: docs/recovery.md
       # already greps `netstat -tln` to check the ports after a reboot, so it is the tool
       # this fleet reaches for anyway.
@@ -215,7 +215,7 @@
       # repo only as subvolid=256…259 in fstab.
       #
       # NO MOUNT, and that is the point of how it is spelt. The obvious shape mounts the
-      # array's top level (fstab's noauto /mnt on `one`, /mnt/ext on `zero`) and lists it,
+      # array's top level (fstab's noauto /mnt on `one` and `zero`) and lists it,
       # and the owner's first ask was to do that on a throwaway directory rather than /mnt.
       # Neither is needed: `btrfs subvolume list -a` lists EVERY subvolume of the filesystem
       # a path is on, whatever is or is not mounted, so any mounted /media/* path is enough

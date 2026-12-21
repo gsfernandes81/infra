@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs in the VM over ssh, on the first boot, with the three USB disks attached: builds
 # zero's layout in miniature (one bcache cache in front of two backing disks, btrfs RAID1
-# on the two bcache devices) and an fstab entry shaped as a MicroOS host's would be.
+# on the two bcache devices) and an fstab entry shaped as a Leap host's would be.
 set -euxo pipefail
 
 udevadm settle

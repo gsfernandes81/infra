@@ -1,7 +1,7 @@
 # garmin-mcp on `one` — a Garmin Connect MCP server (its read tools plus five chosen writes, below) that claude.ai reaches as a
 # custom connector. Reached ONLY through the cloudflared sidecar below, on its own tunnel;
 # nothing is published on the host. Deploy, the MFA step, rotation: README.md beside this.
-# Why it is shaped this way: plans/garmin-mcp.md until it is retired, then docs/decisions.md.
+# Why it is shaped this way: docs/decisions.md § garmin-mcp.
 #
 # NO `network_mode: host`, ANYWHERE IN THIS FILE, and that is load-bearing. Both services
 # share the project's own network, which is why the ingress can say `http://garmin-mcp:8080`
@@ -20,7 +20,7 @@ name: garmin-mcp
 
 x-logging: &logging
   # Capped, because /healthz, the OAuth endpoints and every 401 are reachable by anyone,
-  # and each hit lands in json-file on `one`'s SD card.
+  # and each hit lands in json-file in Docker's store on `one`'s SSD array.
   driver: json-file
   options:
     max-size: 10m

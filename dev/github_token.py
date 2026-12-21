@@ -40,7 +40,7 @@ def request(jwt, path, body=None):
         "https://api.github.com" + path,
         data=json.dumps(body).encode() if body else None,
         headers={"Authorization": f"Bearer {jwt}", "Content-Type": "application/json",
-                 "Accept": "application/vnd.github+json", "User-Agent": "infra-dev"},
+                 "Accept": "application/vnd.github+json", "User-Agent": "infra-workspace"},
     )
     with urllib.request.urlopen(req, timeout=20) as response:
         return json.load(response)

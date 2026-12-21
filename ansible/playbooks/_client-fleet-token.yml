@@ -397,7 +397,7 @@
     - name: Print the fleet token this client holds
       ansible.builtin.debug:
         msg: >-
-          fleet: {{ ('token "' ~ st_name ~ '" at ' ~ fleet_token_file ~ ' (0600), loaded by ~/.config/fleet/access-ssh for zero, one and two')
+          fleet: {{ ('token "' ~ st_name ~ '" at ' ~ fleet_token_file ~ ' (0600), loaded by ~/.config/fleet/access-ssh for every Pi')
                     if ftf_now.stat.exists | default(false)
-                    else 'NO token on this client yet; ssh zero|one|two connects without one and fails once a host is gated' }}.
+                    else 'NO token on this client yet; ssh <host> connects without one and fails once a host is gated' }}.
       changed_when: true

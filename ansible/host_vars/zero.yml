@@ -3,9 +3,8 @@
 # (group_vars/fleet.yml), so zero pings three.
 tailnet_peer: three
 
-# ── for server-setup-leap.yml, once zero has moved (group_vars/leap.yml) ──────
-# zero is not in the leap group until its move (ansible/inventory), so the play reads none
-# of this yet.
+# ── for server-setup-leap.yml, where zero differs (group_vars/leap.yml) ──────
+# zero joined the leap group at its move, 2026-12-13 (ansible/inventory).
 #
 # The address in zero's tracked profile, hosts/zero/leap/system/wired.nmconnection. A run
 # that came in on another address, a fresh box's DHCP one, reconnects here after the

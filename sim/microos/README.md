@@ -11,7 +11,7 @@ Both kinds of download avoid a failure that is not the test's. An image that can
 The probe answers:
 
 - whether SELinux enforces, and whether Docker refuses a bind mount from an unlabelled btrfs at `/media`, as every compose file here makes them, and whether `:z` fixes it;
-- whether the read-only root refuses writes to a bare `/media` mountpoint, which would make it the mount guard `chattr +i` is on Alpine;
+- whether the read-only root refuses writes to a bare `/media` mountpoint, which would make it the mount guard on Leap;
 - which Docker and compose plugin openSUSE ships, and whether they start;
 - whether upstream's Compose binary, pinned and installed in `/usr/local`, is the one Docker runs, builds through openSUSE's buildx, and is still there after a new snapshot boots;
 - what reboot policy the image ships, and whether a first-boot setting of `strategy=off` survives a reboot;
@@ -102,4 +102,4 @@ The simulations run on x86_64 under KVM, not on a Pi; the USB disks are qemu's. 
 
 ## Running it elsewhere
 
-`run-probe.sh`, `run-late-disks.sh` (with a variant), `run-health-mounts.sh` and `run-host.sh` (with a host), each given a work directory, run on any Linux machine with KVM, `qemu-system-x86_64`, `qemu-img`, `mke2fs` and an ssh client. `run-host.sh` needs btrfs-progs, openssl and sudo for one loop mount, and `ansible-playbook` with `ansible/requirements.yml`'s collections for the setup play and the others; for `three`, Docker, a loop device and two mounts under sudo. Each writes only inside its work directory. Do not run them in the `infra` container: that container is on `zero`, has no KVM, and would compete with Immich.
+`run-probe.sh`, `run-late-disks.sh` (with a variant), `run-health-mounts.sh` and `run-host.sh` (with a host), each given a work directory, run on any Linux machine with KVM, `qemu-system-x86_64`, `qemu-img`, `mke2fs` and an ssh client. `run-host.sh` needs btrfs-progs, openssl and sudo for one loop mount, and `ansible-playbook` with `ansible/requirements.yml`'s collections for the setup play and the others; for `three`, Docker, a loop device and two mounts under sudo. Each writes only inside its work directory. Do not run them in the `dev` workspace container on `one`: it has no KVM, and the VM would compete with the workspace.

@@ -6,7 +6,7 @@
 
 The new host is `simnew`, which is in the script's own inventory and has nothing under `hosts/`, so it stays new whatever the fleet's hosts commit. It was `three` until `three`'s tunnel config was committed on 2026-11-18. The script names each check PASS or FAIL and fails the job on any FAIL. Each adverse case must stop the play by its own check, which the script confirms from that check's message, not from the exit code alone. It runs:
 
-- no `-e target`, an unknown host, a group name, `zero`, whose tracked tunnel config is under `system/`, and `three`, whose config is under `leap/system/`: each must be refused with nothing created;
+- no `-e target`, an unknown host, a group name, `zero` and `three`, whose tracked tunnel configs are under `leap/system/`: each must be refused with nothing created;
 - a rejected token, which must stop the play with no credentials written;
 - a dry run: it must exit 0 with no tunnel, no record and no credentials;
 - the real run: one tunnel named for the host, a proxied CNAME `ssh-<host>.<dns_zone>` to it, and credentials at `/etc/cloudflared/<host>.json`, root 0600, naming the tunnel, account and secret the stand-in received;
@@ -27,7 +27,7 @@ Cloudflare's real API: the stand-in answers only the fields the shared tasks rea
 
 ## The fleet's ssh gate
 
-`run-fleet-ssh-access.sh` runs `server-create-fleet-ssh-access.yml` for `three`, whose `leap/MOVED` says it runs Leap, so its tunnel config is read from `leap/system/`. Until that config is committed after the visit, the script writes a stand-in in its shape and removes it on exit; once it is committed, the script uses it. It runs:
+`run-fleet-ssh-access.sh` runs `server-create-fleet-ssh-access.yml` for `three`, whose `leap/MOVED` says it runs Leap, so its tunnel config is read from `leap/system/`. If that config is absent the script writes a stand-in in its shape and removes it on exit; otherwise it uses the committed one. It runs:
 
 - no `-e host`, a host in `[fleet]` with no tracked config, and a stand-in host with both directories whose ssh rule points at the wrong port in each: each must be refused by its own check, the stand-in first naming its `system/` file and then, once the script writes its `leap/MOVED`, its `leap/system/` file;
 - dry runs for `one`, which keeps its Alpine `system/` beside `leap/system/` and a `leap/MOVED`, and must read `leap/system/`, and for `three`, which must read `leap/system/` too; neither may write to Access;

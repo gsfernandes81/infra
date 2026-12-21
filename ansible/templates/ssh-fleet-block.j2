@@ -45,7 +45,8 @@ Host two-zero two-one two-three
   HostName {{ ip_two }}
 
 # -- the jump rules ------------------------------------------------------------
-# THESE DEPEND ON hosts/*/system/sshd-infra.conf, which sets AllowTcpForwarding yes with
+# THESE DEPEND ON sshd-infra.conf (hosts/*/system/ on the Alpine copies,
+# hosts/*/leap/system/ on Leap), which sets AllowTcpForwarding yes with
 # PermitOpen scoped to these addresses on port 22. If it is ever removed, ProxyJump
 # fails with "administratively prohibited" - revert to the form these had until
 # 2026-08-23, which needs no server-side change at all:

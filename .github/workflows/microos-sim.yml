@@ -100,7 +100,7 @@ jobs:
 
   late-disks:
     # zero's array in miniature (one bcache cache, two backing disks, btrfs RAID1) on
-    # simulated USB disks that appear after boot: does MicroOS assemble and mount it by
+    # simulated USB disks that appear after boot: does Leap assemble and mount it by
     # itself, and what does a RequiresMountsFor= service do meanwhile?
     # One run per variant, so what each setting changes is not confused with another:
     # plain adds nothing, wantedby makes the stand-in service wanted by the mount unit,

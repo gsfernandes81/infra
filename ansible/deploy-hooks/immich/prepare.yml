@@ -147,7 +147,7 @@
     - name: Dump the Immich database to {{ immich_dump_dir }}
       # pipefail is right HERE because both halves matter: a failed pg_dumpall with a working
       # gzip still writes a valid, short file. The trailer check after is the real test.
-      # zero's /bin/sh is busybox ash, which takes it, as server-generate-fleet-inventory.yml
+      # The target's /bin/sh takes it (bash on Leap), as server-generate-fleet-inventory.yml
       # already relies on.
       # umask, so the file is 0600 from its first byte, not after a chmod.
       ansible.builtin.shell:

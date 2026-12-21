@@ -12,7 +12,7 @@
 set -euo pipefail
 
 host=zero
-# gavin's uid and gid on zero's Alpine system, kept so his files on the array stay his.
+# gavin's uid and gid from zero's old Alpine system, kept so his files on the array stay his.
 # Syncthing's data is 1000's, an old Alpine account; no account is made for 1000 here, and
 # the container needs none (docs/decisions.md § What zero has).
 gavin_uid=1001

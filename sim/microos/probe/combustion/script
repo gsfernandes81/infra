@@ -33,7 +33,7 @@ systemctl enable docker
 mkdir -p /media/simtest
 
 # Keep a copy of the vendor reboot policy before this script changes it, so the probe can
-# report MicroOS's default rather than ours.
+# report the image's default rather than ours.
 cp /usr/etc/rebootmgr.conf /root/rebootmgr.vendor.conf 2>/dev/null \
 	|| echo "no /usr/etc/rebootmgr.conf" > /root/rebootmgr.vendor.conf
 printf '[rebootmgr]\nstrategy=off\n' > /etc/rebootmgr.conf

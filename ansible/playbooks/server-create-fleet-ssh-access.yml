@@ -22,7 +22,7 @@
 #     admitting nobody, and undoing a host is deleting its application, which leaves the
 #     others as they were.
 #   - It proves the result from here with probes that cannot pass for the wrong reason:
-#     an unauthenticated probe must first read the dev hub's hostname as gated and this
+#     an unauthenticated probe must first read the dev workspace's hostname as gated and this
 #     host as it is; the same ssh probe is first run against the OPEN host, so a probe
 #     that cannot pass from this client stops the run before anything is written; then it
 #     waits until the hostname refuses an unauthenticated request, because Access changes
@@ -70,7 +70,7 @@
     cf_api: https://api.cloudflare.com/client/v4
     # The probes. URLs are variables so a test can point them at a stand-in.
     fleet_url: "https://{{ fleet_hostname }}/"
-    # The known-gated control: the dev hub's hostname, behind its own Access application,
+    # The known-gated control: the dev workspace's hostname, behind its own Access application,
     # which refuses an unauthenticated request as the gate here must. It was infra-dev's
     # until that hostname was deleted on 2026-10-27, after which the probe reached nothing.
     control_hostname: "dev.{{ dns_zone }}"

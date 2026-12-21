@@ -33,7 +33,7 @@
 # them. Docker remembers that a container was stopped by hand: on its next start dockerd
 # leaves an `unless-stopped` container stopped, but starts an `always` one again. On `one`
 # that means torrents' gluetun and qBittorrent come back by themselves after
-# `rc-service docker restart`, and everything else waits for `-e start=true`. Starting a
+# `systemctl restart docker`, and everything else waits for `-e start=true`. Starting a
 # container that is already running is a no-op, so the start run covers both.
 #
 # WHAT IT WILL NOT TOUCH, and prints rather than silently skipping:
