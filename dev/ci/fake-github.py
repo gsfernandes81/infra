@@ -17,6 +17,7 @@ def reply(req, timeout):
         "ionic-traces", "bewitch", "zwana-quota",
     }
     assert body["permissions"]["contents"] == "write"
+    assert body["permissions"]["repository_creation"] == "write"
     assert not {"administration", "workflows"} & body["permissions"].keys()
     return BytesIO(json.dumps({
         "repositories": [{"full_name": f"gsfernandes81/{r}"} for r in body["repositories"]],

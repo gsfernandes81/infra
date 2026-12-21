@@ -96,8 +96,11 @@ and volumes until both SSH routes and a real OpenCode session have passed.
 Never use `down -v`, prune volumes or run the two layouts together.
 
 The App is installed on all repos. The workspace token covers only `dev/repos`:
-Contents, Pull requests and Issues **write**; Actions, Checks and Commit
-statuses **read**. Keep independent clones on Termux and Windows current.
+Contents, Pull requests and Issues **write**; Repository creation **write**;
+Actions, Checks and Commit statuses **read**. Repository creation lets the
+token create or fork a repository under `gsfernandes81`; its repository scope
+still limits access to existing checkouts. Keep independent clones on Termux
+and Windows current.
 
 1. Before changing the host checkout, finish active sessions, check each repo
    for unpushed work and linked worktrees, and back up all volumes and

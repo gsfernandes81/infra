@@ -15,7 +15,8 @@ REPOS = Path(__file__).with_name("repos").read_text().split()
 TOKEN = Path.home() / ".github-token/token"
 PERMISSIONS = {
     "contents": "write", "pull_requests": "write", "issues": "write",
-    "actions": "read", "checks": "read", "statuses": "read",
+    "repository_creation": "write", "actions": "read", "checks": "read",
+    "statuses": "read",
 }
 
 

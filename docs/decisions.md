@@ -601,6 +601,13 @@ because pushes can deploy it.
 the workspace token limited to `dev/repos`, and confirmed force-push
 protection on `destiny-director`. Ordinary pushes can still deploy.
 
+**2026-12-21:** The owner adds Repository creation **write** to the workspace
+token's default permission set so the agent can create or fork repositories
+without a manual browser step. It is the dedicated `repository_creation`
+permission, not repository administration, so it cannot delete or transfer
+existing repositories; access to existing repositories stays limited to
+`dev/repos`.
+
 **⚠︎SUPERSEDED in part 2026-12-20:** Keep every old volume, including
 Postgres, for rollback. Use OpenCode v2 defaults for permissions, updates
 and language servers. Retain the existing OpenRouter key file and use
