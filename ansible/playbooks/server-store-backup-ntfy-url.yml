@@ -15,7 +15,6 @@
 #
 # Re-running it with the same URL changes nothing; with another, it replaces the file.
 # Under --check it says whether it would write, and sends nothing.
-# sim/alpine/run-setup-plays.sh runs it in CI against an Alpine container.
 #
 # NOT NEEDED FOR NOW (2026-11-19): backup-age-check, its only reader, is not used
 # since three pulls the backup, and the owner deferred the alert to a dead man's switch for
@@ -23,7 +22,7 @@
 # that design says whether it reuses the topic.
 #
 # The directory was /var/lib/mirror-backup until 2026-11-20, when "mirror" left every name
-# that means the backup; hosts/zero/system/README.md § The backup moves zero's.
+# that means the backup.
 #
 # -K IS REQUIRED: the directory is root's.
 

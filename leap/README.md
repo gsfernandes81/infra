@@ -2,7 +2,7 @@
 
 How a Pi moves to, or is set up on, openSUSE Leap 16.1 Immutable ([`docs/decisions.md`](../docs/decisions.md) § *Every Leap Pi: the stock image, an offline Combustion, one play*). Every Leap Pi takes the same routine: openSUSE's stock image on a card, a small offline Combustion config that holds the host's identity and secrets, and one play from the control node that does the rest.
 
-**Where it stands.** The routine is built and green in the simulation, and the setup play ran on `one` on 2026-12-10. It has not run on `three`, and `zero` has not moved. A first run installs what the host lacks from the shared list, builds a snapshot and asks to reboot, so run it with `--check` first, which names what is missing. On `three` that reboot locks the array, and a boot that fails needs someone there. Installing `bcache-tools` brings its udev rule, which registers any bcache disk plugged into that host.
+**Where it stands.** The routine is built and green in the simulation, and the setup play has run on `one`, `three` and `zero`. A first run installs what the host lacks from the shared list, builds a snapshot and asks to reboot, so run it with `--check` first, which names what is missing. On `three` and `zero` that reboot leaves the array locked, and a boot that fails needs someone there. Installing `bcache-tools` brings its udev rule, which registers any bcache disk plugged into that host.
 
 ## The routine
 
@@ -33,9 +33,9 @@ Each host's own part is in `hosts/<host>/leap/`:
 | Path | What it is |
 |---|---|
 | `combustion/script` | The host's first-boot script: its values, then the shared steps in order. |
-| `system/` | Every `/etc` file the host gets, each with the `infra-` header that names where it installs ([`hosts/zero/system/README.md`](../hosts/zero/system/README.md)). When the host has moved, these replace `hosts/<host>/system/`, whose copies describe the Alpine system until then. |
+| `system/` | Every `/etc` file the host gets, each with the `infra-` header that names where it installs ([`hosts/three/leap/README.md`](../hosts/three/leap/README.md)). When the host has moved, these replace `hosts/<host>/system/`, whose copies describe the Alpine system until then. |
 | `MOVED` | The record that the host runs Leap, committed on the day it moved. While it exists, `bin/install-system-file`, `bin/check-system-drift` and the plays read `leap/system/`; without it they read `hosts/<host>/system/`. A new host such as `three` has one from its first boot. Deleting it is the repo's half of going back to the Alpine card ([`docs/decisions.md`](../docs/decisions.md) § *A host's move to Leap is a file in the repo*). |
-| `fstab.append` | The data entries, appended to the image's own fstab by the play, not the config. Each names its subvolume by `subvolid=`, never `subvol=`, so stock health-checker cannot strand the box ([`plans/microos-cutover.md`](../plans/microos-cutover.md)). Every entry on one filesystem carries the same `context=`, Docker's store included: the subvolumes share one superblock, and SELinux refuses a second mount of it whose options differ from the first, so mixed options would make which mounts fail depend on which mounted first. |
+| `fstab.append` | The data entries, appended to the image's own fstab by the play, not the config. Each names its subvolume by `subvolid=`, never `subvol=`, so stock health-checker cannot strand the box ([`docs/decisions.md`](../docs/decisions.md)). Every entry on one filesystem carries the same `context=`, Docker's store included: the subvolumes share one superblock, and SELinux refuses a second mount of it whose options differ from the first, so mixed options would make which mounts fail depend on which mounted first. |
 | `volumes` | The named Docker volumes the config carries as tar files. |
 
 ## Making the config
@@ -162,7 +162,7 @@ The play restarts a service whose tracked file it changed, except `sshd`, `Netwo
 
 ## New disks
 
-Only for a host whose disks are new. Disks that already hold the array need nothing: the play's second reboot mounts them. For new ones, after the first reboot has brought `cryptsetup` and `bcache-tools`, make the filesystems by hand, once, then run the play again. `hosts/zero/system/README.md` and `hosts/three/leap/README.md` have each host's layout and unlock.
+Only for a host whose disks are new. Disks that already hold the array need nothing: the play's second reboot mounts them. For new ones, after the first reboot has brought `cryptsetup` and `bcache-tools`, make the filesystems by hand, once, then run the play again. `hosts/three/leap/README.md` and `hosts/zero/leap/` have each host's layout and unlock.
 
 ## The tunnel and the tailnet
 

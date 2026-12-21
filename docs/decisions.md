@@ -1209,7 +1209,7 @@ The owner's request that day: "All dev containers move into one compose. One cla
 
 ## `zero` moves to Leap 16.1 Immutable
 
-**Done 2026-12-13.** A design of 2026-11-20, approved by the owner on 2026-11-24, built on the branch `zero-leap` and merged, benched on 2026-12-12 and run on 2026-12-13. The sections below are the design as it was approved, with the owner's calls and the facts that shaped it; *What the day showed* is last and says where the day differed. What the move left open is in [`plans/zero-leap.md`](../plans/zero-leap.md). The Alpine card stays aside as `zero`'s way back, and `hosts/zero/system/` keeps the Alpine copies.
+**Done 2026-12-13.** A design of 2026-11-20, approved by the owner on 2026-11-24, built on the branch `zero-leap` and merged, benched on 2026-12-12 and run on 2026-12-13. The sections below are the design as it was approved, with the owner's calls and the facts that shaped it; *What the day showed* is last and says where the day differed. What the move left open is in [`plans/zero-leap.md`](../plans/zero-leap.md). The Alpine card stays aside as `zero`'s way back, and `hosts/zero/system/` keeps the Alpine copies. ⚠︎SUPERSEDED 2026-12-21: the card and those copies were retired (§ *Alpine card retired*).
 
 ### The owner's calls, 2026-11-20
 
@@ -1425,6 +1425,10 @@ The routine every Leap Pi now takes (`leap/README.md` § The routine), with `zer
 ## `check-mount-guards` is deleted
 
 **Decided 2026-12-21** (the owner): `bin/check-mount-guards` and its references are removed, not ported to Leap. It was written for Alpine's `chattr +i` guard and never learned Leap: on `zero` it bind-mounts `/` non-recursively, so `/var`'s own subvolume hides the bare `/var/lib/docker` and it reports it missing, while its fstab filter skips `noauto` and so silently ignores `zero`'s `/media/immich` and `/media/syncthing`. On Leap the guards are different and already proven: the read-only root refuses writes to the bare `/media/*` directories, and `RequiresMountsFor=/var/lib/docker` keeps dockerd from starting without the SSD. The owner's call is that the check is not worth carrying; the guards themselves stay. Earlier rows that mention the tool are history.
+
+## Alpine card retired
+
+**Decided 2026-12-21** (the owner): `zero`'s old 128 GB Alpine card was wiped in the laptop's SDXC reader and retired. The card's FAT boot serial `BD9B-F550` confirmed it; `one`'s old 64 GB Alpine card (`66C1-5FD2`) and the Ventoy/64 GB and camera/128 GB cards are not it. Once the card was retired, the Alpine way-back was removed from the repo: `hosts/zero/system/` and its README, the Alpine-only `server-install-tailscale`, `server-create-tunnel`, `server-cutover-tunnel`, `server-delete-tunnel`, `_alpine-only` play and `cloudflared-local-config.yml.j2` template, the Alpine Tailscale pin in `group_vars/fleet.yml`, `sim/alpine/` with `.github/workflows/alpine-sim.yml`, the Alpine `zero` stand-in and pull test in `sim/microos/host/three.sh`, and the Alpine Docker-store simulation. The Alpine `var-lib-docker` subvolume (id 256 on `sda2`) was measured and deleted on `zero`. `hosts/zero/leap/MOVED` stays: `zero` still runs Leap.
 
 ## Workspace token gains Workflows: write
 

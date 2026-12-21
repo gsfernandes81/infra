@@ -22,15 +22,7 @@ Nothing distinguishes an ignored local config from one in force: both report the
 
 `config_src` is **create-time only**. `PATCH .../cfd_tunnel/{id}` with `{"config_src":"local"}` is rejected (`1002 Tunnel not found`, on a URL where `GET` works and where `PATCH` with `tunnel_secret` had succeeded an hour earlier). Emptying the remote config does not work either — an empty remote config still wins over a local one.
 
-So each host gets a **new** tunnel created with `config_src: local`, and its CNAMEs repointed. Three playbooks, by blast radius:
-
-```
-ansible-playbook playbooks/server-create-tunnel.yml     -e target=<host> -K
-ansible-playbook playbooks/server-cutover-tunnel.yml -e target=<host> -e ansible_host=<host>-two -K
-ansible-playbook playbooks/server-delete-tunnel.yml  -e target=<host> -K
-```
-
-**`ansible_host` is not optional on the cutover.** It cycles the target's connector, so a session arriving through that tunnel severs itself mid-run — which happened on `one`. The play now refuses when the client address is loopback and names the fix.
+So each host got a **new** tunnel created with `config_src: local`, and its CNAMEs repointed. Those Alpine-era tunnel plays were retired with `zero`'s Alpine card; a new host now gets its first tunnel from `server-create-host-tunnel.yml`, and its CNAME from `server-create-fleet-ssh-access.yml` or `server-create-browser-login.yml`.
 
 Between phase 1 and phase 2 there is a **review step, and it is not a formality.** The generated config is copied from what the edge serves, which includes rules that should not survive: `ionic-traces.gsrpi.uk` on one (retired), and on zero a `torrents.gsrpi.uk` rule that had never routed anything. Carrying that one across would have moved one's torrent UI onto zero.
 
@@ -104,7 +96,7 @@ WARP is not used on this fleet — that route was left from an experiment with W
 
 ## Landmines
 
-- **A tunnel with private network routes cannot be deleted** (`1023`), and those routes are not shown anywhere you would look. `server-delete-tunnel.yml -e drop_private_routes=true` deletes them (the `./2g` wrapper that shortened this is gone with 2g); it is opt-in because dropping a route someone relies on is not undone by re-running.
+- **A tunnel with private network routes cannot be deleted** (`1023`), and those routes are not shown anywhere you would look. Delete or move the routes first; dropping one someone relies on is not undone by re-running.
 - **Deleting a Public Hostname in the UI deletes its DNS record.** The CNAMEs are load-bearing; the dashboard's ingress entries are not, for the two locally-managed hosts. Clearing the dashboard "tidily" takes services down and presents as a broken tunnel.
 - **A deleted tunnel cannot be recreated with the same UUID.** A DNS record aimed at one does not degrade, it breaks permanently. The delete play refuses unless every straggler is named with `-e abandon=`.
 - **Never delete a tunnel that still has a CNAME aimed at it.** Check DNS first; the play does.

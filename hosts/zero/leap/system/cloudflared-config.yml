@@ -5,9 +5,7 @@
 # infra-mode: 0644
 #
 # ZERO'S ROUTING once it has moved to Leap (hosts/zero/leap/MOVED). Change the routing
-# here then, and hosts/zero/system/cloudflared-config.yml is kept as the way back to the
-# Alpine card. The tunnel, its credentials file and the ingress are the same as there;
-# only comments that described Alpine or retired rules are left out.
+# here then. The tunnel, its credentials file and the ingress are the current routing.
 #
 # GENERATED INTO THE REPO by ansible/playbooks/cloudflare-tunnel-new.yml, from the
 # ingress the connector was actually serving — not from the dashboard and not from

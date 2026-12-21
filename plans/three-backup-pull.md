@@ -1,6 +1,6 @@
 # `zero`'s backup to `three`: what is left
 
-The pull is live. `zero` takes an hourly read-only snapper snapshot of its Immich, `three` pulls the newest finished one daily at 01:00 UTC as an unprivileged user and snapshots its copy, and the first pull ran on 2026-11-20: 97 GB in 55 minutes over the LAN. `three`'s array was renamed from "mirror" to "backup" the same day. How each side runs is in [`hosts/zero/system/README.md`](../hosts/zero/system/README.md) § The backup and [`hosts/three/leap/README.md`](../hosts/three/leap/README.md) § The backup and § The pull's setup. Why it is built this way is in [`docs/decisions.md`](../docs/decisions.md) § *`zero`'s backup is pulled by rsync from snapshots*, § *The pull, as built* and § *The backup's names and layout on `three`*.
+The pull is live. `zero` takes an hourly read-only snapper snapshot of its Immich, `three` pulls the newest finished one daily at 01:00 UTC as an unprivileged user and snapshots its copy, and the first pull ran on 2026-11-20: 97 GB in 55 minutes over the LAN. `three`'s array was renamed from "mirror" to "backup" the same day. How each side runs is in [`hosts/three/leap/README.md`](../hosts/three/leap/README.md) § The backup and § The pull's setup. Why it is built this way is in [`docs/decisions.md`](../docs/decisions.md) § *`zero`'s backup is pulled by rsync from snapshots*, § *The pull, as built* and § *The backup's names and layout on `three`*.
 
 This file keeps what is still open, and is deleted when the restore test has passed and PR #22 has merged or been closed.
 
@@ -16,7 +16,7 @@ Its change list, for the layout of 2026-11-20: `lb_layout` accepts only top-leve
 
 Deferred by the owner to a fleet-wide dead man's switch, designed separately (`docs/decisions.md` § *`zero`'s backup is pulled by rsync from snapshots*; the phase table of `docs/management-plane.md`). Until then nothing alerts when the pull stops. `backup-age-check` and `server-store-backup-ntfy-url.yml` stay in the tree, marked not used, for that design.
 
-The topic's URL is stored on `zero`, in `/var/lib/backup-alert` since 2026-11-20 (`hosts/zero/system/README.md` § The backup). If that design wants a new one, the play stores it:
+The topic's URL is stored on `zero`, in `/var/lib/backup-alert` since 2026-11-20 (`docs/decisions.md` § *The backup's names and layout on `three`*). If that design wants a new one, the play stores it:
 
 ```fish
 # on the phone: store the ntfy topic's URL on zero, root's alone, and send it one test message

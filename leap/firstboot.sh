@@ -282,7 +282,7 @@ install_tailscale_state() {
 }
 
 # root's key for reading this host's backups back from three, and the known_hosts lines
-# that pin three's host key (hosts/zero/system/README.md § A restore). three accepts that
+# that pin three's host key (hosts/three/leap/README.md § Restore). three accepts that
 # key alone, so a new one would lock restores out. /root is bound into this shell, so both
 # persist, and label_subvolumes labels them.
 install_restore_key() {

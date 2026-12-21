@@ -2,9 +2,7 @@
 # shellcheck disable=SC2034,SC2054,SC2154  # read by run-host.sh; commas belong to qemu; $c, $here, $password and the helpers are run-host.sh's
 # zero's stand-ins for sim/microos/run-host.sh; sourced, never run.
 #
-# zero has not moved, so run-host.sh tests a commit with hosts/zero/leap/MOVED and these
-# stand-ins committed on top of the one under test, as the owner commits both before the
-# day. Its stick is a moved box's, with zero's own carry-over besides: the Tailscale state,
+# Its stick is a moved box's, with zero's own carry-over besides: the Tailscale state,
 # root's restore key with three's host key, Immich's .env and pearl-wallet's volume, and no
 # secrets directory, which make-stick refuses on zero. Its disks are built in a VM of their
 # own first (make_disks). Its array is LOCKED at every boot, as crypttab leaves it, and the

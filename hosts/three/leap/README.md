@@ -11,7 +11,7 @@
 
 ## Before the stick
 
-Two files carry zero's values, committed on 2026-11-20 from the play below; before that they held placeholders, and `make-stick` refuses a stick while they are there: `system/restore-authorized-keys`, zero's restore key, and `system/zero-known-hosts`, zero's ssh host key, which the pull pins. Both are printed by one play, once zero is on the tailnet (`server-install-tailscale.yml`). From the phone:
+Two files carry zero's values, committed on 2026-11-20 from the play below; before that they held placeholders, and `make-stick` refuses a stick while they are there: `system/restore-authorized-keys`, zero's restore key, and `system/zero-known-hosts`, zero's ssh host key, which the pull pins. Both were printed by one play, once zero is on the tailnet. From the phone:
 
 ```fish
 # on the phone: make zero's restore key if it has none, and print it, zero's address and zero's host key for three's files
@@ -389,7 +389,7 @@ A rebuilt `three` does steps 1 and 2 at its first boot, and `make-backup` makes 
    cat /home/backup/.ssh/zero-pull.pub; ssh-keygen -lf /home/backup/.ssh/zero-pull.pub
    ```
 
-   Send the infra agent the public key and its fingerprint: it commits the key into `hosts/zero/system/backup-authorized-keys`, which `zero` then installs (`hosts/zero/system/README.md` § The backup).
+   Send the infra agent the public key and its fingerprint: it commits the key into `hosts/zero/leap/system/backup-authorized-keys`, which `zero` then installs.
 2. **The files**, each with a dry run first, once the infra agent has committed zero's two values (§ Before the stick). After rename 13 there is no snapshot waiting for a reboot, so these changes to `/etc` stay:
 
    ```fish
@@ -402,7 +402,7 @@ A rebuilt `three` does steps 1 and 2 at its first boot, and `make-backup` makes 
    ```
 
    Each is a new file. From the phone, `server-install-system-files.yml -l three -K` does the same installs.
-3. **The first pull**, once `zero` has its first snapshot (`hosts/zero/system/README.md` § The backup). In the UK, over the LAN, with no rate limit, by a runtime drop-in that the next boot forgets:
+3. **The first pull**, once `zero` has its first snapshot. In the UK, over the LAN, with no rate limit, by a runtime drop-in that the next boot forgets:
 
    ```fish
    # pull setup 3, on three: lift the rate limit until the next boot, and start the first pull without waiting for it
@@ -423,7 +423,7 @@ A rebuilt `three` does steps 1 and 2 at its first boot, and `make-backup` makes 
 
 ### Restore
 
-A restore onto `zero` runs from `zero`, with its restore key (`hosts/zero/system/README.md` § A restore), through the module `immich`. On `three` itself, into a directory outside `immich`, with the owners and modes `zero` had, the pull's xattr read back:
+A restore onto `zero` runs from `zero`, with its restore key, through the module `immich`. On `three` itself, into a directory outside `immich`, with the owners and modes `zero` had, the pull's xattr read back:
 
 ```fish
 # on three: list three's snapshots, then restore Immich's library from snapshot N into /media/backup/restore; --fake-super reads the kept owners, -M--super writes them

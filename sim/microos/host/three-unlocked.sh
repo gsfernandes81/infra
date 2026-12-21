@@ -3,7 +3,7 @@
 # Runs on the simulated three as root once its array is unlocked with the command in
 # hosts/three/leap/README.md (run-host.sh, through host/three.sh), and prints PASS or FAIL
 # per check. `first` also runs a scrub; `again`, after the reboot, checks only that the
-# unlock brought everything back. The backup's pull and snapshots are three-backup.sh's.
+# unlock brought everything back.
 set -u
 
 check() {

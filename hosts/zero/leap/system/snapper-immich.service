@@ -7,7 +7,7 @@
 # Takes zero's hourly read-only snapshot of /media/immich, then prunes the snapshots to
 # the limits in /etc/snapper/configs/immich (plans/three-backup-pull.md).
 # snapper-immich.timer starts it at the top of each hour, and three pulls the newest
-# finished snapshot. Alpine's hourly script (hosts/zero/system/snapper-immich), as a unit.
+# finished snapshot. It is Alpine's hourly script as a unit.
 #
 # snapper runs with --no-dbus, from this unit, and immich is in no SNAPPER_CONFIGS, so
 # neither snapperd nor Leap's own snapper timers know it, as on three. Leap's policy

@@ -363,7 +363,7 @@
       when: rt_go | bool
 
     # Connection records outlive the connector and Cloudflare refuses to delete a tunnel that
-    # still has them (server-delete-tunnel.yml); harmless when there are none.
+    # still has them; harmless when there are none.
     - name: "If going ahead: clear the tunnels' connection records"
       ansible.builtin.uri:
         url: "{{ cf_api }}/accounts/{{ rt_account }}/cfd_tunnel/{{ item.id }}/connections"

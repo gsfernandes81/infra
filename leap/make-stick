@@ -299,7 +299,7 @@ if [ -z "$new" ] && [ -z "$bench" ]; then
 				ssh-keygen -F "$h" -f /root/.ssh/known_hosts 2>/dev/null | grep -v '^#' || true
 			done | sort -u)
 		fi
-		[ -n "$three_kh" ] || die "root's known_hosts has no line for three ($three_addr or three), which the restore key needs; connect once as the restore does (hosts/zero/system/README.md § A restore), then run this again"
+		[ -n "$three_kh" ] || die "root's known_hosts has no line for three ($three_addr or three), which the restore key needs; connect once as the restore does (hosts/three/leap/README.md § Restore), then run this again"
 	fi
 	# What the new system's fresh clone will not have: everything git does not track here,
 	# ignored files included, but the .env files, which are carried.
@@ -536,7 +536,7 @@ elif [ -z "$bench" ]; then
 	fi
 fi
 # Named volumes live in Docker's store, which the new system does not take over
-# (plans/microos-cutover.md), so each one the host lists travels as a tar file.
+# (docs/decisions.md), so each one the host lists travels as a tar file.
 if [ -z "$bench" ] && [ -z "$new" ] && [ -f "$hostdir/volumes" ]; then
 	grep -v '^#' "$hostdir/volumes" | while read -r vol; do
 		[ -n "$vol" ] || continue

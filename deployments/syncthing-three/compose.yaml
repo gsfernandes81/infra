@@ -9,7 +9,7 @@
 # memory on a small box (#10913). Move it with torrents', once #10913 is fixed.
 #
 # Deferred if three's memory proves short during the UK seeding: the owner deploys it at
-# slice 5 (plans/microos-cutover.md), not before.
+# slice 5 (docs/decisions.md), not before.
 name: syncthing-three
 
 services:

@@ -1,6 +1,6 @@
 # The November visit: what is left
 
-The runbook for [`microos-cutover.md`](microos-cutover.md). The visit ended on 2026-11-21, and its finished slices are deleted; what each did, and where its record now lives, is the first section. What stays is still open: slice 4, the clean-up it unlocks and the items for after the visit. The Pi image and card steps stay too, since the next Leap host's card reuses them. Once slice 4 and the clean-up are done, those steps need another home, with the workflow following them, before this file is deleted.
+The runbook for the November 2026 visit. The visit ended on 2026-11-21, and its finished slices are deleted; what each did, and where its record now lives, is the first section. What stays is still open: slice 4, the clean-up it unlocks and the items for after the visit. The Pi image and card steps stay too, since the next Leap host's card reuses them. Once slice 4 and the clean-up are done, those steps need another home, with the workflow following them, before this file is deleted.
 
 Every block is fish, and its first line names where it runs: the phone, or a box, after `ssh <host>` (`ssh host 'sudo …'` hangs, AGENTS.md § Privileged commands). Plays run from the control node, the phone, in `~/infra/ansible`, where `ansible.cfg` is read. The infra agent is the session in the `infra` container; it commits the values the steps send it.
 
@@ -10,11 +10,11 @@ The procedures as run are in the history: `git show 774eb42:plans/visit-runbook.
 
 | Slice | Done | The record now |
 |---|---|---|
-| Before the visit: the Pi image, `zero` on the tailnet, `zero`'s restore key, the new `PermitOpen` on every host | 2026-11-13 to 20 | [`hosts/zero/system/README.md`](../hosts/zero/system/README.md) § Tailscale; `decisions.md` § *The setup plays* |
+| Before the visit: the Pi image, `zero` on the tailnet, `zero`'s restore key, the new `PermitOpen` on every host | 2026-11-13 to 20 | `decisions.md` § *The setup plays* |
 | 1. `one` moves to the 8 GB board, on Leap | 2026-11-18 | `hosts/one/leap/MOVED`; its bench checks in the phase table of `docs/management-plane.md` |
-| 2. `zero`'s disk swap: the new WD Red Plus, encrypted as `data-luks-4` | 2026-11-19 to 20 | `decisions.md` § *`zero`'s encrypted member*; `hosts/zero/system/README.md` § The encrypted member |
+| 2. `zero`'s disk swap: the new WD Red Plus, encrypted as `data-luks-4` | 2026-11-19 to 20 | `decisions.md` § *`zero`'s encrypted member* |
 | 3. `three` joins: first boot, array, tunnel, tailnet; the array renamed to "backup"; the pull set up and the first pull run | 2026-11-18 to 20 | [`hosts/three/leap/README.md`](../hosts/three/leap/README.md); `decisions.md` § *The backup's names and layout on `three`* |
-| The move on `zero`: Immich into one subvolume, `immich` (281), at `/media/immich` | 2026-11-20 | `hosts/zero/system/fstab`; `hosts/zero/system/README.md` § The backup; `decisions.md` § *`zero`'s backup is pulled by rsync from snapshots* |
+| The move on `zero`: Immich into one subvolume, `immich` (281), at `/media/immich` | 2026-11-20 | `docs/decisions.md` § *`zero`'s backup is pulled by rsync from snapshots* |
 | 4. The backup proven | open | below |
 
 ## The Pi image

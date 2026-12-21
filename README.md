@@ -75,7 +75,7 @@ docs/                  read these
 | `three` | Pi 4, 1 GB, Argon EON — off-site, Singapore | the backup: pulls Immich from `zero`'s snapshots over Tailscale as an unprivileged user and snapshots its copy, on an array **LUKS-encrypted and unlocked by hand** each boot; `syncthing-three` for devices in Asia; `samba`, **a trial** SMB share for a Mac on its LAN (its README) | yes, Leap |
 | `two` | Pi 1 B+, armv6, ~475 MB | destiny-director (**test** bot + its Postgres) **stopped 2026-10-25, files kept** ([#11](https://github.com/gsfernandes81/infra/issues/11)); lifeboat duties **planned, not built** | stays on Alpine |
 
-`one` and `three` run **openSUSE Leap 16.1 Immutable** (the November 2026 visit); `zero`'s move is phase 12, and `two` stays on Alpine — see [roadmap](docs/roadmap.md).
+`one`, `three` and `zero` run **openSUSE Leap 16.1 Immutable** (the last moved 2026-12-13); `two` stays on Alpine — see [roadmap](docs/roadmap.md).
 
 `two`'s lifeboat jobs — serial console, power-cycle, dead-man's switch, boot-integrity monitoring — are the [roadmap's §5](docs/roadmap.md#5-two--keep-it-as-the-lifeboat) and **none of them exist yet**. What actually runs there today is `cloudflared`, `crond`, `sshd`, and now this deployment. It is also the only host on **rootless podman**; docker and containerd are removed from it. See [decisions.md](docs/decisions.md).
 
@@ -125,7 +125,7 @@ None are in git. `.gitignore` covers `.env`, `*.key`, `qBittorrent.conf`, `*.sql
 | [fleet-inventory.md](docs/fleet-inventory.md) | What is *actually* running, read off the boxes. Generated — never hand-edited. |
 | [management-plane.md](docs/management-plane.md) | How the fleet is managed, and why it is Ansible. |
 | [ssh-clients.md](docs/ssh-clients.md) | Reaching the fleet and the dev workspace from a laptop or a phone. The generated `~/.ssh/config` blocks point here. |
-| [host-setup.md](docs/host-setup.md) | Building one of these boxes from bare Alpine. |
+| [host-setup.md](docs/host-setup.md) | Building the one remaining Alpine box (`two`). |
 | [port-forwarding.md](docs/port-forwarding.md) | The fragile bit. Read before touching the torrents deployment. |
 | [roadmap.md](docs/roadmap.md) | What's next, and the traps waiting in it. |
 | [decisions.md](docs/decisions.md) | Why it looks like this. Don't relitigate. |

@@ -1,15 +1,14 @@
 ---
 # CREATE A HOST'S OWN TUNNEL, for a host that has none: `three`, first, at the November 2026
-# visit (plans/microos-cutover.md). One host per run:
+# visit (docs/decisions.md). One host per run:
 #
 #     cd ansible
 #     ansible-playbook playbooks/server-create-host-tunnel.yml -e target=three -K --check
 #     ansible-playbook playbooks/server-create-host-tunnel.yml -e target=three -K
 #
-# NOT server-create-tunnel.yml. That play is 2g's: it makes a second tunnel beside a host's
-# existing one, for a cutover. This one makes a host's first, by the same shared tasks the
-# dev workspace and the deployment sidecars use (_cf-tunnel.yml), so a new host's tunnel is
-# made the way every other new tunnel on this fleet is.
+# This makes a host's first tunnel, by the same shared tasks the dev workspace and the
+# deployment sidecars use (_cf-tunnel.yml), so a new host's tunnel is made the way every
+# other new tunnel on this fleet is.
 #
 # WHAT IT MAKES: a locally-managed tunnel named for the host, its credentials at
 # /etc/cloudflared/<host>.json (root, 0600), and the proxied CNAME ssh-<host>.<dns_zone>.
@@ -105,8 +104,8 @@
         that: host_tunnel_config.results | selectattr('stat.exists') | list | length == 0
         fail_msg: >-
           hosts/{{ inventory_hostname }} has a cloudflared-config.yml under system/ or
-          leap/system/, so {{ inventory_hostname }} already has a tunnel. This play makes a host's first one;
-          server-create-tunnel.yml is 2g's play for a second. Nothing has been created.
+          leap/system/, so {{ inventory_hostname }} already has a tunnel. This play makes a host's first one.
+          Nothing has been created.
         success_msg: "{{ inventory_hostname }} has no tracked tunnel config"
 
     - name: Read and check the Cloudflare API token

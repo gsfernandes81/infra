@@ -4,7 +4,7 @@
 # The simulation describes them, with zero's own UUIDs, names and subvolume ids. STORE_ID is
 # the id the Docker store's subvolume must get, the stand-in for fstab.append's placeholder.
 #
-# The SSD: p1 the bcache cache, p2 btrfs holding Alpine's Docker store and the new one, p3
+# The SSD: p1 the bcache cache, p2 btrfs holding the new Docker store, p3
 # swap. The two hard disks: bcache backing devices on p1's cache set, unpartitioned as
 # zero's are. LUKS2 on each bcache device, Adiantum as on zero, with the run's passphrase as
 # the whole content of /root/data.key: data-4 (label data-luks-4, zero's UUID) on one, and
@@ -96,7 +96,7 @@ cryptsetup close WX12D96442JJ
 
 mkfs.btrfs -q -f -U 7bebb62b-62b1-444c-a602-38d11022781a "$p2"
 mount -o "$ctx" "$p2" /mnt
-btrfs subvolume create /mnt/var-lib-docker
+btrfs subvolume create /mnt/filler-256
 btrfs subvolume create /mnt/var-lib-docker-leap
 btrfs subvolume list /mnt
 [ "$(btrfs subvolume list /mnt | awk '$NF == "var-lib-docker-leap" { print $2 }')" = "$STORE_ID" ]

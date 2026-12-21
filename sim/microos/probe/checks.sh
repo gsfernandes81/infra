@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs inside the probe VM over ssh (run-probe.sh pipes it to `bash -s`). Prints a report
-# section per question in plans/microos-cutover.md § What the simulation answers first.
+# sections answer the host questions recorded in docs/decisions.md.
 # It keeps going past a failed check: the report is the point, not the exit status.
 set -u
 

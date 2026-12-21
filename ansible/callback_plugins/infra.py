@@ -51,7 +51,7 @@
 # the previous play's last step is still the live line (a step is closed only when the next
 # one starts). So v2_playbook_on_vars_prompt, which Ansible sends just before it asks, closes
 # that step first: the timer stops and the prompt starts on a line of its own. The setup
-# plays prompt (server-install-tailscale.yml, server-store-backup-ntfy-url.yml). KNOWN
+# plays prompt (server-store-backup-ntfy-url.yml). KNOWN
 # LIMIT: --step still reads input() with nothing sent first; use ANSIBLE_STDOUT_CALLBACK=default.
 #
 # Workers are FORKED. A fork taken while the timer thread holds this plugin's lock would

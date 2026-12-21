@@ -37,7 +37,7 @@ dns_zone: gsrpi.uk
 # deleting it from the admin console and re-joining hands out a new one, which goes here.
 #
 # NOT YET DERIVED FROM IT, and kept in step by hand: the reviewed /etc copies that name the
-# same addresses (hosts/zero/system/backup-authorized-keys, and under hosts/three/leap/system/
+# same addresses (hosts/zero/leap/system/backup-authorized-keys, and under hosts/three/leap/system/
 # restore-authorized-keys and backup-ssh-config). Boot-path files are never generated from a
 # template, so they will not derive from this either; a check that compares them could.
 #

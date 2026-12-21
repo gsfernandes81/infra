@@ -81,28 +81,11 @@ After cutover, from an independent `ssh one` session, `cd ~/infra/dev` and `sudo
 
 ## The mount trap
 
-If a volume fails to mount, a container that bind-mounts that path starts against an empty directory and writes into it. On `zero` that is Immich coming up with a blank library and Postgres running `initdb` over nothing. Docker's init script declares only `need sysfs cgroups net`, so nothing in the boot order waits for the mounts.
+If a volume fails to mount, a container that bind-mounts that path starts against an empty directory and writes into it. Docker's init script declares only `need sysfs cgroups net`, so nothing in the boot order waits for the mounts.
 
-Two guards stop it:
+On Leap the read-only root is the mount guard: the bare `/media` directories sit on it, so while the array is absent every write fails with `Read-only file system` instead of writing into the SD card. `nofail` on every data entry keeps a missing array from stalling boot, and `RequiresMountsFor=/var/lib/docker` on Docker's service keeps `dockerd` from starting without the SSD store.
 
-1. **`nofail`** on every `/media/*` fstab entry, so a missing array never stalls boot.
-2. **`chattr +i` on the bare mountpoints**, the directories on the root filesystem underneath the btrfs mounts. While the array is mounted the flag is hidden and does nothing. If the array fails to mount, every write to that path returns EPERM, even for root, so a container fails loudly instead of writing.
-
-What it looks like when it fires: a container in a crash loop with a message that reads like its own bug, such as `chown: ... Operation not permitted`. That happened on `one` in August 2026, and the database on the unmounted disk was untouched.
-
-**You will one day get `Permission denied` as root on an unmounted `/media` path**, while `ls -ld` shows an ordinary directory. That is the guard. To do legitimate work on a bare mountpoint:
-
-```fish
-sudo umount /media/immich
-sudo chattr -i /media/immich      # the step you will forget
-#   ... the work ...
-sudo chattr +i /media/immich      # put it back
-sudo mount /media/immich
-```
-
-`lsattr -d` on a mounted path reports the mounted filesystem's root, not the directory underneath it.
-
-An OpenRC service that checked the mounts and refused to start Docker was tried and dropped. It put new code on the boot path, made a new way for a box to come up with no containers, and had a false failure: renaming a Syncthing share would have stopped Docker at the next reboot. The immutable flag makes the bad write impossible rather than detected. On MicroOS, `RequiresMountsFor=` replaces it.
+On `one` and `zero`'s retired Alpine systems, `chattr +i` made the bare mountpoints immutable, and the same symptom was `Permission denied` as root on an unmounted `/media` path while `ls -ld` showed an ordinary directory. That way back is gone; see `docs/decisions.md` § *Alpine card retired*.
 
 ## Why a missing disk does not stop boot
 
@@ -110,9 +93,9 @@ An OpenRC service that checked the mounts and refused to start Docker was tried 
 
 If `one`'s array is missing after a reboot, read what the kernel found with `cat /proc/partitions`, not `lsblk`, which opens the block devices and can hang a fragile USB bridge. A wedged USB-SATA bridge cannot be fixed from software: every kernel-side reset was tried in August 2026, and only cutting the enclosure's power brought it back (2026-08-24). The MX500 is still in that Sabrent enclosure. It happened again on 2026-12-10, at the setup play's reboot, with the MX500 alone in it: cutting the enclosure's power and then restarting `one` brought it back. So a reboot of `one` may need someone there.
 
-**`zero`:** all three `/media` entries carry `nofail`. The array is btrfs RAID1 across two bcache devices, so both must assemble before it can mount read-write; btrfs refuses a degraded RAID1 mount without `degraded`. `/etc/init.d/bcache-register` registers them and waits up to 30 seconds for `/dev/bcache0` and `/dev/bcache1`. It always exits 0, so a failure there never stops the boot, and the immutable mountpoints mean nothing is written while the array is absent. **From the disk swap on** (2026-11-20, [decisions.md](decisions.md) § *`zero`'s encrypted member*), one member is LUKS on its bcache device, and `/etc/init.d/dmcrypt` opens it at boot with a key file on the SD card, after `bcache-register` and before `btrfs-scan`. A member that does not open leaves the array unmounted in the same way, and the box up. Opening it by hand, with the key file or the owner's passphrase, is [`hosts/zero/system/README.md`](../hosts/zero/system/README.md) § *The encrypted member*. **`/var/lib/docker` is not on the array** but on the SSD's `sda2`, outside bcache, since 2026-10-26 ([decisions.md](decisions.md)), with the same two guards. So a missing array takes Immich and Syncthing down while Docker still runs; a missing SSD stops dockerd, so **nothing runs on `zero`**, and the array would also lose its cache. The box still boots and ssh still works, as on `one`.
+**`zero`:** all `/media` entries carry `nofail` and `noauto`; the array is btrfs RAID1 across two bcache devices and its LUKS member is opened by `server-unlock-arrays.yml` from the owner's passphrase. A boot leaves it locked and unmounted, with Docker still running. `/var/lib/docker` is on the SSD (`sda2`), outside bcache, and Docker's service has `RequiresMountsFor=/var/lib/docker`, so a missing SSD stops `dockerd` and nothing runs on `zero`; a missing array takes Immich and Syncthing down while Docker runs. The box still boots and ssh still works.
 
-**`two`:** root on `/dev/mmcblk0p2`, an ordinary writable install, and no `/media` data mounts, so neither guard applies. Diskless mode is planned, not done ([host-setup.md](host-setup.md)); after that switch an `/etc` change is lost on reboot unless committed with `lbu`.
+**`two`:** root on `/dev/mmcblk0p2`, an ordinary writable install, and no `/media` data mounts, so neither guard applies. Diskless mode is planned, not done ([`hosts/two/system/README.md`](../hosts/two/system/README.md)); after that switch an `/etc` change is lost on reboot unless committed with `lbu`.
 
 **This protection is OpenRC's, and systemd removes it.** On systemd an fstab entry without `nofail` becomes a dependency of `local-fs.target`: a missing disk stalls boot for about 90 seconds and then drops to emergency mode, with no network and no ssh. Before the first reboot on any systemd distro, every `/media` entry needs
 
@@ -126,9 +109,9 @@ and every unit that touches those paths needs `RequiresMountsFor=/media/<path>`.
 
 The Sabrent dual-bay USB enclosure reports the same serial (all zeros) and the same WWN for both drives, so `/dev/disk/by-id/` names collide. With both bays full (until 2026-08-24), `one`'s base link pointed at one disk while its `-part1` and `-part2` links pointed into the other, and names could swap across reboots. One bay is empty now; the collision returns with a second disk.
 
-So the usual advice, `by-id` over `/dev/sdX`, is wrong here. Use the filesystem UUID, which is stored inside the filesystem: the fstabs do, and a systemd `.mount` unit must too (`What=/dev/disk/by-uuid/...`). `zero`'s `bcache-register` registers by `/dev/disk/by-uuid/` as well, which there is the bcache superblock's UUID.
+So the usual advice, `by-id` over `/dev/sdX`, is wrong here. Use the filesystem UUID, which is stored inside the filesystem: the fstabs do, and a systemd `.mount` unit must too (`What=/dev/disk/by-uuid/...`). `zero`'s Alpine `bcache-register` registered by `/dev/disk/by-uuid/` as well; the Leap hosts assemble bcache through `bcache-tools`' udev rule.
 
-`one`'s and `zero`'s fstabs are tracked in `hosts/<host>/system/fstab` and installed with `bin/install-system-file`, which checks their UUIDs against the running system. Edit the tracked copy; never generate it.
+The Leap hosts' tracked `fstab.append` files are under `hosts/<host>/leap/`, and `two`'s Alpine fstab is `hosts/two/system/fstab`; `bin/install-system-file` checks their UUIDs against the running system. Edit the tracked copy; never generate it.
 
 ## Don't break the way in
 
