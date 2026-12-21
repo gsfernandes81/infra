@@ -1,6 +1,6 @@
 # Immich v4 upgrade
 
-**Owner-chosen direction, 2026-12-21; the combined upgrade ran and the regular image switch is committed, to deploy.** `zero` moved from Immich v3.3.5 on PostgreSQL 14 to v4.0.0 and PostgreSQL 19 from the release file in `deployments/immich/compose.yaml` and our pins and limits in `compose.override.yaml`. The path was **one combined v4.0.0 + PostgreSQL 19 upgrade** through the `-upgrade` image, then switching to the regular PG19 image as soon as v4 was seen working. The server cache is a named volume on the SSD; the local dump copy was skipped because `three` held a recent pull, with the deploy hook's own off-array dump left on `zero`. Read with `deployments/immich/SOURCE`, `docs/recovery.md` § *Immich's database* and the upstream [v4 migration guide](https://immich.app/blog/v4-migration).
+**Executed 2026-12-21; cleanup remaining.** `zero` moved from Immich v3.3.5 on PostgreSQL 14 to v4.0.0 and PostgreSQL 19 from the release file in `deployments/immich/compose.yaml` and our pins and limits in `compose.override.yaml`. The combined v4.0.0 + PostgreSQL 19 upgrade ran through the `-upgrade` image, then switched to the regular PG19 image, both with normal output; Immich is verified working. The server cache is a named volume on the SSD; the local dump copy was skipped because `three` held a recent pull, with the deploy hook's own off-array dump left on `zero`. Read with `deployments/immich/SOURCE`, `docs/recovery.md` § *Immich's database* and the upstream [v4 migration guide](https://immich.app/blog/v4-migration).
 
 ## What v4 changes here
 
@@ -180,23 +180,18 @@ changing to the upgrade image; resource limits and the `/data` and
 
 ## Switch to the regular PG19 image
 
-Committed 2026-12-21 after the combined upgrade was verified on `zero`; the owner deploys it from the control node.
+Done 2026-12-21: the deploy ran both `--check` and for real, with only `immich_postgres` recreated and normal output; Immich is working. Remaining cleanup:
 
-1. Run the deploy play `--check` then for real. Expect **only** `immich_postgres` recreated; the hook takes one more dump (`v4.0.0`), and the server keeps running and reconnects. Verify all four containers and `SELECT version();` again.
-2. Measure `sudo du -sh /media/immich/db/14.bak`, then remove only that path.
+1. Measure `sudo du -sh /media/immich/db/14.bak`, then remove only that path.
    Do it before the next top-of-hour snapshot if possible, so `three`'s next
    pull does not copy the old cluster; any hourly snapshot that already holds
    it stays on `zero` until snapper's rotation. Never remove `db/19`.
-3. Update `docs/recovery.md` (PG19 cluster is in `db/19`, `14.bak` is the old
-   cluster, restore starts from an empty database) and `plans/visit-runbook.md`
-   § Slice 4 (a pre-upgrade PG14 snapshot needs the old PG14 image, not the one
-   now in `compose.yaml`).
-4. Once rollback is no longer needed, run
+2. Once rollback is no longer needed, run
    `server-prune-images.yml -e target=zero --check -K` and then for real to drop
-   unused v3.3.5/PG14 images; `server-generate-fleet-inventory.yml` refreshes
-   the committed inventory.
-5. Record the decisions in `docs/decisions.md`, and delete this plan when the
-   switching and docs are done.
+   unused v3.3.5/PG14 images.
+3. `server-generate-fleet-inventory.yml` refreshes the committed inventory; then
+   delete this plan. The recovery and visit-runbook docs and `docs/decisions.md`
+   were already updated with the PG19 layout, dump majors and decisions.
 
 ## Way back
 
