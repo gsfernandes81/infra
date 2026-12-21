@@ -1,7 +1,0 @@
-{
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": [
-    "Disabled 2026-12-21: Renovate is switched off completely (docs/decisions.md, 'Renovate is switched off'). Kept rather than deleted so the installed Mend app stays inert and does not open an onboarding PR. Delete this file once the app is uninstalled from the repository."
-  ],
-  "enabled": false
-}
