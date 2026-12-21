@@ -14,7 +14,7 @@ def reply(req, timeout):
     body = json.loads(req.data)
     assert set(body["repositories"]) == {
         "infra", "destiny-director", "or3", "dossier", "nibbles", "claude-sessions",
-        "ionic-traces", "bewitch", "zwana-quota",
+        "ionic-traces", "bewitch", "zwana-quota", "opencode-notes",
     }
     assert body["permissions"]["contents"] == "write"
     assert body["permissions"]["repository_creation"] == "write"

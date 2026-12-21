@@ -66,6 +66,7 @@ integration tests out of this workspace. There is no local database.
 | `nibbles` | lint and mutants groups, `.githooks`, sibling `bewitch` and `zwana-quota` checkouts |
 | `ionic-traces` | Python 3.12 alongside the image's 3.13 |
 | `claude-sessions` | Rust, rustfmt, clippy, rust-analyzer and cargo-mutants for source work only |
+| `opencode-notes` | Local fork of the notes plugin with optional preview wrapping |
 
 The old per-repo checkout volumes are detached from `dev` and kept on the host
 for audit: `dev_infra-workspace`, `dev_or3-workspace`, `dev_dd-workspace`,
@@ -80,7 +81,7 @@ Postgres volumes.
 
 **One trust boundary.** Any process as `dev` can read both project environments,
 the vessel identity, OpenCode login and a GitHub token writable across all
-[nine repos](repos). Git and `gh` read each renewal automatically. Avoid
+[ten repos](repos). Git and `gh` read each renewal automatically. Avoid
 personal GitHub logins. The App key, or3 deploy key and tunnel credential stay
 out of the workspace. `invective` and old Claude/Pi state are left on disk,
 unmounted. There is no menu, offloader, agent relay or automatic session resume.

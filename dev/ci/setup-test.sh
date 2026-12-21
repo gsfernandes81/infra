@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 export HOME=$tmp DEV_WORKSPACE=$tmp/workspace PATH=$tmp/bin:$PATH
 mkdir -p "$DEV_WORKSPACE" "$tmp/bin" "$tmp/repos"
 git config --global url."file://$tmp/repos/".insteadOf https://github.com/gsfernandes81/
-for name in infra or3 destiny-director dossier nibbles ionic-traces claude-sessions bewitch zwana-quota; do
+for name in infra or3 destiny-director dossier nibbles ionic-traces claude-sessions bewitch zwana-quota opencode-notes; do
     git init -q --bare "$tmp/repos/$name.git"
     mkdir "$DEV_WORKSPACE/$name"
 done
