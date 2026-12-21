@@ -2,7 +2,7 @@
 
 The runbook for the November 2026 visit. The visit ended on 2026-11-21, and its finished slices are deleted; what each did, and where its record now lives, is the first section. What stays is still open: slice 4, the clean-up it unlocks and the items for after the visit. The Pi image and card steps stay too, since the next Leap host's card reuses them. Once slice 4 and the clean-up are done, those steps need another home, with the workflow following them, before this file is deleted.
 
-Every block is fish, and its first line names where it runs: the phone, or a box, after `ssh <host>` (`ssh host 'sudo …'` hangs, AGENTS.md § Privileged commands). Plays run from the control node, the phone, in `~/infra/ansible`, where `ansible.cfg` is read. The infra agent is the session in the `infra` container; it commits the values the steps send it.
+Every block is fish, and its first line names where it runs: the phone, or a box, after `ssh <host>` (`ssh host 'sudo …'` hangs, AGENTS.md § Privileged commands). Plays run from the control node, the phone, in `~/infra/ansible`, where `ansible.cfg` is read. The agent in the `dev` workspace on `one` commits the values the steps send it.
 
 ## What the visit did
 
@@ -120,4 +120,4 @@ After slice 4 has passed. The move on `zero` copied `media-immich-data` and `med
 
 ## After the visit
 
-Over ssh: the dev hub moves to `one`, at a quiet time and not in a slice; podman later. The tailnet stays allow-all among the boxes (`decisions.md` § *The tailnet stays open between the boxes*).
+Over ssh: podman on `one` later. The tailnet stays allow-all among the boxes (`decisions.md` § *The tailnet stays open between the boxes*).

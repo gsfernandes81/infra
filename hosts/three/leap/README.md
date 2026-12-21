@@ -1,6 +1,6 @@
 # three on Leap
 
-`three` is the off-site backup in the Argon EON ([`plans/three.md`](../../../plans/three.md)). It is a new host: the 1 GB Pi 4 that runs `one` today, on a new SD card. This directory is its first boot, in `one`'s shape ([`leap/README.md`](../../../leap/README.md)), plus what only `three` has: the backup array behind a passphrase.
+`three` is the off-site backup in the Argon EON ([`plans/three.md`](../../../plans/three.md)). It is a new host: a 1 GB Pi 4, on its own SD card. This directory is its first boot, in `one`'s shape ([`leap/README.md`](../../../leap/README.md)), plus what only `three` has: the backup array behind a passphrase.
 
 | Path | What it is |
 |---|---|
@@ -22,7 +22,7 @@ It makes `/root/.ssh/restore` only if no key is there. The infra agent commits t
 
 ## The stick
 
-`three` has no old system to carry anything from, so its stick is built with `--new` on `zero` or `two`. Never on the old `one`'s Alpine card while Leap `one` runs: both would claim `one`'s address and tunnel.
+`three` has no old system to carry anything from, so its stick is built with `--new` on `zero` or `two`.
 
 ```fish
 # on zero or two: build three's first-boot stick; put the stick's device in place of /dev/sdX
@@ -116,7 +116,7 @@ The timezone is UTC: 01:00 in a UK winter, 02:00 in a UK summer, 09:00 in Singap
 
 ### The rename, owner-run, on the array made on 2026-11-18
 
-**Done on 2026-11-20**, block by block as below, with rename 16b in place of the play: `three` boots snapshot 3, the array unlocks as `backup` at `/media/backup`, and `syncthing-three` came back healthy with the subvolume, entry count and certificate rename 2 recorded. Kept as the record, and as the procedure for any box still on the old names.
+**Done on 2026-11-20**, block by block as below, with rename 16b in place of the play: `three` boots snapshot 3, the array unlocks as `backup` at `/media/backup`, and `syncthing-three` came back healthy with the subvolume, entry count and certificate rename 2 recorded. Kept as the record, as the procedure for any box still on the old names, and because `microos-sim.yml` replays it (`sim/microos/README.md`).
 
 Once, on the live array, before the pull's setup below. It renames the array from "mirror" to "backup" and reshapes it to the layout above, in place: the passphrase, the LUKS volume and the btrfs inside stay as they are. A new drive needs none of it: `make-backup` makes the new names and layout, and a rebuilt `three`'s first boot installs the new files.
 

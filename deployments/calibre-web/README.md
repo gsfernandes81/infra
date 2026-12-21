@@ -35,42 +35,25 @@ df -h /media/torrents                      # the array; the library will share i
 
 On the machine that has the library now: `du -sh "<path to Calibre Library>"`. If it is anywhere near the free space, stop here — torrents live on the same disk.
 
-### 2. Storage — two subvolumes, behind the mount guards
+### 2. Storage
 
-Named the way this array's subvolumes are: **`media-calibre-<name>` at the top level, mounted at `/media/calibre/<name>`**.
+Already set up, and the Leap guard is different from the one this guide was written for. The two subvolumes exist on `one`'s array and both lines are in [`hosts/one/leap/fstab.append`](../../hosts/one/leap/fstab.append):
 
 | Subvolume | Mountpoint | Holds |
 |---|---|---|
-| `media-calibre-library` | `/media/calibre/library` | the Calibre library — `metadata.db` and every book |
-| `media-calibre-config` | `/media/calibre/config` | Calibre-Web's own state — users, settings, Kobo sync tokens |
+| `media-calibre-library` (subvolid 260) | `/media/calibre/library` | the Calibre library — `metadata.db` and every book |
+| `media-calibre-config` (subvolid 261) | `/media/calibre/config` | Calibre-Web's own state — users, settings, Kobo sync tokens |
 
-The same two guard layers as every other `/media` mount (`AGENTS.md` § *Mount guards*): `nofail` in fstab, and `chattr +i` on each bare mountpoint, so a missing array can never be written into. `hosts/one/system/fstab` already carries both lines, by `subvol=` name. `/media/calibre` itself is a plain directory on the root filesystem and stays writable — it is never mounted on and nothing writes into it, and leaving it mutable is what lets a third `media-calibre-*` be added beside these later.
+On Leap the mount guard is the read-only root: the bare `/media/calibre/*` mountpoints sit on it, so a missing array refuses every write instead of filling the SD card. `chattr +i` was the Alpine guard and is retired with that card (`docs/decisions.md` § *Alpine card retired*). `hosts/one/system/fstab` is the Alpine way-back, and nothing reads it while `hosts/one/leap/MOVED` exists. If a line has to move, edit `fstab.append` and run `server-setup-leap.yml`; `bin/install-system-file fstab` has no file to find on Leap.
+
+From `one`, check what is there:
 
 ```fish
-cd ~/infra                                         # step 1 left you in deployments/calibre-web
-sudo mount /mnt                                    # the array's top level (noauto in fstab)
-sudo btrfs subvolume get-default /mnt              # must say ID 5 — or /mnt is not the top level,
-                                                   # and subvol= in fstab would not find these
-sudo btrfs subvolume create /mnt/media-calibre-library
-sudo btrfs subvolume create /mnt/media-calibre-config
-sudo umount /mnt
-
-sudo mkdir -p /media/calibre                       # the parent may exist; the mountpoints must not:
-sudo mkdir /media/calibre/library /media/calibre/config   # a failure here means a bare dir is already
-                                                   # there — check it is empty (ls -A) before going on,
-                                                   # or +i would freeze whatever got written into it
-grep -E '^CALIBRE_' deployments/calibre-web/.env  # must read /media/calibre/library and /media/calibre/config;
-                                                   # an .env copied before 2026-10-24 has the old paths, and
-                                                   # Docker would create those itself, unguarded, on the SD card
-sudo chattr +i /media/calibre/library /media/calibre/config
-sudo touch /media/calibre/library/x; and echo 'GUARD FAILED — stop'   # both must say
-sudo touch /media/calibre/config/x; and echo 'GUARD FAILED — stop'    # Operation not permitted
-
-bin/install-system-file fstab                      # dry run: the diff is the two new lines, nothing else
-sudo bin/install-system-file fstab --commit --allow-content-change
-sudo mount /media/calibre/library; sudo mount /media/calibre/config
-sudo chown (id -u):(id -g) /media/calibre/library /media/calibre/config
+findmnt /media/calibre/library /media/calibre/config
+grep -E '^CALIBRE_' ~/infra/deployments/calibre-web/.env
 ```
+
+The `.env` must name `/media/calibre/library` and `/media/calibre/config`; an `.env` copied before 2026-10-24 has the old paths, and Docker would create those itself, unguarded, on the SD card.
 
 ### 3. The library
 

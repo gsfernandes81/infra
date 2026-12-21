@@ -16,8 +16,9 @@ Any deployment starts with stock Compose, on its host, from its directory:
 
 ```sh
 cd ~/infra/deployments/torrents && sudo docker compose up -d
-#   one:  torrents | send2ereader | garmin-mcp | calibre-web
-#   zero: immich | syncthing | pearl-wallet
+#   one:   dev | torrents | send2ereader | garmin-mcp | calibre-web
+#   three: syncthing-three | samba
+#   zero:  immich | syncthing | pearl-wallet
 ```
 
 The repo's own checks:
@@ -60,7 +61,7 @@ bin/                   the scripts above (_infra.py is their shared header parse
 ansible/               the management plane — playbooks, the fleet-inventory generator
 dev/                   one shared OpenCode workspace behind `ssh dev`
 clients/emacs/         the editor for the phone and WSL, set up by ansible's client-home-emacs.yml
-sim/microos/           CI simulations of the MicroOS move, run on GitHub's runners, never on a host
+sim/microos/           CI simulations of the Leap move, run on GitHub's runners, never on a host (the directory keeps its MicroOS name)
 sim/cloudflare/        a stand-in for Cloudflare's API, so CI can run the tunnel plays with no account
 sim/client/            CI for the client ssh play: the blocks it writes, read with `ssh -G`
 docs/                  read these
@@ -130,7 +131,7 @@ None are in git. `.gitignore` covers `.env`, `*.key`, `qBittorrent.conf`, `*.sql
 | [roadmap.md](docs/roadmap.md) | What's next, and the traps waiting in it. |
 | [decisions.md](docs/decisions.md) | Why it looks like this. Don't relitigate. |
 | [plans/](plans/) | Deferred plans, one per topic. Deleted once executed. |
-| `docs/handoff/` | Session handoff notes, `YYYY-MM-DD-<topic>.md`. Deleted once their open items close — **the directory is empty today**, which is the intended resting state, and reappears when a note is written. |
+| `docs/handoff/` | Session handoff notes, `YYYY-MM-DD-<topic>.md`. One is open, [2026-10-26-dev-hub.md](docs/handoff/2026-10-26-dev-hub.md), kept only for its outstanding host and child-repo cleanup; a note is deleted once its items close. |
 | [dev/README.md](dev/README.md) | Shared workspace, SSH client, first login and cutover. |
 | [ansible/README.md](ansible/README.md) | Running the management plane. |
 

@@ -56,7 +56,7 @@ Two dumps are made, and only one is off the array:
 - **Immich's own**, nightly, in `/media/immich/data/backups/`. It is on the same array as the database, so it covers a bad migration or a deleted album, not the array's loss.
 - **The redeploy play's**, in `/var/backups/immich/` on `zero`'s SD card, readable by root only. [`ansible/deploy-hooks/immich/prepare.yml`](../ansible/deploy-hooks/immich/prepare.yml) takes one after you answer y to an Immich redeploy and before `up`, and keeps the newest three. Each is named for the UTC time it was taken and the server version it was taken under: `immich-20261025T230000Z-v3.0.1.sql.gz` goes with v3.0.1. The version is the image's own label, else its tag; a server started from a floating tag such as `v3` can only say `v3`, and `unknown` means neither said anything.
 
-Before anything invasive that is not a redeploy, such as array work or the move to MicroOS, take one by hand. In `ssh zero`:
+Before anything invasive that is not a redeploy, such as array work or an OS move, take one by hand. In `ssh zero`:
 
 ```fish
 sudo -v
@@ -77,19 +77,17 @@ A dump named this way counts towards the three the play keeps, so the next redep
 
 Check `sudo docker ps -a --filter label=com.docker.compose.project=dev` first. If `dev-hub` is present the old project is still installed. Use the matching checkout; do not bring up both layouts on the same volumes. See the [cutover and rollback](../dev/README.md).
 
-After cutover, from an independent `ssh one` session, `cd ~/infra/dev` and `sudo docker compose start` bring existing containers back after reboot. Check `make status` and `make verify`. Use `make shell` if the tunnel is down. If a container is missing, use the deploy play after checking the volumes. Keep all old volumes for rollback, including the dev database. The workspace has no fleet credentials.
+After cutover, from an independent `ssh one` session, `cd ~/infra/dev` and `sudo docker compose start` bring existing containers back after reboot. Check `make status` and `make verify`. Use `make shell` if the tunnel is down. If a container is missing, use the deploy play after checking the volumes. Keep all old volumes for rollback. The workspace has no fleet credentials.
 
 ## The mount trap
 
-If a volume fails to mount, a container that bind-mounts that path starts against an empty directory and writes into it. Docker's init script declares only `need sysfs cgroups net`, so nothing in the boot order waits for the mounts.
+If a volume fails to mount, a container that bind-mounts that path starts against an empty directory and writes into it. Docker does not wait for the data mounts by itself; the guards below are what stop it.
 
 On Leap the read-only root is the mount guard: the bare `/media` directories sit on it, so while the array is absent every write fails with `Read-only file system` instead of writing into the SD card. `nofail` on every data entry keeps a missing array from stalling boot, and `RequiresMountsFor=/var/lib/docker` on Docker's service keeps `dockerd` from starting without the SSD store.
 
-On `one` and `zero`'s retired Alpine systems, `chattr +i` made the bare mountpoints immutable, and the same symptom was `Permission denied` as root on an unmounted `/media` path while `ls -ld` showed an ordinary directory. That way back is gone; see `docs/decisions.md` § *Alpine card retired*.
-
 ## Why a missing disk does not stop boot
 
-**`one`:** every `/media` mount is on the MX500 (`/dev/sda1`, the only disk), with `nofail`, and every bare mountpoint is immutable. The first four were checked empty before the flag went on, in August 2026, and `calibre-web`'s two (`/media/calibre/library` and `/media/calibre/config`) came with its README's step 2, which puts both guards on. **`/var/lib/docker` is on the same array** since 2026-10-26 ([decisions.md](decisions.md)), a subvolume with the same two guards. So a missing array means dockerd cannot start, and **nothing at all runs on `one`**, `send2ereader` and `garmin-mcp` included, though neither touches `/media`. The box still boots and ssh still works: its tunnel is the host's `cloudflared`, not a container. That is the guard firing, not a Docker fault. OpenRC would boot without the array regardless: `critical_mounts` is empty in `/etc/conf.d/localmount`, so `localmount` exits 0, and every `/media` entry has fsck pass 0. Only `/` and `/boot`, both on the SD card, are checked. A reboot with no hands was tested on 2026-08-24: every subvolume mounted, every container up, the guards intact.
+**`one`:** every `/media` mount is on the MX500 (`/dev/sda1`, the only disk) and carries `nofail`; the root is read-only, so a bare mountpoint refuses writes. **`/var/lib/docker` is on the same array** since 2026-10-26 ([decisions.md](decisions.md)), and Docker's service carries `RequiresMountsFor=/var/lib/docker`. So a missing array means dockerd cannot start, and **nothing at all runs on `one`**, `send2ereader` and `garmin-mcp` included, though neither touches `/media`. The box still boots and ssh still works: its tunnel is the host's `cloudflared`, not a container. That is the guard firing, not a Docker fault. A reboot with no hands was tested on 2026-08-24, on the Alpine system; on Leap the `nofail` and `RequiresMountsFor=` shape below is what keeps a missing disk from stalling boot.
 
 If `one`'s array is missing after a reboot, read what the kernel found with `cat /proc/partitions`, not `lsblk`, which opens the block devices and can hang a fragile USB bridge. A wedged USB-SATA bridge cannot be fixed from software: every kernel-side reset was tried in August 2026, and only cutting the enclosure's power brought it back (2026-08-24). The MX500 is still in that Sabrent enclosure. It happened again on 2026-12-10, at the setup play's reboot, with the MX500 alone in it: cutting the enclosure's power and then restarting `one` brought it back. So a reboot of `one` may need someone there.
 
@@ -97,7 +95,7 @@ If `one`'s array is missing after a reboot, read what the kernel found with `cat
 
 **`two`:** root on `/dev/mmcblk0p2`, an ordinary writable install, and no `/media` data mounts, so neither guard applies. Diskless mode is planned, not done ([`hosts/two/system/README.md`](../hosts/two/system/README.md)); after that switch an `/etc` change is lost on reboot unless committed with `lbu`.
 
-**This protection is OpenRC's, and systemd removes it.** On systemd an fstab entry without `nofail` becomes a dependency of `local-fs.target`: a missing disk stalls boot for about 90 seconds and then drops to emergency mode, with no network and no ssh. Before the first reboot on any systemd distro, every `/media` entry needs
+**This protection is OpenRC's on `two`, and systemd on the Leap hosts behaves differently.** On OpenRC a missing disk does not stall boot. On systemd an fstab entry without `nofail` becomes a dependency of `local-fs.target`: a missing disk stalls boot for about 90 seconds and then drops to emergency mode, with no network and no ssh. On any systemd host, every `/media` entry needs
 
 ```
 nofail,x-systemd.device-timeout=10
@@ -109,17 +107,17 @@ and every unit that touches those paths needs `RequiresMountsFor=/media/<path>`.
 
 The Sabrent dual-bay USB enclosure reports the same serial (all zeros) and the same WWN for both drives, so `/dev/disk/by-id/` names collide. With both bays full (until 2026-08-24), `one`'s base link pointed at one disk while its `-part1` and `-part2` links pointed into the other, and names could swap across reboots. One bay is empty now; the collision returns with a second disk.
 
-So the usual advice, `by-id` over `/dev/sdX`, is wrong here. Use the filesystem UUID, which is stored inside the filesystem: the fstabs do, and a systemd `.mount` unit must too (`What=/dev/disk/by-uuid/...`). `zero`'s Alpine `bcache-register` registered by `/dev/disk/by-uuid/` as well; the Leap hosts assemble bcache through `bcache-tools`' udev rule.
+So the usual advice, `by-id` over `/dev/sdX`, is wrong here. Use the filesystem UUID, which is stored inside the filesystem: the fstabs do, and a systemd `.mount` unit must too (`What=/dev/disk/by-uuid/...`). The Leap hosts assemble bcache through `bcache-tools`' udev rule.
 
 The Leap hosts' tracked `fstab.append` files are under `hosts/<host>/leap/`, and `two`'s Alpine fstab is `hosts/two/system/fstab`; `bin/install-system-file` checks their UUIDs against the running system. Edit the tracked copy; never generate it.
 
 ## Don't break the way in
 
-Each host runs `cloudflared` from `/etc/init.d/cloudflared`, and its tunnel is how you reach the box. The secret is `/etc/cloudflared/<host>.json`, mode 0600, owned by root. `/etc/cloudflared/config.yml` is tracked in `hosts/<host>/system/cloudflared-config.yml` and holds the tunnel id, the path to that secret, the metrics port and the routing. Every tunnel is locally managed, so that file is the routing in force. No host passes a token on the command line.
+Each host runs `cloudflared`, and its tunnel is how you reach the box: a systemd unit on the Leap hosts (`hosts/<host>/leap/system/cloudflared.service`) and `/etc/init.d/cloudflared` on `two`. The secret is `/etc/cloudflared/<host>.json`, mode 0600, owned by root. `/etc/cloudflared/config.yml` is tracked in `hosts/<host>/leap/system/cloudflared-config.yml` (`hosts/two/system/…` on Alpine) and holds the tunnel id, the path to that secret, the metrics port and the routing. Every tunnel is locally managed, so that file is the routing in force. No host passes a token on the command line.
 
 **Rebuilding a tunnel needs two files, not a token.** `config.yml` installs from the repo with `bin/install-system-file cloudflared-config.yml`. `<host>.json` is not in the repo: regenerate it from the tunnel's token in Zero Trust, which is base64 of `{"a":AccountTag,"t":TunnelID,"s":Secret}` and maps to `{"AccountTag":...,"TunnelID":...,"TunnelSecret":...}`.
 
-**Cycle it with stop, wait, start, never `rc-service cloudflared restart`.** The config pins the metrics port, cloudflared's grace period is 30 seconds, and `restart` does not wait: the new process cannot bind the port the old one still holds, exits 1, and `supervise-daemon` gives up after five respawns. That took a tunnel down on 2026-08-23. Stop it, poll until `127.0.0.1:20241` is free, then start it.
+**On `two`, cycle it with stop, wait, start, never `rc-service cloudflared restart`.** The config pins the metrics port, cloudflared's grace period is 30 seconds, and OpenRC's `restart` does not wait: the new process cannot bind the port the old one still holds, exits 1, and `supervise-daemon` gives up after five respawns. That took a tunnel down on 2026-08-23. Stop it, poll until `127.0.0.1:20241` is free, then start it. On Leap, `sudo systemctl stop cloudflared` and `start` the same way; the setup play deliberately leaves a changed `cloudflared` file for the reboot rather than restarting the tunnel.
 
 **Never from a session that goes through the tunnel you are cycling.** `ssh-zero.gsrpi.uk` is `zero`'s tunnel. Come in another way: through `two` as a bastion (`ssh zero-two`) inside a `screen` session that survives its ssh dying, or from `one` over the LAN, which is `zero`'s second way in. Every change on `zero` is designed to fail degraded (box up, network up, sshd up) rather than unbootable, so that a second way in stays useful. The two-phase procedure, with its byte-for-byte check of the new command line before anything restarts, is in [AGENTS.md](../AGENTS.md#changing-the-thing-you-are-connected-through).
 

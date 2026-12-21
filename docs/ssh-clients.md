@@ -71,7 +71,7 @@ For a shell if Access is down: `ssh -t one 'cd ~/infra/dev && make shell'`.
 
 ## The fleet's gate: one token per client, never expiring
 
-Each Pi's ssh hostname sits behind an Access application, `fleet ssh <host>`, and all three link one reusable policy, `fleet ssh service tokens`, which admits each client's own `fleet-<client>` service token. All three were gated on 2026-10-25, one host per run of `server-create-fleet-ssh-access.yml`; `-e host=<host> -e remove=true` opens one again.
+Each Pi's ssh hostname sits behind an Access application, `fleet ssh <host>`, and all three link one reusable policy, `fleet ssh service tokens`, which admits each client's own `fleet-<client>` service token. The gates were made one host per run of `server-create-fleet-ssh-access.yml`; `three`'s came with its first boot at the November visit. `-e host=<host> -e remove=true` opens one again.
 
 **Each box's tunnel alias runs `~/.config/fleet/access-ssh`.** That script loads `~/.config/fleet/token` into the one `cloudflared` it starts. Without a whole token it prints a warning naming the fix and connects without one. That works on a host not yet gated, and on a gated host Cloudflare refuses with `websocket: bad handshake`, below the warning. The dev containers' ProxyCommand stops instead; the fleet's does not, because a client that has not caught up should still reach a host that is not gated, and this is the way in when everything else is broken.
 
@@ -83,7 +83,7 @@ A new client runs `client-home-ssh-config.yml`. If the policy exists, its token 
 
 ### The jump rules, and what they depend on
 
-`ProxyJump` since 2026-08-23: every host sets `AllowTcpForwarding yes` with `PermitOpen` scoped to exactly the fleet's LAN addresses on port 22 (`hosts/*/system/sshd-infra.conf`, and `three`'s under `hosts/three/leap/system/`). Verified live in both directions on `zero`, `one` and `two`, and with a negative test that a destination outside the list is refused.
+`ProxyJump` since 2026-08-23: every host sets `AllowTcpForwarding yes` with `PermitOpen` scoped to exactly the fleet's LAN addresses on port 22 (`hosts/*/system/sshd-infra.conf` on the Alpine copies, `hosts/*/leap/system/sshd-infra.conf` on the Leap ones). Verified live in both directions on `zero`, `one` and `two`, and with a negative test that a destination outside the list is refused.
 
 **If that drop-in is ever removed**, `ProxyJump` fails with *administratively prohibited* and these revert to `ProxyCommand ssh <host> nc %h %p`, which uses a session channel the setting does not govern. That is what they were until that date, and it works with no server-side change at all. Worth knowing during a rescue.
 

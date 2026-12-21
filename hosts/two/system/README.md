@@ -2,7 +2,7 @@
 
 **Raspberry Pi Model B Plus Rev 1.2, `armv6l`, 512 MB** (confirmed Aug 2026) — single-core ARM1176 at 700 MHz, 100 Mbit ethernet sharing a USB 2.0 bus, no crypto acceleration. `MemTotal` is 486 272 kB, so **~475 MB usable**, not the ~490 MB an earlier note here and in `docs/host-setup.md` claimed. Alpine **3.24.1** (not 3.23 — package names moved between the two; see `hosts/two/setup/README.md` step 1).
 
-`two` does **not** join the MicroOS fleet — its armv6 was the only thing that would have forced the whole fleet onto Debian, and armv6 also rules out Claude Code (arm64 and x86-64 only). It is kept, powered on, for a different job.
+`two` does **not** join the Leap fleet — its armv6 was the only thing that would have forced the whole fleet onto Debian, and armv6 also rules out the dev tooling, which ships for arm64 and x86-64 only. It is kept, powered on, for a different job.
 
 ## What changed, Aug 2026
 
@@ -85,7 +85,7 @@ Three properties that used to be script-enforced are now enforced by the OS:
 | Property | Was | Is |
 |---|---|---|
 | Cannot become root | the dispatcher never ran a shell | `claude` is not in `wheel` |
-| Cannot choose the deployed image | verbs took no arguments | `/srv/infra` is operator-owned, group-readable; `claude` cannot write `compose.yaml` |
+| Cannot choose the deployed image | verbs took no arguments | `~gavin/infra` is operator-owned, group-readable; `claude` cannot write `compose.yaml` |
 | The login shell is not in the TCB | it *was* — `gavin`'s fish config ran first | `claude`'s shell is `/bin/sh`, home empty |
 
 The old key lived in the Claude Code cloud environment block as `DD_CTL_KEY_B64`. **That block is not masked**, which was only acceptable while the key's entire reach was six argument-less verbs. The current key reaches a shell, so it must **not** go there.

@@ -37,8 +37,6 @@ Snapshot; `hosts/two/system/cloudflared-config.yml` is the source of truth. Rege
 | `ssh-two.gsrpi.uk` | `ssh://127.0.0.1:22` | the lifeboat's own door; **behind Access**, per-client service tokens |
 | ~~`anchor-two.gsrpi.uk`~~ | ~~`http://127.0.0.1:8080`~~ | **removed 2026-08-29.** It served destiny-director's anchor bot while that was trialled on `two`; the experiment ended and nothing has listened on 8080 since. It was **502 always**, not "502 when the bot is down" — `deployments/destiny-director/compose.yaml` has its `ports:` block commented out. Its CNAME was deleted in 2i, 2026-10-25 |
 
-Both carried identical `originRequest` settings, equal to the tunnel default, so nothing was lost in the rewrite — the assert that would have caught a `noTLSVerify` or `httpHostHeader` on the one tunnel nobody had inspected did not fire.
-
 ## Zero's hostnames
 
 Snapshot; the file above is the source of truth. Regenerate with `curl -s 127.0.0.1:20241/config` on the host.
@@ -72,12 +70,12 @@ Snapshot; the file above is the source of truth. Regenerate with `curl -s 127.0.
 
 ## Three's hostnames
 
-None exist yet: `three`'s tunnel, its tracked config and both records are made at the November visit ([`hosts/three/leap/README.md`](../hosts/three/leap/README.md) § *After the first boot*). What they will be, and which play makes each:
+Snapshot; `hosts/three/leap/system/cloudflared-config.yml` is the source of truth. Regenerate with `curl -s 127.0.0.1:20241/config` on the host. Both records were made at the November visit: `ssh-three` by `server-create-host-tunnel.yml`, then gated by `server-create-fleet-ssh-access.yml`; `syncthing-three` by `server-create-browser-login.yml`.
 
 | Hostname | Origin | |
 |---|---|---|
-| `ssh-three.gsrpi.uk` | `ssh://127.0.0.1:22` | **behind Access**, per-client service tokens; record from `server-create-host-tunnel.yml`, gate from `server-create-fleet-ssh-access.yml` |
-| `syncthing-three.gsrpi.uk` | `http://127.0.0.1:8384`, `Host: localhost` | **behind Access**, a login for the addresses in `~/.config/cloudflare/access-emails`; application `syncthing-three`, then the record, from `server-create-browser-login.yml` |
+| `ssh-three.gsrpi.uk` | `ssh://127.0.0.1:22` | **behind Access**, per-client service tokens |
+| `syncthing-three.gsrpi.uk` | `http://127.0.0.1:8384`, `Host: localhost` | **behind Access**, a login for the addresses in `~/.config/cloudflare/access-emails` |
 | *(catch-all)* | `http_status:404` | |
 
 The `Host: localhost` is the rule's `httpHostHeader`: `three`'s Syncthing GUI listens on `127.0.0.1` only, and Syncthing refuses a loopback GUI request under any other name.
@@ -113,4 +111,4 @@ Check every client and Access policy before retiring a service token.
 
 ## Open
 
-- **Each sshd still offers `keyboard-interactive`**, because `sshd-infra.conf` does not turn it off. sshd is the second layer behind the fleet's Access gate (keys only, no root, no passwords), and on Alpine's build without PAM that method probably accepts nothing, but turning it off would settle it. It is a change to sshd on the boxes you reach through it, for the two-phase procedure, and not chosen yet.
+- **`two`'s sshd still offers `keyboard-interactive`**, because its `sshd-infra.conf` does not turn it off. sshd is the second layer behind the fleet's Access gate (keys only, no root, no passwords), and on Alpine's build without PAM that method probably accepts nothing, but turning it off would settle it. It is a change to sshd on the box you reach through it, for the two-phase procedure, and not chosen yet. The Leap hosts set `KbdInteractiveAuthentication no`.
