@@ -297,11 +297,11 @@ synthetic secret markers never appear in logs or command lines.
       `status` shows two registrations with distinct names/labels and expected
       online state; rerun is a no-op; `git status` contains no private ids/tokens.
 - [ ] Copy `docs/examples/actions-runner-smoke.yml` into an approved private
-      fixture's `.github/workflows/`; dispatch it. Verify `pinned-write` and
-      `pinned-verify` run on the same host with two clean checkouts and the cache
-      marker survives; set/delete `COMPUTE_RUNNER` and confirm new runs select the
-      right host; stop one host's service and confirm shared-label jobs route to the
-      idle host while a pinned job queues (cancel/redispatch to move).
+      fixture's `.github/workflows/`; dispatch it. Verify the `pinned` job's two
+      clean checkouts run on the same host and the cache marker survives; set/delete
+      `COMPUTE_RUNNER` and confirm new runs select the right host; stop one host's
+      service and confirm shared-label jobs route to the idle host while a pinned
+      job queues (cancel/redispatch to move).
 - [ ] Host isolation with disposable fixtures: from a job, `curl` to a private LAN
       address/localhost host service fails, public GitHub succeeds; `/home/gavin`,
       `/mnt/c` (WSL), `/media`, `/run/docker.sock` and another registration's cache

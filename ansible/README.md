@@ -4,7 +4,7 @@
 
 **There is no `ansible` on `zero`, `one`, `two` or `three`, and there should not be** — they are the boxes being managed. Every command in this file is typed on a control node: Termux on the phone, or WSL on the laptop. `fish: Unknown command: ansible-playbook` on a Pi means you are on the wrong machine, not that something is missing from it. Ansible has no locking, so a play that changes a box runs from one of the two at a time, never both (`../docs/decisions.md` § *Two control nodes*).
 
-**The `client-` plays are the exception, and only because they target the client.** `client-home-ssh-config.yml` writes `~/.ssh/config` on whatever machine runs it and reaches no host at all. `client-home-emacs.yml` sets up Emacs there. Each is run wherever that client is: the phone, or WSL on the laptop, where one run of the ssh play also configures Windows. See *The laptop is two clients* below. These plays reach no Pi.
+**The `client-` plays are the exception, and only because they target the client.** `client-home-ssh-config.yml` writes `~/.ssh/config` on whatever machine runs it and reaches no host at all. `client-home-emacs.yml` sets up Emacs there. `client-laptop-actions-runner.yml` sets up CI runners on WSL and refuses Termux and non-WSL hosts in preflight; it is run in WSL on the laptop only. Each is run wherever that client is: the phone, or WSL on the laptop, where one run of the ssh play also configures Windows. See *The laptop is two clients* below. These plays reach no Pi.
 
 The design and the reasoning are in [`../docs/management-plane.md`](../docs/management-plane.md); this file is how to run it.
 

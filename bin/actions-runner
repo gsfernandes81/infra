@@ -643,12 +643,6 @@ def token_for(ctx: dict, repo_id: str, kind: str) -> str:
     return tok
 
 
-def base_image_context(ctx: dict, host: Host, inst: dict, paths: dict, tag: str) -> list[str]:
-    assets = Path(ctx["assets_dir"])
-    build_dir = paths["root"] / f".build-{paths['user']}-{os.getpid()}"
-    return [str(assets), str(build_dir), tag]
-
-
 def plan_support_removal(ctx: dict) -> list[dict]:
     steps = []
     for item in support_files(ctx):
@@ -1429,8 +1423,9 @@ def install_runner_release(ctx: dict, host: Host, facts: dict) -> None:
                 if member.isdev() or member.isfifo():
                     raise Fail(f"unsupported special file in runner archive: {member.name}")
                 if member.issym() or member.islnk():
-                    if member.issym() and member.linkname.startswith("/"):
-                        raise Fail(f"absolute symlink in runner archive: {member.name}")
+                    link = member.linkname
+                    if link.startswith("/") or ".." in Path(link).parts:
+                        raise Fail(f"unsafe link in runner archive: {member.name} -> {link}")
             tf.extractall(tmp)
         for dirpath, dirnames, filenames in os.walk(tmp):
             os.chmod(dirpath, 0o755)
@@ -1545,24 +1540,33 @@ def ensure_dirs(ctx: dict, host: Host, inst: dict, paths: dict) -> None:
     paths["home_dir"].mkdir(parents=True, exist_ok=True)
     paths["runtime_root"].mkdir(parents=True, exist_ok=True)
     paths["runtime_dir"].mkdir(parents=True, exist_ok=True)
-    for d in ("runner", "home", "_work", "_diag", ".local/share", ".config", ".cache"):
-        base = paths["runner_dir"] if d in ("runner",) else paths["inst_dir"] / "home"
-        if d not in ("runner", "home"):
-            (paths["home_dir"] / d).mkdir(parents=True, exist_ok=True)
     for rel in ("_work", "_diag", "bin", "externals"):
         (paths["runner_dir"] / rel).mkdir(parents=True, exist_ok=True)
     for name in ("config.sh", "env.sh", "run.sh", "run-helper.sh.template"):
         (paths["runner_dir"] / name).touch(exist_ok=True)
+    for rel in (".local/share", ".config", ".cache"):
+        (paths["home_dir"] / rel).mkdir(parents=True, exist_ok=True)
     for mp in (paths["work_mp"], paths["log_mp"]):
         mp.mkdir(parents=True, exist_ok=True)
     paths["cache_mp"].parent.mkdir(parents=True, exist_ok=True)
     paths["cache_mp"].mkdir(parents=True, exist_ok=True)
-    for p in (paths["runner_dir"], paths["home_dir"], paths["runtime_dir"], paths["inst_dir"]):
+    for p in (paths["inst_dir"], paths["runner_dir"], paths["home_dir"], paths["runtime_dir"]):
         os.chmod(p, 0o700)
-    chown_tree(host, paths["inst_dir"], inst["user"])
-    host.run(["chown", f"{inst['user']}:{inst['user']}", str(paths["runtime_dir"])])
+    # Ownership is set on the directories themselves, never recursively over mounted
+    # loop images or podman storage (which would walk a job's files on every run).
+    for p in (
+        paths["inst_dir"],
+        paths["runner_dir"],
+        paths["home_dir"],
+        paths["home_dir"] / ".local",
+        paths["home_dir"] / ".local" / "share",
+        paths["home_dir"] / ".config",
+        paths["home_dir"] / ".cache",
+        paths["runtime_dir"],
+        paths["cache_mp"],
+    ):
+        host.run(["chown", f"{inst['user']}:{inst['user']}", str(p)])
     if not host.stub:
-        os.chmod(paths["inst_dir"], 0o700)
         os.chmod(paths["runtime_root"], 0o755)
 
 
@@ -1731,7 +1735,9 @@ def register_instance(ctx: dict, host: Host, facts: dict, inst: dict, paths: dic
     cred = paths["runner_dir"] / ".credentials"
     if cred.exists():
         os.chmod(cred, 0o600)
-    chown_tree(host, paths["runner_dir"], inst["user"])
+    for p in (paths["runner_dir"], paths["runner_dir"] / ".runner", cred):
+        if p.exists():
+            host.run(["chown", f"{inst['user']}:{inst['user']}", str(p)])
 
 
 def unregister_instance(ctx: dict, host: Host, facts: dict, inst: dict, paths: dict, tag: str) -> None:
@@ -1909,7 +1915,6 @@ def execute_steps(ctx: dict, host: Host, facts: dict, plan: dict, internal: dict
             rid = step["repo_id"]
             inst = state["instances"][rid]
             paths = instance_paths(ctx, facts, rid, inst)
-            ensure_dirs(ctx, host, inst, paths)
             build_base_image(ctx, host, inst, paths, step["tag"])
         elif typ == "prepare_cache":
             rid = step["repo_id"]
@@ -1926,12 +1931,11 @@ def execute_steps(ctx: dict, host: Host, facts: dict, plan: dict, internal: dict
             inst = state["instances"][rid]
             paths = instance_paths(ctx, facts, rid, inst)
             cleanup_local_config(host, inst, paths)
-            chown_tree(host, paths["runner_dir"], inst["user"])
+            host.run(["chown", f"{inst['user']}:{inst['user']}", str(paths["runner_dir"])])
         elif typ == "mount_instance_images":
             rid = step["repo_id"]
             inst = state["instances"][rid]
             paths = instance_paths(ctx, facts, rid, inst)
-            ensure_dirs(ctx, host, inst, paths)
             mount_instance_images(ctx, host, rid, inst, paths)
         elif typ == "register":
             rid = step["repo_id"]
@@ -2007,6 +2011,9 @@ def context_from_stdin() -> dict:
                 for value in entry.values():
                     if isinstance(value, str):
                         add_secret(value)
+    for repo in data.get("repos") or []:
+        if isinstance(repo, dict) and isinstance(repo.get("full_name"), str):
+            add_secret(repo["full_name"])
     return data
 
 

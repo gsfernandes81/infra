@@ -245,6 +245,47 @@ for book in playbooks/server-actions-runners.yml playbooks/client-laptop-actions
 	fi
 done
 
+# ── 0b. static isolation posture and the container launch args ───────────────
+echo "== isolation posture"
+if grep -q '10.0.0.0/8' "$repo/ansible/playbooks/files/actions-runner/entrypoint.sh" \
+	&& grep -q '172.16.0.0/12' "$repo/ansible/playbooks/files/actions-runner/entrypoint.sh" \
+	&& grep -q '192.168.0.0/16' "$repo/ansible/playbooks/files/actions-runner/entrypoint.sh" \
+	&& grep -q 'ct state established,related accept' "$repo/ansible/playbooks/files/actions-runner/entrypoint.sh" \
+	&& grep -q 'policy drop' "$repo/ansible/playbooks/files/actions-runner/entrypoint.sh"; then
+	pass "container entrypoint blocks private/local ranges and inbound, keeping established traffic"
+else
+	fail "entrypoint egress/inbound rules missing"
+fi
+iso_sim="$work/sim-iso"; mkdir -p "$iso_sim"
+mkdir -p "$work/iso/runner" "$work/iso/install/bin" "$work/iso/install/externals" "$work/iso/cache"
+SIM_STATE_DIR="$iso_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PATH="$fakebin:$PATH" \
+	python3 "$repo/bin/actions-runner" instance-run --root "$work/iso" --repo-id 999 --user ghr999 \
+	--paths-json "{\"inst_dir\":\"$work/iso\",\"runner_dir\":\"$work/iso/runner\",\"home_dir\":\"$work/iso\",\"runtime_dir\":\"$work/iso\",\"cache_mp\":\"$work/iso/cache\",\"install_dir\":\"$work/iso/install\",\"image_tag\":\"infra-actions-runner-base:test\"}" \
+	> "$work/iso.out" 2>&1
+iso_argv=$(grep '"cmd": "podman"' "$iso_sim/commands.log" | tail -n 1)
+if python3 -I -c '
+import json, sys
+a = json.loads(sys.argv[1])["argv"]
+joined = " ".join(a)
+checks = [
+    "--read-only" in a,
+    "--cap-drop=ALL" in a,
+    "--security-opt" in a and "no-new-privileges" in a,
+    "--network" in a and any("allow_host_loopback=false" in x for x in a),
+    "--privileged" not in a,
+    "docker.sock" not in joined and "podman.sock" not in joined,
+    "/mnt/c" not in joined and "/home/gavin" not in joined,
+    "destination=/runner/bin,ro" in joined,
+    "destination=/runner-cache" in joined,
+    "RUNNER_CACHE_DIR=/runner-cache" in a,
+]
+raise SystemExit(0 if all(checks) else 1)
+' "$iso_argv"; then
+	pass "instance launch is read-only rootfs, no host network/socket, private mounts only"
+else
+	fail "instance launch isolation flags wrong"
+fi
+
 # ── 1. server play preflight refusals and check mode ─────────────────────────
 echo "== server refusals and check mode on one"
 if one -e target=zero; then fail "server play ran for target=zero"; else
@@ -298,7 +339,7 @@ leaks "$work/one-play-verbose.log"
 [ "$(reg_writes)" = 2 ] && pass "two repo-scoped runners registered" || fail "registration writes: $(reg_writes)"
 [ "$(runner_names)" = "['compute-one-101', 'compute-one-102']" ] \
 	&& pass "unique stable runner names per (repo, machine)" || fail "runner names: $(runner_names)"
-labels_one=$(repo_runner acme/private-a compute-one-101 | python3 -I -c 'import json,sys; print(",".join(sorted(x["name"] for x in json.load(sys.stdin).get("labels", []))))')
+labels_one=$(repo_runner acme/private-a compute-one-101 | python3 -I -c 'import json,sys; print(",".join(sorted(json.load(sys.stdin).get("labels", []))))')
 [ "$labels_one" = "ARM64,Linux,compute,one,self-hosted" ] && pass "one runner carries default plus compute,one labels" || fail "one labels: $labels_one"
 [ -e "$one_libexec" ] && [ -e "$one_systemd/infra-actions-runners.service" ] && [ -e "$one_systemd/actions-runners.slice" ] \
 	&& pass "tracked support files installed" || fail "support files missing"
@@ -353,7 +394,7 @@ if g14; then pass "g14 first install exits 0"; else fail "g14 first install fail
 [ "$(reg_writes)" = 4 ] && pass "both machines serve both repos concurrently" || fail "reg writes: $(reg_writes)"
 [ "$(runner_names)" = "['compute-g14-101', 'compute-g14-102', 'compute-one-101', 'compute-one-102']" ] \
 	&& pass "one per (repository, machine), distinct across both machines" || fail "runner names: $(runner_names)"
-labels_g14=$(repo_runner acme/private-b compute-g14-102 | python3 -I -c 'import json,sys; print(",".join(sorted(x["name"] for x in json.load(sys.stdin).get("labels", []))))')
+labels_g14=$(repo_runner acme/private-b compute-g14-102 | python3 -I -c 'import json,sys; print(",".join(sorted(json.load(sys.stdin).get("labels", []))))')
 [ "$labels_g14" = "Linux,X64,compute,g14,self-hosted" ] && pass "g14 runner carries X64 and compute,g14 labels" || fail "g14 labels: $labels_g14"
 [ "$(var "$g14_sim" 'sum(1 for k,v in f["mounts"].items() if "g14-root" in k)')" = 6 ] && pass "g14 images mounted per instance" || fail "g14 mounts missing"
 g14_calls=$(calls "$g14_sim" podman 'config'); g14_systemd=$(calls "$g14_sim" systemd-run '')
@@ -536,7 +577,7 @@ if one -e actions_runner_action=remove; then pass "remove exits 0 after unregist
 [ -e "$one_root/caches/101.img" ] && [ -e "$one_root/caches/102.img" ] && pass "remove retained caches for explicit purge" || fail "remove deleted caches"
 [ "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["caches"]))' "$one_root/state.json")" = 2 ] && pass "state records retained caches" || fail "state lost cache records"
 if g14 -e actions_runner_action=purge-cache; then fail "purged cache while g14 active"; else
-	says "$work/g14-play.log" "stop/disable the runner service before purging" && pass "purge-cache refused while runner active" || fail "active purge not refused"
+	says "$work/g14-play.log" "stop or disable the runner service before purging" && pass "purge-cache refused while runner active" || fail "active purge not refused"
 fi
 if one -e actions_runner_action=purge-cache; then pass "explicit cache purge exits 0"; else fail "purge-cache failed"; fi
 [ ! -e "$one_root/caches/101.img" ] && [ ! -e "$one_root/caches/102.img" ] && [ ! -e "$one_root/caches/101" ] && pass "cache images and mountpoints purged" || fail "cache remains"

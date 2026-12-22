@@ -4,16 +4,17 @@
 #
 # A workflow_dispatch smoke test with contents: read only, no secrets, no Docker or
 # service containers. It reports the runner and architecture, writes a harmless marker
-# into RUNNER_CACHE_DIR (outside the checkout), and verifies it from a second clean
+# into RUNNER_CACHE_DIR (outside the checkout), and verifies it after a second clean
 # checkout on the same pinned host.
 #
 # Manual selection: set the repository variable COMPUTE_RUNNER to g14 or one
 #   fish: gh variable set COMPUTE_RUNNER --body g14
-# Unset it and the jobs follow the shared compute label instead (either idle host).
-# Labels are cumulative and have no preference order: a pinned job queues while its
-# host's service is stopped; the shared job runs on whichever host is idle. Changing
-# the variable affects new runs only; cancel an old run and dispatch a new one to
-# move it (no migration of running jobs).
+# Unset it and the pinned job follows the shared compute label instead (either idle
+# host); the cache check then proves the chosen host's persistent cache. Labels are
+# cumulative and have no preference order: a pinned job queues while its host's
+# service is stopped; the shared job runs on whichever host is idle. Changing the
+# variable affects new runs only; cancel an old run and dispatch a new one to move it
+# (no migration of running jobs).
 name: runner-smoke
 
 on:
@@ -23,18 +24,22 @@ permissions:
   contents: read
 
 jobs:
-  pinned-write:
+  pinned:
     runs-on: [self-hosted, linux, "${{ vars.COMPUTE_RUNNER || 'compute' }}"]
     steps:
-      - uses: actions/checkout@v4
+      - name: First clean checkout
+        uses: actions/checkout@v4
         with:
+          path: first
           persist-credentials: false
+
       - name: Report runner and architecture
         run: |
           echo "runner=$RUNNER_NAME arch=$RUNNER_ARCH os=$RUNNER_OS uname=$(uname -m)"
           echo "cache_dir=$RUNNER_CACHE_DIR"
           test -n "$RUNNER_CACHE_DIR"
           test -d "$RUNNER_CACHE_DIR"
+
       - name: Write a harmless cache marker
         run: |
           marker="$RUNNER_CACHE_DIR/smoke-marker-$GITHUB_RUN_ID"
@@ -42,14 +47,16 @@ jobs:
           test -s "$marker"
           echo "wrote $marker"
 
-  pinned-verify:
-    needs: pinned-write
-    runs-on: [self-hosted, linux, "${{ vars.COMPUTE_RUNNER || 'compute' }}"]
-    steps:
-      - uses: actions/checkout@v4
+      - name: Remove the first checkout
+        run: rm -rf "$GITHUB_WORKSPACE/first"
+
+      - name: Second clean checkout on the same host
+        uses: actions/checkout@v4
         with:
+          path: first
           persist-credentials: false
-      - name: Verify the cache marker after a clean checkout
+
+      - name: Verify the cache marker after the clean checkout
         run: |
           marker="$RUNNER_CACHE_DIR/smoke-marker-$GITHUB_RUN_ID"
           test -s "$marker"
@@ -57,7 +64,7 @@ jobs:
           echo "verified runner=$RUNNER_NAME arch=$RUNNER_ARCH"
 
   shared-routing:
-    needs: pinned-verify
+    needs: pinned
     runs-on: [self-hosted, linux, compute]
     steps:
       - uses: actions/checkout@v4
@@ -66,5 +73,3 @@ jobs:
       - name: Report the shared-label host
         run: |
           echo "shared runner=$RUNNER_NAME arch=$RUNNER_ARCH uname=$(uname -m)"
-          test -s "$RUNNER_CACHE_DIR/smoke-marker-$GITHUB_RUN_ID"
-          cat "$RUNNER_CACHE_DIR/smoke-marker-$GITHUB_RUN_ID"

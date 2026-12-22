@@ -51,6 +51,7 @@ apply_egress_rules() {
 		echo "  chain input {"
 		echo "    type filter hook input priority 0; policy drop;"
 		echo "    iif lo accept"
+		echo "    ct state established,related accept"
 		echo "  }"
 		echo "}"
 	} | nft -f -
