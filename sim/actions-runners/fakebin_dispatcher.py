@@ -400,6 +400,9 @@ def handle_podman(argv):
 
         return with_state(rm)
     if args and args[0] == "build":
+        if os.environ.get("SIM_FAIL_BUILD") == "1":
+            sys.stderr.write("runner configure failed: simulated sandbox image build failure\n")
+            return 1
         tag = None
         for i, a in enumerate(args):
             if a == "--tag" and i + 1 < len(args):

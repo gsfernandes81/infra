@@ -1476,7 +1476,10 @@ labels, cache and safety text are [`github-actions-runners.md`](github-actions-r
   current allowlist entry and verified remote registration, and `install` reconciles
   excluded entries to disabled; offline boot trusts only local state marked enabled
   and registered. Free-space allocation is planned per missing image/release across
-  the operation, so recovery operations do not require room for new images.
+  the operation, so recovery operations do not require room for new images. A
+  filtered install/update still reconciles every other local instance against the
+  complete allowlist, and `start`/`enable` refuse release-pin drift instead of
+  recording the requested pin for an older launched release.
 - **The control node owns GitHub authority.** The allowlist (numeric id and
   owner/name of approved private repositories) and the admin token are untracked
   files on the control node; `bin/actions-runner-admin` verifies visibility and id

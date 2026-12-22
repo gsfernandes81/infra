@@ -246,8 +246,11 @@ checkout is checked read-only on every run and never pulled, including under
 | `remove` | with service stopped and already unregistered: delete instance directories, loop images and users; remove support files when no instances remain; keep caches until explicit purge. |
 | `purge-cache` | stop the runner first; unmount and delete the cache image/mountpoint for all (or `-e actions_runner_repo_id=<id>`) and clear its state record. |
 
-`-e actions_runner_repo_id=<id>` narrows status/unregister/remove/purge-cache (and can
-restrict an install/update). All other actions are host-level. Extra variables
+`-e actions_runner_repo_id=<id>` narrows status/unregister/remove/purge-cache and can
+restrict an install/update to one desired repo. Filtering never widens what can run:
+a filtered install/update still reconciles every other local instance against the
+complete allowlist (marking excluded stopped entries disabled, or refusing a running
+excluded one), and start/enable/supervisor rules above still apply. Extra variables
 override limits/sizes/version for that run, e.g.
 `-e actions_runner_action=status`, `-e actions_runner_memory_max=4G -e actions_runner_cpu_quota=400%`.
 
@@ -374,6 +377,11 @@ delete `~/.config/github/actions-runners.json` and
 token in GitHub if it is no longer needed. To roll back a bad update, revert the pin
 in a reviewed commit and run `update` (previous release is re-downloaded and
 verified); a failed checksum or refused update leaves the previous version and state
-in place. Uninstalling packages or removing `/var/lib/infra-actions-runners` by hand
-is not needed after `remove` + `purge-cache` except for the empty root directory and
-package removal on the host (owner's call).
+in place. `remove` deletes instance data/services and `purge-cache` deletes cache
+images, but they intentionally retain `/var/lib/infra-actions-runners/downloads/`
+(verified release tarballs), `/var/lib/infra-actions-runners/install/` (extracted
+releases) and `/var/lib/infra-actions-runners/state.json` so later installs/updates
+can reuse them and retain the recorded state. If retiring the host entirely, the
+owner removes that root by hand after confirming no registrations or caches remain
+(`sudo rm -rf /var/lib/infra-actions-runners`), then removes host packages; nothing
+deletes those retained paths automatically.

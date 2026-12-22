@@ -486,6 +486,22 @@ fi
 	&& pass "behind checkout HEAD and contents stayed unchanged" || fail "check mode changed the checkout"
 [ "$(git -C "$one_behind" rev-parse HEAD)" != "$(git -C "$one_checkout" rev-parse HEAD)" ] && pass "behind fixture is genuinely behind the review anchor" || fail "behind fixture is not behind"
 
+echo "== failed cold self-test still accounts for its user and instance"
+if (export SIM_FAIL_BUILD=1; one -e actions_runner_action=self-test); then
+	fail "cold self-test succeeded despite failed sandbox build"
+else
+	says "$work/one-play.log" "simulated sandbox image build failure" \
+		&& pass "failed cold self-test stopped at build" || fail "failed build not named"
+fi
+python3 -I - "$one_root/state.json" <<'PY' && pass "failed self-test recorded its instance before creating the user" || fail "failed self-test left unaccounted user"
+import json, sys
+s = json.load(open(sys.argv[1]))
+i = s.get("instances", {}).get("101")
+if not i or i.get("registered") is not False or i.get("enabled") is not False:
+    raise SystemExit(1)
+PY
+[ "$(var "$one_sim" 'len(f["users"])')" -ge 1 ] && pass "failed self-test partial user is present for cleanup" || fail "failed self-test user missing"
+
 echo "== owner-facing sandbox self-test with no token request"
 tok=$(token_requests); regs=$(reg_writes)
 if one -e actions_runner_action=self-test; then pass "self-test exits 0 before registration"; else fail "self-test failed"; fi
@@ -775,6 +791,39 @@ says "$work/one-play.log" "repo id 101" && says "$work/one-play.log" "cache=" &&
 control '{"action":"set_runner","repo":"acme/private-a","name":"compute-one-101","busy":false,"status":"online"}'
 
 # ── 7. update, unchanged update, failed checksum ─────────────────────────────
+echo "== pinned drift is refused on start and reboot keeps the installed release"
+if one -e actions_runner_action=stop; then pass "stop at v1 exits 0"; else fail "stop at v1 failed"; fi
+if one -e actions_runner_action=start -e actions_runner_version=2.339.2 \
+	-e actions_runner_sha256_arm64="$arm2" -e actions_runner_sha256_x64="$x642"; then
+	fail "start accepted requested pin drift from installed v1"
+else
+	says "$work/one-play.log" "differs from requested pin" && pass "start refused release-pin drift and pointed to update" || fail "drift refusal not named"
+fi
+[ "$(python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(all(i["runner_version"]=="2.339.1" for i in s["instances"].values()))' "$one_root/state.json")" = True ] \
+	&& pass "refused drift left installed version recorded as v1" || fail "drift changed recorded version"
+[ ! -e "$one_root/install/2.339.2-arm64" ] && pass "refused drift allocated no v2 release" || fail "drift extracted v2"
+rm -rf "$one_run"
+if env SIM_STATE_DIR="$one_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PATH="$fakebin:$PATH" \
+	python3 "$repo/bin/actions-runner" system-start --root "$one_root" --runtime-root "$one_run" > "$work/helper.log" 2>&1; then
+	pass "offline reboot helper starts the installed v1 release"
+else
+	fail "offline reboot helper failed after drift refusal"
+fi
+[ "$(var "$one_sim" 'sorted(k for k,v in f["transient"].items() if v.get("active"))')" = "['infra-actions-runner-101.service', 'infra-actions-runner-102.service']" ] \
+	&& [ "$(python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(all(i["runner_version"]=="2.339.1" for i in s["instances"].values()))' "$one_root/state.json")" = True ] \
+	&& pass "reboot launched v1 with state still naming v1" || fail "reboot/state version mismatch"
+if one -e actions_runner_action=update -e actions_runner_version=2.339.2 -e actions_runner_sha256_arm64="$arm2" -e actions_runner_sha256_x64="$x642"; then
+	pass "explicit update after drift exits 0"
+else
+	fail "update after drift failed"
+fi
+# Reset to v1 for the existing failed-update regression below.
+if one -e actions_runner_action=update -e actions_runner_version=2.339.1 \
+	-e actions_runner_sha256_arm64="$arm1" -e actions_runner_sha256_x64="$x641"; then
+	pass "update back to v1 exits 0"
+else
+	fail "update back to v1 failed"
+fi
 echo "== update failure does not record the failed instance as updated"
 tok=$(token_requests); regs=$(reg_writes)
 if (export SIM_FAIL_START_UNITS=infra-actions-runner-102.service; \
@@ -841,6 +890,21 @@ if one -e actions_runner_action=start; then pass "start exits 0"; else fail "sta
 if one -e actions_runner_action=stop; then pass "stop exits 0"; else fail "stop failed"; fi
 [ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["active"]')" = False ] && [ "$(var "$one_sim" 'len(f["mounts"])')" = 0 ] \
 	&& pass "stop stopped supervisor and unmounted" || fail "stop state wrong"
+echo "== self-test on a stopped registered runner preserves its record"
+state_before_selftest=$(sha256sum "$one_root/state.json" | awk '{print $1}')
+if one -e actions_runner_action=self-test -e actions_runner_repo_id=101; then
+	pass "self-test on stopped registered target exits 0"
+else
+	fail "self-test on stopped registered target failed"
+fi
+[ "$(sha256sum "$one_root/state.json" | awk '{print $1}')" = "$state_before_selftest" ] \
+	&& pass "standalone self-test preserved the existing state record" || fail "self-test overwrote state record"
+python3 -I - "$one_root/state.json" <<'PY' && pass "registered stopped runner stayed enabled/registered after self-test" || fail "self-test cleared registration flags"
+import json, sys
+i = json.load(open(sys.argv[1]))["instances"]["101"]
+if i.get("registered") is not True or i.get("enabled") is not True:
+    raise SystemExit(1)
+PY
 if one -e actions_runner_action=enable; then pass "enable exits 0"; else fail "enable failed"; fi
 [ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["enabled"]')" = True ] \
 	&& [ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["active"]')" = True ] \
@@ -921,7 +985,7 @@ echo "== reduced and empty allowlists are authoritative for start and restart"
 if one -e actions_runner_action=stop; then pass "stop before reducing allowlist exits 0"; else fail "stop before allowlist change failed"; fi
 cp "$work/repos.json" "$work/repos.both.json"
 printf '%s\n' '{"repositories":[{"id":101,"full_name":"acme/private-a"}]}' > "$work/repos.json"
-if one; then pass "install reconciles reduced allowlist"; else fail "install with reduced allowlist failed"; fi
+if one -e actions_runner_repo_id=101; then pass "filtered install reconciles complete reduced allowlist"; else fail "filtered install with reduced allowlist failed"; fi
 python3 -I - "$one_root/state.json" <<'PY' && pass "reduced allowlist disables excluded instance in state" || fail "excluded instance still enabled"
 import json, sys
 i = json.load(open(sys.argv[1]))["instances"]
@@ -942,10 +1006,34 @@ else
 fi
 [ "$(var "$one_sim" 'sorted(k for k,v in f["transient"].items() if v.get("active"))')" = "['infra-actions-runner-101.service']" ] \
 	&& pass "restart starts only the approved instance" || fail "restart reintroduced excluded instance"
-# Empty allowlist: stop, reconcile, restart, and start/enable must refuse to run anything.
+# Make both enabled again, stop, reduce allowlist to A, and prove a filtered UPDATE
+# also reconciles excluded B instead of letting start_main launch it.
+cp "$work/repos.both.json" "$work/repos.json"
+if one; then pass "full allowlist install re-enables both for filtered-update test"; else fail "full allowlist re-enable failed"; fi
+if one -e actions_runner_action=stop; then pass "stop before filtered update exits 0"; else fail "stop before filtered update failed"; fi
+printf '%s\n' '{"repositories":[{"id":101,"full_name":"acme/private-a"}]}' > "$work/repos.json"
+if one -e actions_runner_action=update -e actions_runner_repo_id=101; then
+	pass "filtered update reconciles complete reduced allowlist"
+else
+	fail "filtered update failed"
+fi
+python3 -I - "$one_root/state.json" <<'PY' && pass "filtered update disables excluded instance" || fail "filtered update left excluded enabled"
+import json, sys
+i = json.load(open(sys.argv[1]))["instances"]
+if i["101"].get("enabled") is not True or i["102"].get("enabled") is not False:
+    raise SystemExit(1)
+PY
+[ "$(var "$one_sim" 'f["transient"]["infra-actions-runner-101.service"]["active"]')" = True ] \
+	&& [ "$(var "$one_sim" 'f["transient"].get("infra-actions-runner-102.service", {}).get("active")')" != True ] \
+	&& pass "filtered update starts only approved A, never excluded B" || fail "filtered update started excluded instance"
+# Empty allowlist with a filter still disables every instance and starts nothing.
 if one -e actions_runner_action=stop; then pass "stop before empty allowlist exits 0"; else fail "stop before empty allowlist failed"; fi
 printf '%s\n' '{"repositories":[]}' > "$work/repos.json"
-if one; then pass "install reconciles empty allowlist"; else fail "install with empty allowlist failed"; fi
+if one -e actions_runner_action=install -e actions_runner_repo_id=101; then
+	pass "filtered install reconciles empty allowlist"
+else
+	fail "filtered install with empty allowlist failed"
+fi
 python3 -I - "$one_root/state.json" <<'PY' && pass "empty allowlist disables every instance" || fail "empty allowlist left instances enabled"
 import json, sys
 i = json.load(open(sys.argv[1]))["instances"]

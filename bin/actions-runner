@@ -762,7 +762,7 @@ class Planner:
 
     def add_preparation(
         self, rid: str, inst: dict, paths: dict, *, active: bool, changed_flags: bool,
-        image_ok: bool, repair: bool, record_instance: bool = False,
+        image_ok: bool, repair: bool,
     ) -> dict:
         limits = self.facts["limits"]
         dirs_missing = not all(
@@ -808,18 +808,6 @@ class Planner:
             self.summary.append(f"create bounded state/work/log/cache loop images for repository id {rid}")
         if repair:
             self.steps.append({"type": "cleanup_local_config", "repo_id": rid})
-        if record_instance:
-            final = copy.deepcopy(inst)
-            final.update({
-                "registered": False,
-                "enabled": False,
-                "runner_version": self.facts["runner_version"],
-                "runner_arch": self.facts["runner_arch"],
-                "arch_label": self.facts["arch_label"],
-                "image_tag": self.tag,
-            })
-            self.steps.append({"type": "record_instance", "repo_id": rid, "instance": final})
-            self.new_state["instances"][rid] = copy.deepcopy(final)
         return {"dirs_missing": dirs_missing, "storage_needed": storage_needed}
 
     def ensure_user_steps(self, rid: str, inst: dict, paths: dict) -> None:
@@ -957,23 +945,25 @@ class Planner:
             self.desired_instances[rid] = desired
             paths = instance_paths(self.ctx, self.facts, rid, desired)
             self.check_storage_sizes(rid, paths)
+            if rid not in self.state["instances"]:
+                # Record a new self-test fixture before its user or any sandbox resource
+                # exists, so a failure is cleanable through remove/purge-cache. Preserve
+                # an existing installation record untouched.
+                final = copy.deepcopy(desired)
+                final.update({
+                    "registered": False, "enabled": False,
+                    "runner_version": self.facts["runner_version"],
+                    "runner_arch": self.facts["runner_arch"],
+                    "arch_label": self.facts["arch_label"],
+                    "image_tag": self.tag,
+                })
+                self.steps.append({"type": "record_instance", "repo_id": rid, "instance": final})
+                self.new_state["instances"][rid] = copy.deepcopy(final)
             self.ensure_user_steps(rid, desired, paths)
             image_ok = image_exists_as(self.host, self.ctx, desired, paths, self.tag)
-            # Record the instance before any sandbox resource is created so stop/remove can
-            # always find and clean up a standalone self-test's users, mounts and images.
-            final = copy.deepcopy(desired)
-            final.update({
-                "registered": False, "enabled": False,
-                "runner_version": self.facts["runner_version"],
-                "runner_arch": self.facts["runner_arch"],
-                "arch_label": self.facts["arch_label"],
-                "image_tag": self.tag,
-            })
-            self.steps.append({"type": "record_instance", "repo_id": rid, "instance": final})
-            self.new_state["instances"][rid] = copy.deepcopy(final)
             self.add_preparation(
                 rid, desired, paths, active=False, changed_flags=False,
-                image_ok=image_ok, repair=False, record_instance=False,
+                image_ok=image_ok, repair=False,
             )
             self.add_mount_step_if_needed(rid, paths)
             self.steps.append({"type": "sandbox_self_test", "repo_id": rid})
@@ -1029,6 +1019,15 @@ class Planner:
             local, _ = local_registration(paths, inst["runner_name"])
             if local != "registered":
                 raise Fail(f"repository id {rid} is not registered locally; run install or unregister/remove it")
+            if (
+                inst.get("runner_version") not in (None, self.facts["runner_version"])
+                or inst.get("runner_arch") not in (None, self.facts["runner_arch"])
+                or inst.get("image_tag") not in (None, self.tag)
+            ):
+                raise Fail(
+                    f"repository id {rid} installed runner release {inst.get('runner_version', '?')} "
+                    f"differs from requested pin {self.facts['runner_version']}; run update before start/enable"
+                )
             runnable.append((rid, inst, paths))
         if not runnable:
             raise Fail("no approved, verified, registered runners to start; run install first")
@@ -1139,8 +1138,6 @@ class Planner:
     def plan_install_update(self) -> None:
         if not self.repos:
             for rid in sorted(self.state.get("instances", {})):
-                if self.filter_id and rid != self.filter_id:
-                    continue
                 inst = self.state["instances"][rid]
                 if not inst.get("enabled", True):
                     continue
@@ -1185,7 +1182,7 @@ class Planner:
             )
 
         for rid in sorted(self.state.get("instances", {})):
-            if rid in desired_ids or self.filter_id:
+            if rid in desired_ids:
                 continue
             inst = self.state["instances"][rid]
             if not inst.get("enabled", True):
@@ -2064,9 +2061,9 @@ def execute_steps(ctx: dict, host: Host, facts: dict, plan: dict, internal: dict
             tag_now = step.get("tag") or inst.get("image_tag") or tag
             if launch_unit(ctx, host, rid, inst, paths, tag_now):
                 entry = ensure_state_instance(rid, inst)
-                entry["runner_version"] = facts["runner_version"]
-                entry["runner_arch"] = facts["runner_arch"]
-                entry["arch_label"] = facts["arch_label"]
+                entry["runner_version"] = inst.get("runner_version") or facts["runner_version"]
+                entry["runner_arch"] = inst.get("runner_arch") or facts["runner_arch"]
+                entry["arch_label"] = inst.get("arch_label") or facts["arch_label"]
                 entry["image_tag"] = tag_now
                 entry["registered"] = True
                 entry["enabled"] = True
