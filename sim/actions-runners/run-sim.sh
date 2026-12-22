@@ -228,7 +228,7 @@ var() { # <sim-dir> <python-expr over f>
 	python3 -I -c "import json,sys; f=json.load(open(sys.argv[1]+'/fake.json')); print($2)" "$1"
 }
 runner_names() { jq_state "sorted(r['name'] for repo in s['repos'].values() for r in repo['runners'].values())"; }
-repo_runner() { jq_state "s['repos']['$1']['runners'].get('$2', {})"; }
+repo_runner() { jq_state "json.dumps(s['repos']['$1']['runners'].get('$2', {}))"; }
 token_requests() { jq_state 's["token_requests"]'; }
 reg_writes() { jq_state 's["registration_writes"]'; }
 rem_writes() { jq_state 's["removal_writes"]'; }
@@ -296,8 +296,8 @@ fi
 leaks "$work/one-play-verbose.log"
 [ "$(token_requests)" = 2 ] && pass "two registration tokens requested (one per repo)" || fail "token requests: $(token_requests)"
 [ "$(reg_writes)" = 2 ] && pass "two repo-scoped runners registered" || fail "registration writes: $(reg_writes)"
-[ "$(runner_names)" = "['compute-g14-101', 'compute-g14-102', 'compute-one-101', 'compute-one-102']" ] \
-	&& pass "unique stable runner names for both machines and both repos" || fail "runner names: $(runner_names)"
+[ "$(runner_names)" = "['compute-one-101', 'compute-one-102']" ] \
+	&& pass "unique stable runner names per (repo, machine)" || fail "runner names: $(runner_names)"
 labels_one=$(repo_runner acme/private-a compute-one-101 | python3 -I -c 'import json,sys; print(",".join(sorted(x["name"] for x in json.load(sys.stdin).get("labels", []))))')
 [ "$labels_one" = "ARM64,Linux,compute,one,self-hosted" ] && pass "one runner carries default plus compute,one labels" || fail "one labels: $labels_one"
 [ -e "$one_libexec" ] && [ -e "$one_systemd/infra-actions-runners.service" ] && [ -e "$one_systemd/actions-runners.slice" ] \
@@ -351,6 +351,8 @@ if g14 --check; then pass "g14 --check exits 0"; else fail "g14 --check failed";
 if g14; then pass "g14 first install exits 0"; else fail "g14 first install failed"; fi
 [ "$(token_requests)" = 4 ] && pass "g14 requested two more registration tokens" || fail "tokens: $(token_requests)"
 [ "$(reg_writes)" = 4 ] && pass "both machines serve both repos concurrently" || fail "reg writes: $(reg_writes)"
+[ "$(runner_names)" = "['compute-g14-101', 'compute-g14-102', 'compute-one-101', 'compute-one-102']" ] \
+	&& pass "one per (repository, machine), distinct across both machines" || fail "runner names: $(runner_names)"
 labels_g14=$(repo_runner acme/private-b compute-g14-102 | python3 -I -c 'import json,sys; print(",".join(sorted(x["name"] for x in json.load(sys.stdin).get("labels", []))))')
 [ "$labels_g14" = "Linux,X64,compute,g14,self-hosted" ] && pass "g14 runner carries X64 and compute,g14 labels" || fail "g14 labels: $labels_g14"
 [ "$(var "$g14_sim" 'sum(1 for k,v in f["mounts"].items() if "g14-root" in k)')" = 6 ] && pass "g14 images mounted per instance" || fail "g14 mounts missing"
@@ -452,7 +454,7 @@ if one -e actions_runner_action=update -e actions_runner_version=2.339.2 -e acti
 else
 	fail "update to 2.339.2 failed"
 fi
-[ -e "$one_root/install/2.339.2-aarch64/bin/Runner.Listener" ] && pass "new release extracted" || fail "new release not extracted"
+[ -e "$one_root/install/2.339.2-arm64/bin/Runner.Listener" ] && pass "new release extracted" || fail "new release not extracted"
 [ "$(python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(all(i["runner_version"]=="2.339.2" for i in s["instances"].values()))' "$one_root/state.json")" = True ] \
 	&& pass "state records the updated version" || fail "state version not updated"
 [ "$(token_requests)" = "$tok" ] && pass "update requested no registration token" || fail "update requested token"

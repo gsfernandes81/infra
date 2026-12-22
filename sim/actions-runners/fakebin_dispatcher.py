@@ -269,9 +269,13 @@ def handle_systemctl(argv):
                 data["services"].setdefault(unit, {"active": False, "enabled": False})["enabled"] = sub == "enable"
             return 0
         if sub in ("start", "stop"):
+            active = sub == "start"
             for unit in args:
-                svc = data["services"].setdefault(unit, {"active": False, "enabled": False})
-                svc["active"] = sub == "start"
+                if unit in data["transient"]:
+                    data["transient"][unit]["active"] = active
+                else:
+                    svc = data["services"].setdefault(unit, {"active": False, "enabled": False})
+                    svc["active"] = active
             return 0
         if sub == "is-active":
             unit = args[0]

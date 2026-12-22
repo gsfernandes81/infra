@@ -260,7 +260,7 @@
   changed_when: true
   when:
     - runner_plan.summary | default([]) | length > 0
-    - ansible_check_mode or (actions_runner_action | default('install')) in ['status'] or (runner_plan.changed | default(false))
+    - ansible_check_mode or (actions_runner_action | default('install')) in ['status', 'update'] or (runner_plan.changed | default(false))
 
 - name: Fetch short-lived tokens only when the plan needs them
   ansible.builtin.command:

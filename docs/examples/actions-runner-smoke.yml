@@ -1,0 +1,70 @@
+# EXAMPLE ONLY — copy into an approved PRIVATE repository's .github/workflows/.
+# It lives outside this repo's .github/workflows/ on purpose: this repo is public
+# and refused by the runner allowlist. Do not enable it here.
+#
+# A workflow_dispatch smoke test with contents: read only, no secrets, no Docker or
+# service containers. It reports the runner and architecture, writes a harmless marker
+# into RUNNER_CACHE_DIR (outside the checkout), and verifies it from a second clean
+# checkout on the same pinned host.
+#
+# Manual selection: set the repository variable COMPUTE_RUNNER to g14 or one
+#   fish: gh variable set COMPUTE_RUNNER --body g14
+# Unset it and the jobs follow the shared compute label instead (either idle host).
+# Labels are cumulative and have no preference order: a pinned job queues while its
+# host's service is stopped; the shared job runs on whichever host is idle. Changing
+# the variable affects new runs only; cancel an old run and dispatch a new one to
+# move it (no migration of running jobs).
+name: runner-smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pinned-write:
+    runs-on: [self-hosted, linux, "${{ vars.COMPUTE_RUNNER || 'compute' }}"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Report runner and architecture
+        run: |
+          echo "runner=$RUNNER_NAME arch=$RUNNER_ARCH os=$RUNNER_OS uname=$(uname -m)"
+          echo "cache_dir=$RUNNER_CACHE_DIR"
+          test -n "$RUNNER_CACHE_DIR"
+          test -d "$RUNNER_CACHE_DIR"
+      - name: Write a harmless cache marker
+        run: |
+          marker="$RUNNER_CACHE_DIR/smoke-marker-$GITHUB_RUN_ID"
+          printf 'written-by=%s\narch=%s\n' "$RUNNER_NAME" "$RUNNER_ARCH" > "$marker"
+          test -s "$marker"
+          echo "wrote $marker"
+
+  pinned-verify:
+    needs: pinned-write
+    runs-on: [self-hosted, linux, "${{ vars.COMPUTE_RUNNER || 'compute' }}"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the cache marker after a clean checkout
+        run: |
+          marker="$RUNNER_CACHE_DIR/smoke-marker-$GITHUB_RUN_ID"
+          test -s "$marker"
+          cat "$marker"
+          echo "verified runner=$RUNNER_NAME arch=$RUNNER_ARCH"
+
+  shared-routing:
+    needs: pinned-verify
+    runs-on: [self-hosted, linux, compute]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Report the shared-label host
+        run: |
+          echo "shared runner=$RUNNER_NAME arch=$RUNNER_ARCH uname=$(uname -m)"
+          test -s "$RUNNER_CACHE_DIR/smoke-marker-$GITHUB_RUN_ID"
+          cat "$RUNNER_CACHE_DIR/smoke-marker-$GITHUB_RUN_ID"
