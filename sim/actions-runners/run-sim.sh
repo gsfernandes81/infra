@@ -17,6 +17,7 @@ set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)
+checkout_before=$(git -C "$repo" status --porcelain --untracked-files=all)
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/actions-runners-sim.XXXXXX")
 port_api=8791
 port_dl=8792
@@ -36,6 +37,7 @@ cleanup() {
 	[ -n "${mock_pid-}" ] && kill "$mock_pid" 2>/dev/null
 	[ -n "${dl_pid-}" ] && kill "$dl_pid" 2>/dev/null
 	rm -f "$repo/ansible/inventory.actions-sim"
+	rm -rf "$repo/bin/__pycache__" "$repo/sim/actions-runners/__pycache__" "$repo/ansible/callback_plugins/__pycache__"
 	rm -rf "$work"
 }
 trap cleanup EXIT
@@ -387,6 +389,14 @@ else
 	says "$work/helper.log" "refusing teardown" && pass "failed stop refused teardown" || fail "failed stop not named"
 fi
 [ "$(var "$helper_sim" 'len(f["mounts"])')" = "$mounts_before" ] && pass "failed stop left every image mounted" || fail "failed stop unmounted something"
+# Unknown unit state also refuses teardown before unmounting.
+if env SIM_STATE_DIR="$helper_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PATH="$fakebin:$PATH" SIM_UNKNOWN_UNITS=infra-actions-runner-202.service \
+	python3 "$repo/bin/actions-runner" system-stop --root "$helper_root" --runtime-root "$helper_runtime" > "$work/helper.log" 2>&1; then
+	fail "system-stop accepted an unknown unit status"
+else
+	says "$work/helper.log" "unknown state" && pass "unknown unit status refused teardown" || fail "unknown status not named"
+fi
+[ "$(var "$helper_sim" 'len(f["mounts"])')" = "$mounts_before" ] && pass "unknown status left images mounted" || fail "unknown status unmounted something"
 # Confirm failed startup (systemd-run submitted but unit inactive) fails the helper.
 rm -rf "$helper_runtime" "$helper_sim/fake.json"
 if env SIM_STATE_DIR="$helper_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PATH="$fakebin:$PATH" SIM_FAIL_START_UNITS=infra-actions-runner-202.service \
@@ -484,6 +494,44 @@ grep '"selftest"' "$one_sim/commands.log" | grep -q -- '"-i"' && fail "self-test
 	&& [ "$(( $(stat -c %s "$one_root/caches/101.img") / 1048576 ))" = 8 ] \
 	&& pass "state/work/log/cache loop images have the configured sizes" || fail "loop image sizes wrong"
 [ "$(var "$one_sim" 'len(f["users"])')" = 2 ] && pass "self-test created only the sandbox identities, no registration" || fail "self-test users: $(var "$one_sim" 'len(f["users"])')"
+[ -e "$one_root/install/2.339.1-arm64/bin/Runner.Listener" ] \
+	&& pass "cold self-test installed the verified runner release before launching" || fail "cold self-test did not prepare release"
+python3 -I - "$one_root/state.json" <<'PY' && pass "self-test records cleanup-discoverable instances (unregistered, disabled)" || fail "self-test state not cleanup-discoverable"
+import json, sys
+s = json.load(open(sys.argv[1]))
+inst = s.get("instances", {})
+if sorted(inst) != ["101", "102"]:
+    raise SystemExit(1)
+if any(v.get("registered") or v.get("enabled") for v in inst.values()):
+    raise SystemExit(1)
+PY
+# A standalone self-test must clean up through the normal lifecycle.
+if one -e actions_runner_action=remove; then pass "self-test resources removable"; else fail "self-test removal failed"; fi
+[ "$(var "$one_sim" 'len(f["users"])')" = 0 ] && [ "$(var "$one_sim" 'len(f["mounts"])')" = 0 ] \
+	&& [ "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["instances"]))' "$one_root/state.json")" = 0 ] \
+	&& pass "self-test removal cleaned users, mounts and instance records" || fail "self-test cleanup incomplete"
+if one -e actions_runner_action=purge-cache; then pass "self-test cache purge exits 0"; else fail "self-test cache purge failed"; fi
+[ "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["caches"]))' "$one_root/state.json")" = 0 ] \
+	&& pass "self-test caches purged through normal lifecycle" || fail "self-test caches remained"
+
+echo "== low space blocks allocation but not recovery operations"
+state_before_low=$(sha256sum "$one_root/state.json" | awk '{print $1}')
+tok=$(token_requests)
+if one --check -e actions_runner_work_size_mb=99999999; then
+	fail "install plan ignored insufficient free space"
+else
+	says "$work/one-play.log" "insufficient free storage" && pass "low free space refused new image allocation" || fail "low space not refused by allocation check"
+fi
+[ "$(token_requests)" = "$tok" ] && [ "$(sha256sum "$one_root/state.json" | awk '{print $1}')" = "$state_before_low" ] \
+	&& pass "low-space refusal requested no token and wrote no state" || fail "low-space refusal mutated"
+for op in status remove purge-cache; do
+	if one -e actions_runner_action=$op -e actions_runner_work_size_mb=99999999; then
+		pass "$op remains available with no free space for new images"
+	else
+		fail "$op failed under low-space image sizes"
+	fi
+done
+[ "$(token_requests)" = "$tok" ] && pass "low-space recovery operations requested no token" || fail "low-space recovery requested token"
 
 # ── 2. first install on one, verbose transcript, re-run ──────────────────────
 echo "== first install on one (a -vv transcript is searched for secrets)"
@@ -563,6 +611,42 @@ if one; then pass "unchanged re-run exits 0"; else fail "unchanged re-run failed
 [ "$(token_requests)" = "$tok_before" ] && pass "unchanged re-run requested no token" || fail "re-run requested tokens"
 [ "$(calls "$one_sim" podman 'config')" = "$calls_before" ] && [ "$(calls "$one_sim" systemd-run '')" = "$systemd_before" ] \
 	&& pass "unchanged re-run registered and restarted nothing" || fail "unchanged re-run ran config/systemd-run"
+
+echo "== self-test refuses active service, and start leaves active runner untouched"
+selftest_before=$(grep -c '"selftest"' "$one_sim/commands.log" || true)
+state_before_st=$(sha256sum "$one_root/state.json" | awk '{print $1}')
+marker_before=$(sha256sum "$one_root/instances/101/config/.runner" | awk '{print $1}')
+if one -e actions_runner_action=self-test; then
+	fail "self-test ran while runner service active"
+else
+	says "$work/one-play.log" "refusing self-test while the runner service is active" \
+		&& pass "self-test refused active service before writes" || fail "active self-test not refused by its check"
+fi
+[ "$(grep -c '"selftest"' "$one_sim/commands.log" || true)" = "$selftest_before" ] \
+	&& [ "$(sha256sum "$one_root/state.json" | awk '{print $1}')" = "$state_before_st" ] \
+	&& [ "$(sha256sum "$one_root/instances/101/config/.runner" | awk '{print $1}')" = "$marker_before" ] \
+	&& pass "refused self-test wrote nothing" || fail "refused self-test mutated state/config"
+# Stop only the second instance and unmount its images; leave 101 active and mark
+# its job-side .runner to show start does not rewrite an active instance.
+printf '%s\n' '{"agentName":"compute-one-101","marker":"active-untouched"}' > "$one_root/instances/101/runner/.runner"
+python3 -I - "$one_sim/fake.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+if "infra-actions-runner-102.service" in d["transient"]:
+    d["transient"]["infra-actions-runner-102.service"]["active"] = False
+d["mounts"] = {k: v for k, v in d["mounts"].items() if "/instances/102/" not in k and "/caches/102" not in k}
+json.dump(d, open(p, "w"))
+PY
+run101_before=$(grep -c 'unit=infra-actions-runner-101.service' "$one_sim/commands.log" || true)
+if one -e actions_runner_action=start; then pass "start recovers stopped second while first active"; else fail "start with active first/stopped second failed"; fi
+grep -q 'active-untouched' "$one_root/instances/101/runner/.runner" \
+	&& pass "active runner state image was not replaced by start" || fail "start rewrote active runner config"
+[ "$(grep -c 'unit=infra-actions-runner-101.service' "$one_sim/commands.log" || true)" = "$run101_before" ] \
+	&& pass "start did not relaunch active first instance" || fail "start relaunched active first instance"
+[ "$(var "$one_sim" 'f["transient"]["infra-actions-runner-102.service"]["active"]')" = True ] \
+	&& [ "$(var "$one_sim" 'len(f["mounts"])')" = 8 ] && pass "start restored second instance and all mounts" || fail "start did not restore second"
+cp "$one_root/instances/101/config/.runner" "$one_root/instances/101/runner/.runner"
 
 # ── 3. laptop g14 refusals, check mode, install and re-run ───────────────────
 echo "== g14 refusals"
@@ -734,7 +818,10 @@ fi
 
 # ── 8. stop/disable/start/enable ─────────────────────────────────────────────
 echo "== disable, start, stop, enable"
+child_stops_before=$(grep -c '"argv": \["stop", "infra-actions-runner-' "$one_sim/commands.log" || true)
 if one -e actions_runner_action=disable; then pass "disable exits 0"; else fail "disable failed"; fi
+[ "$(grep -c '"argv": \["stop", "infra-actions-runner-' "$one_sim/commands.log" || true)" = "$child_stops_before" ] \
+	&& pass "disable let supervisor ExecStop own child shutdown (no duplicate stops)" || fail "disable stopped children again after supervisor"
 [ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["enabled"]')" = False ] \
 	&& [ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["active"]')" = False ] \
 	&& pass "disable stopped and disabled supervisor" || fail "disable state wrong"
@@ -823,12 +910,70 @@ if one; then pass "install after cleared failure reconciles"; else fail "recover
 [ "$(state | python3 -I -c 'import json,sys; s=json.load(sys.stdin); print(s["repos"]["acme/private-a"]["runners"]["compute-one-101"]["id"])')" = "$one101_id" ] \
 	&& pass "recovery did not replace the first registration" || fail "recovery replaced first registration"
 
+echo "== reduced and empty allowlists are authoritative for start and restart"
+# Stop both while both are still configured, then reduce the allowlist to A.
+if one -e actions_runner_action=stop; then pass "stop before reducing allowlist exits 0"; else fail "stop before allowlist change failed"; fi
+cp "$work/repos.json" "$work/repos.both.json"
+printf '%s\n' '{"repositories":[{"id":101,"full_name":"acme/private-a"}]}' > "$work/repos.json"
+if one; then pass "install reconciles reduced allowlist"; else fail "install with reduced allowlist failed"; fi
+python3 -I - "$one_root/state.json" <<'PY' && pass "reduced allowlist disables excluded instance in state" || fail "excluded instance still enabled"
+import json, sys
+i = json.load(open(sys.argv[1]))["instances"]
+if i["101"].get("enabled") is not True or i["102"].get("enabled") is not False:
+    raise SystemExit(1)
+PY
+[ "$(var "$one_sim" 'f["transient"]["infra-actions-runner-101.service"]["active"]')" = True ] \
+	&& [ "$(var "$one_sim" 'f["transient"].get("infra-actions-runner-102.service", {}).get("active")')" != True ] \
+	&& pass "reduced allowlist runs only approved A, never excluded B" || fail "reduced allowlist started excluded instance"
+# Restart the supervisor on the stopped state and verify B stays excluded.
+if one -e actions_runner_action=disable; then pass "disable before restart exits 0"; else fail "disable before restart failed"; fi
+rm -rf "$one_run"
+if env SIM_STATE_DIR="$one_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PATH="$fakebin:$PATH" \
+	python3 "$repo/bin/actions-runner" system-start --root "$one_root" --runtime-root "$one_run" > "$work/helper.log" 2>&1; then
+	pass "system-start after allowlist reduction exits 0"
+else
+	fail "system-start after reduction failed"; tail -n 10 "$work/helper.log"
+fi
+[ "$(var "$one_sim" 'sorted(k for k,v in f["transient"].items() if v.get("active"))')" = "['infra-actions-runner-101.service']" ] \
+	&& pass "restart starts only the approved instance" || fail "restart reintroduced excluded instance"
+# Empty allowlist: stop, reconcile, restart, and start/enable must refuse to run anything.
+if one -e actions_runner_action=stop; then pass "stop before empty allowlist exits 0"; else fail "stop before empty allowlist failed"; fi
+printf '%s\n' '{"repositories":[]}' > "$work/repos.json"
+if one; then pass "install reconciles empty allowlist"; else fail "install with empty allowlist failed"; fi
+python3 -I - "$one_root/state.json" <<'PY' && pass "empty allowlist disables every instance" || fail "empty allowlist left instances enabled"
+import json, sys
+i = json.load(open(sys.argv[1]))["instances"]
+if any(v.get("enabled") for v in i.values()):
+    raise SystemExit(1)
+PY
+if one -e actions_runner_action=start; then fail "start ran with empty allowlist"; else
+	says "$work/one-play.log" "no approved, verified, registered runners to start" && pass "start refused empty allowlist" || fail "empty allowlist start not refused by its check"
+fi
+rm -f "$one_sim/fake.json"
+if env SIM_STATE_DIR="$one_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PATH="$fakebin:$PATH" \
+	python3 "$repo/bin/actions-runner" system-start --root "$one_root" --runtime-root "$one_run" > "$work/helper.log" 2>&1; then
+	pass "system-start with empty allowlist exits 0"
+else
+	fail "system-start with empty allowlist failed"
+fi
+[ "$(var "$one_sim" 'sum(1 for v in f.get("transient", {}).values() if v.get("active"))')" = 0 ] \
+	&& pass "restart starts nothing under an empty allowlist" || fail "restart started excluded entries under empty allowlist"
+cp "$work/repos.both.json" "$work/repos.json"
+
 echo
 echo "command logs searched for secret markers:"
 if grep -qE 'SIMTOKEN-|sim-admin-token|sim-runner-credential-marker' "$one_sim/commands.log" "$g14_sim/commands.log" 2>/dev/null; then
 	fail "a secret marker appeared in fake command logs"
 else
 	pass "no secret marker in fake command logs"
+fi
+rm -f "$repo/ansible/inventory.actions-sim"
+rm -rf "$repo/bin/__pycache__" "$repo/sim/actions-runners/__pycache__" "$repo/ansible/callback_plugins/__pycache__"
+checkout_after=$(git -C "$repo" status --porcelain --untracked-files=all)
+if [ "$checkout_after" = "$checkout_before" ]; then
+	pass "simulation left the checkout clean (no new untracked files)"
+else
+	fail "simulation dirtied the checkout: $checkout_after"
 fi
 if [ "$fails" -gt 0 ]; then echo "$fails check(s) FAILED"; exit 1; fi
 echo "all checks passed"

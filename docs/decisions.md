@@ -1472,7 +1472,11 @@ labels, cache and safety text are [`github-actions-runners.md`](github-actions-r
   before registration. All instances on a host share `actions-runners.slice`, whose
   `MemoryMax`, `CPUQuota` and `TasksMax` are applied with `systemctl set-property`
   from configurable defaults. The server play checks `one`'s checkout read-only and
-  never pulls it (including under `--check`).
+  never pulls it (including under `--check`). Control-node `start`/`enable` require a
+  current allowlist entry and verified remote registration, and `install` reconciles
+  excluded entries to disabled; offline boot trusts only local state marked enabled
+  and registered. Free-space allocation is planned per missing image/release across
+  the operation, so recovery operations do not require room for new images.
 - **The control node owns GitHub authority.** The allowlist (numeric id and
   owner/name of approved private repositories) and the admin token are untracked
   files on the control node; `bin/actions-runner-admin` verifies visibility and id

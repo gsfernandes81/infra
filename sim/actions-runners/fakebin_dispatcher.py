@@ -272,7 +272,21 @@ def handle_systemctl(argv):
             active = sub == "start"
             for unit in args:
                 if unit in data["transient"]:
-                    data["transient"][unit]["active"] = active
+                    if active:
+                        data["transient"][unit]["active"] = True
+                    else:
+                        # --collect units disappear when stopped.
+                        data["transient"].pop(unit, None)
+                elif unit == "infra-actions-runners.service":
+                    data["services"].setdefault(unit, {"active": False, "enabled": False})["active"] = active
+                    if not active:
+                        # ExecStop=system-stop stops every child transient and unmounts
+                        # all runner backing images.
+                        data["transient"] = {}
+                        data["mounts"] = {
+                            k: v for k, v in data["mounts"].items()
+                            if "/instances/" not in k and "/caches/" not in k
+                        }
                 else:
                     svc = data["services"].setdefault(unit, {"active": False, "enabled": False})
                     svc["active"] = active
@@ -291,6 +305,25 @@ def handle_systemctl(argv):
             print("enabled" if enabled else "disabled")
             return 0 if enabled else 1
         if sub == "show":
+            if "--property=LoadState" in args or "--property=ActiveState" in args:
+                unit = args[-1]
+                unknown = {x for x in os.environ.get("SIM_UNKNOWN_UNITS", "").split(",") if x}
+                if unit in unknown:
+                    print("bogus-state")
+                    return 0
+                if unit in data["transient"] or unit in data["services"]:
+                    load = "loaded"
+                    if unit in data["transient"]:
+                        active = "active" if data["transient"][unit].get("active") else "inactive"
+                    else:
+                        active = "active" if data["services"][unit].get("active") else "inactive"
+                else:
+                    load, active = "not-found", "inactive"
+                if "--property=LoadState" in args:
+                    print(load)
+                else:
+                    print(active)
+                return 0
             unit = args[0] if args else ""
             props = data["properties"].get(unit, {})
             print(json.dumps(props))
@@ -415,8 +448,26 @@ def handle_podman(argv):
                 if item not in args:
                     sys.stderr.write(f"selftest stub: missing {item}\n")
                     return 1
+            # Every bind source must exist, as real Podman requires, including the
+            # extracted runner release binaries and scripts.
+            i = 0
+            while i < len(args):
+                val = None
+                if args[i] == "--mount" and i + 1 < len(args):
+                    val = args[i + 1]; i += 2
+                elif args[i].startswith("--mount="):
+                    val = args[i].split("=", 1)[1]; i += 1
+                else:
+                    i += 1; continue
+                parts = dict(p.split("=", 1) for p in val.split(",") if "=" in p)
+                if parts.get("type") == "bind":
+                    src = parts.get("source")
+                    if not src or not Path(src).exists():
+                        sys.stderr.write(f"selftest stub: missing bind source {src}\n")
+                        return 1
             for dest in ("/runner", "/runner/_work", "/runner/_diag", "/runner-cache"):
-                if not parse_mount_source(args, dest):
+                src = parse_mount_source(args, dest)
+                if not src or not Path(src).exists():
                     sys.stderr.write(f"selftest stub: missing mount {dest}\n")
                     return 1
             sys.stdout.write("runner-sandbox-selftest-ok\n")

@@ -236,12 +236,12 @@ checkout is checked read-only on every run and never pulled, including under
 
 | Action | What it does |
 |---|---|
-| `self-test` | owner-run before registration: prepare the users, bounded images and base image for the allowlisted repo(s), mount all backing images, and run the sandbox entrypoint's `selftest` mode with no token: checks all four mounts are writable inside the sandbox, rootfs is read-only, forbidden host paths are absent and all capabilities are gone. The same no-token self-test runs automatically before every registration in install/update. |
-| `install` (default) | preflight; verify release checksum; extract release once; install tracked service files and slice limits; create users, loop images and container base image; reconcile each allowlisted repo (run sandbox self-test, register missing, repair stale/partial local state, refuse remote-only ambiguity); enable and start the supervisor and instances. Persist only confirmed progress: a failed second registration or update is not recorded, and the next run reconciles from the first confirmed step without replacing it. Never replaces a live runner blindly. |
+| `self-test` | owner-run before registration: install the verified official release if cold, prepare the users, bounded images and base image for the allowlisted repo(s), mount all backing images, record the instance as unregistered/disabled so the normal `remove`/`purge-cache` lifecycle can clean it up, and run the sandbox entrypoint's `selftest` mode with no token: checks all four mounts are writable inside the sandbox, rootfs is read-only, forbidden host paths are absent and all capabilities are gone. Refuses before any writes while the runner service or a target instance is active. The same no-token self-test runs automatically before every registration in install/update. |
+| `install` (default) | preflight; verify release checksum; extract release once; install tracked service files and slice limits; create users, loop images and container base image; reconcile each allowlisted repo (run sandbox self-test, register missing, repair stale/partial local state, refuse remote-only ambiguity); enable and start the supervisor and instances. Plans free-space allocation for only the missing images/release/base images across all targets (not one blanket preflight check), so low space blocks new allocation while `status`/`stop`/`remove`/`purge-cache` remain usable. Persist only confirmed progress: a failed second registration or update is not recorded, and the next run reconciles from the first confirmed step without replacing it. Never replaces a live runner blindly. |
 | `update` | update existing instances to the pinned release/base image, restarting only idle instances and confirming each unit becomes active before recording it; refuses while busy; a failed update leaves that instance's version unrecorded so the next run finishes it; no new registration unless repairing stale local state; unchanged run does nothing. |
 | `status` | read-only summary: platform, service enabled/active, slice limits, runner versions, local registration, remote online/offline/busy/labels, backing mounts and cache quota, support file drift. |
 | `enable` / `start` | enable at boot and/or start now; `start` does not change boot enablement. |
-| `disable` / `stop` | graceful: refuse if any runner is busy, stop instances and supervisor, verify each unit stopped, and refuse teardown before unmounting if any stop fails; `disable` also disables boot start. |
+| `disable` / `stop` | graceful: refuse if any runner is busy. When the supervisor is active, `systemctl stop infra-actions-runners.service` owns stopping its child units (its `ExecStop` already stops them and unmounts; collected/absent transient units are verified inactive/absent and not stopped twice); if the supervisor is inactive, the play stops stray child units itself. Refuses teardown before unmounting on any failed or unknown stop state; `disable` also disables boot start. |
 | `unregister` | with service stopped: obtain one short-lived removal token per registered repo, remove the remote runner, delete local `.runner`/`.credentials`, keep work/log/cache and service files. |
 | `remove` | with service stopped and already unregistered: delete instance directories, loop images and users; remove support files when no instances remain; keep caches until explicit purge. |
 | `purge-cache` | stop the runner first; unmount and delete the cache image/mountpoint for all (or `-e actions_runner_repo_id=<id>`) and clear its state record. |
@@ -250,6 +250,20 @@ checkout is checked read-only on every run and never pulled, including under
 restrict an install/update). All other actions are host-level. Extra variables
 override limits/sizes/version for that run, e.g.
 `-e actions_runner_action=status`, `-e actions_runner_memory_max=4G -e actions_runner_cpu_quota=400%`.
+
+### Allowlist boundary: control-node reconciliation vs offline boot
+
+The allowlist is authoritative when a play runs on the control node. `install`/`update`
+reconciles enabled local instances against it and writes excluded instances disabled
+(stopping them only when they are already stopped/configured for busy verification;
+a running excluded instance must be stopped/disabled while still configured first).
+`start`/`enable` re-check the current allowlist and each repository's remote
+registration before starting anything, and refuse if an enabled local instance is no
+longer approved. **Offline boot (`infra-actions-runners.service` → `system-start`)
+does not contact GitHub or read the allowlist**: it starts only local state marked
+`enabled` and `registered`. That is why reconciliation must run on the control node
+before a reboot or shutdown changes what may run; editing the allowlist alone does
+not alter local state until the next `install`/`stop`/`disable` run.
 
 ### Update policy
 
@@ -304,10 +318,12 @@ synthetic secret markers never appear in logs or command lines.
       `podman`, `slirp4netns`, systemd, cgroup v2 controllers and unprivileged userns
       probes pass unprivileged; confirm the official pinned release checksums match
       the real download; a wrong pin fails before any write.
-- [ ] Before first registration, run `-e actions_runner_action=self-test` (no real
-      token; no GitHub registration/token POST) and verify it prints/reports success
-      from the sandbox; check `state.img`, `work.img`, `logs.img` and cache image sizes
-      and `status` shows all four mounts per instance.
+- [ ] Before first registration, run `-e actions_runner_action=self-test` on the cold
+      host (no preinstalled release; no real token; no GitHub registration/token POST)
+      and verify it installs the verified release, prints/reports success from the
+      sandbox, and can be cleaned up with `remove` then `purge-cache`; check
+      `state.img`, `work.img`, `logs.img` and cache image sizes and `status` shows all
+      four mounts per instance.
 - [ ] Install on `one` then `g14` for the approved private repository fixtures;
       `status` shows two registrations with distinct names/labels and expected
       online state; rerun is a no-op; `git status` contains no private ids/tokens.
