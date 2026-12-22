@@ -22,27 +22,16 @@ and secrets out of Git.
 - The owner runs fleet commands, deployments and privileged operations.
   Provide fish-compatible commands. Immediately before each command block,
   say which machine and directory to run it in.
+- Before proposing changes that could interrupt remote access, confirm an
+  independent route to the host and agree on a recovery procedure with the owner.
 - Keep secrets out of logs, handovers and commits. Compose config output
   can contain live credentials. Store sensitive backups outside the source
   directory with mode `0600`.
-
-## Changing the thing you are connected through
-
-Never restart SSH, networking or a tunnel through the connection it carries.
-Confirm an independent route with the owner first.
-
-1. Back up the configuration. For a change intended to preserve behaviour,
-   compare the expanded command line byte for byte with the running one
-   without printing secrets. Restore the backup on mismatch and stop.
-2. Hand over the restart separately, with a tested end-to-end check and
-   automatic rollback if the check times out.
 
 ## Verifying changes
 
 - Check the working tree first. Preserve unrelated changes. Review the diff
   and scan for secret names and actual secret values before committing.
-- For Compose changes, compare rendered configurations privately. For a
-  stop/start, compare container IDs to verify the containers were preserved.
 - Keep tracked system files directly installable with valid `infra-` headers.
   `check-system-drift` only reports; `install-system-file` never restarts services.
 - Test checks against known-good state. Report what you verified and what
