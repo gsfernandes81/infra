@@ -205,7 +205,9 @@ play_machine() { # <one|g14> <playbook> <logfile> <path-extra...> <-- ansible ar
 		envs=( SIM_STATE_DIR="$g14_sim" SIM_SYSROOT="$work/sysroot-g14" SIM_MOCK_URL="$api" )
 	fi
 	local log="$work/$logname"
-	env "${envs[@]}" PATH="$fakebin:$PATH" ansible-playbook -i inventory.actions-sim "$book" \
+	local run_path="$fakebin:$PATH"
+	if [ -n "${SIM_BIN_OVERRIDE:-}" ]; then run_path="$SIM_BIN_OVERRIDE"; fi
+	env "${envs[@]}" PATH="$run_path" ansible-playbook -i inventory.actions-sim "$book" \
 		"${common_args[@]}" "${extra[@]}" -e actions_runner_version=2.339.1 \
 		-e actions_runner_sha256_arm64="$arm1" -e actions_runner_sha256_x64="$x641" \
 		"$@" > "$log" 2>&1
@@ -418,14 +420,23 @@ if play_machine one playbooks/server-actions-runners.yml one-play.log -e actions
 else
 	says "$work/one-play.log" "isolation limits incomplete" && pass "refused missing aggregate memory limit" || fail "missing limit not refused by its check"
 fi
-cp "$fakebin/podman" "$work/podman.link"
-rm "$fakebin/podman"
-if play_machine one playbooks/server-actions-runners.yml one-play.log; then
+# The CI runner has a real podman, so a fakebin without podman alone would find
+# it later on PATH. For this one case use a PATH containing only the fake commands
+# and the few real commands the play itself needs; no real podman is reachable.
+nopodman_bin="$work/nopodman-bin"
+mkdir -p "$nopodman_bin"
+for cmd in getent useradd usermod userdel chown mkfs.ext4 mount umount mountpoint runuser systemctl systemd-run slirp4netns; do
+	ln -s "$here/fakebin_dispatcher.py" "$nopodman_bin/$cmd"
+done
+for cmd in ansible-playbook python3 env git sh bash; do
+	found=$(command -v "$cmd" 2>/dev/null || true)
+	[ -n "$found" ] && ln -s "$found" "$nopodman_bin/$cmd"
+done
+if SIM_BIN_OVERRIDE="$nopodman_bin" play_machine one playbooks/server-actions-runners.yml one-play.log; then
 	fail "server play ran without podman"
 else
 	says "$work/one-play.log" "missing sandbox prerequisites: podman" && pass "refused missing podman isolation prerequisite" || fail "missing podman not refused by its check"
 fi
-ln -s "$work/podman.link" "$fakebin/podman" 2>/dev/null || ln -s "$here/fakebin_dispatcher.py" "$fakebin/podman"
 [ "$(token_requests)" = 0 ] && [ "$(reg_writes)" = 0 ] && [ ! -e "$one_root/state.json" ] && pass "refusals changed and registered nothing" || fail "refusals changed something"
 
 if one --check; then pass "--check exits 0"; else fail "--check failed"; fi
