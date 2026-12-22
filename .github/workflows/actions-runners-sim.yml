@@ -46,6 +46,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Whole history: the fixture seeds one's host checkout from this commit.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Install ansible-core

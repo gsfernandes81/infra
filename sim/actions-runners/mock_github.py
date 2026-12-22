@@ -30,6 +30,7 @@ STATE = {
     "control": {
         "refuse_token": {},
         "refuse_config": None,
+        "refuse_config_name": None,
         "refuse_remove": None,
     },
 }
@@ -59,7 +60,7 @@ def default_state() -> None:
     STATE["token_requests"] = 0
     STATE["registration_writes"] = 0
     STATE["removal_writes"] = 0
-    STATE["control"] = {"refuse_token": {}, "refuse_config": None, "refuse_remove": None}
+    STATE["control"] = {"refuse_token": {}, "refuse_config": None, "refuse_config_name": None, "refuse_remove": None}
 
 
 def public_runner(r: dict) -> dict:
@@ -243,6 +244,7 @@ class Handler(BaseHTTPRequestHandler):
             STATE["control"].setdefault("refuse_token", {})[data["kind"]] = data.get("message", "refused")
         elif action == "refuse_config":
             STATE["control"]["refuse_config"] = data.get("message")
+            STATE["control"]["refuse_config_name"] = data.get("name")
         elif action == "refuse_remove":
             STATE["control"]["refuse_remove"] = data.get("message")
         elif action == "clear_requests":
@@ -258,8 +260,10 @@ class Handler(BaseHTTPRequestHandler):
         if not info or info["kind"] != "registration" or info["used"]:
             self.send_json(403, {"message": "Invalid registration token"})
             return
+        name = data.get("name")
         refuse = STATE["control"].get("refuse_config")
-        if refuse:
+        refuse_name = STATE["control"].get("refuse_config_name")
+        if refuse and (not refuse_name or refuse_name == name):
             msg = refuse
             if data.get("echo_token"):
                 msg += f" (token {token})"

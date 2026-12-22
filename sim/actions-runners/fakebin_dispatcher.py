@@ -297,6 +297,13 @@ def handle_systemctl(argv):
             return 0
         return 0
 
+    if sub == "stop":
+        fail_units = {x for x in os.environ.get("SIM_FAIL_STOP_UNITS", "").split(",") if x}
+        for unit in args:
+            if unit in fail_units:
+                sys.stderr.write(f"Failed to stop {unit}\n")
+                return 1
+
     # is-active/is-enabled print inside with_state while lock held; capture output
     out = []
     real_print = print
@@ -326,11 +333,13 @@ def handle_systemd_run(argv):
         elif a.startswith("--property=User="):
             user = a.split("=", 1)[1]
 
+    fail_units = {x for x in os.environ.get("SIM_FAIL_START_UNITS", "").split(",") if x}
+
     def add(data):
         if not unit:
             return 2
         data["transient"][unit] = {
-            "active": True,
+            "active": unit not in fail_units,
             "slice": slice_name,
             "user": user,
             "argv": argv[1:],
@@ -386,6 +395,32 @@ def handle_podman(argv):
         mode = args[image_idx + 1]
         cmd_args = args[image_idx + 2 :]
         runner_dir = parse_mount_source(args, "/runner")
+        interactive = "-i" in args[:image_idx]
+        if mode in ("config", "remove") and not interactive:
+            # Podman closes stdin unless -i is passed; reproduce that default here.
+            sys.stderr.write("actions-runner-entrypoint: no token on stdin\n")
+            return 2
+        if mode == "selftest":
+            need = [
+                "--read-only",
+                "--cap-drop=ALL",
+                "--cap-add=NET_ADMIN",
+                "--cap-add=SETPCAP",
+                "--security-opt",
+                "no-new-privileges",
+                "--network",
+                "slirp4netns:allow_host_loopback=false,enable_ipv6=false",
+            ]
+            for item in need:
+                if item not in args:
+                    sys.stderr.write(f"selftest stub: missing {item}\n")
+                    return 1
+            for dest in ("/runner", "/runner/_work", "/runner/_diag", "/runner-cache"):
+                if not parse_mount_source(args, dest):
+                    sys.stderr.write(f"selftest stub: missing mount {dest}\n")
+                    return 1
+            sys.stdout.write("runner-sandbox-selftest-ok\n")
+            return 0
         if mode == "config":
             token = sys.stdin.readline().strip()
             url = name = labels = ""

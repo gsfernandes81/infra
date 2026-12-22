@@ -142,6 +142,9 @@ one_checkout="$work/one-checkout"
 git init -q --bare "$work/origin.git"
 git -C "$repo" push -q "$work/origin.git" HEAD:refs/heads/main || { echo "could not seed origin" >&2; exit 1; }
 git clone -q -b main "$work/origin.git" "$one_checkout" || { echo "could not clone one checkout" >&2; exit 1; }
+one_behind="$work/one-behind"
+git clone -q -b main "$work/origin.git" "$one_behind" || { echo "could not clone behind fixture" >&2; exit 1; }
+git -C "$one_behind" reset -q --hard HEAD~1 || { echo "could not make behind fixture (need full history)" >&2; exit 1; }
 cat > "$repo/ansible/inventory.actions-sim" <<INV
 [fleet]
 one ansible_connection=local infra_checkout=$one_checkout
@@ -171,6 +174,7 @@ common_args=(
 	-e actions_runner_download_base="$dl/runner"
 	-e actions_runner_base_image="docker.io/library/debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c"
 	-e actions_runner_cache_size_mb=8
+	-e actions_runner_state_size_mb=4
 	-e actions_runner_work_size_mb=16
 	-e actions_runner_log_size_mb=4
 	-e actions_runner_memory_max=256M
@@ -257,10 +261,18 @@ else
 	fail "entrypoint egress/inbound rules missing"
 fi
 iso_sim="$work/sim-iso"; mkdir -p "$iso_sim"
-mkdir -p "$work/iso/runner" "$work/iso/install/bin" "$work/iso/install/externals" "$work/iso/cache"
+mkdir -p "$work/iso/runner" "$work/iso/work" "$work/iso/logs" "$work/iso/cache" "$work/iso/install/bin" "$work/iso/install/externals"
+python3 -I - "$iso_sim/fake.json" "$work/iso/runner" "$work/iso/work" "$work/iso/logs" "$work/iso/cache" <<'PY'
+import json, sys
+path, *mounts = sys.argv[1:]
+json.dump({
+    "users": {}, "services": {}, "transient": {}, "properties": {}, "images": {},
+    "mounts": {m: "/dev/fake" for m in mounts}, "next_uid": 300000,
+}, open(path, "w"))
+PY
 SIM_STATE_DIR="$iso_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PATH="$fakebin:$PATH" \
 	python3 "$repo/bin/actions-runner" instance-run --root "$work/iso" --repo-id 999 --user ghr999 \
-	--paths-json "{\"inst_dir\":\"$work/iso\",\"runner_dir\":\"$work/iso/runner\",\"home_dir\":\"$work/iso\",\"runtime_dir\":\"$work/iso\",\"cache_mp\":\"$work/iso/cache\",\"install_dir\":\"$work/iso/install\",\"image_tag\":\"infra-actions-runner-base:test\"}" \
+	--paths-json "{\"inst_dir\":\"$work/iso\",\"config_dir\":\"$work/iso/config\",\"state_mp\":\"$work/iso/runner\",\"home_dir\":\"$work/iso\",\"runtime_dir\":\"$work/iso\",\"work_mp\":\"$work/iso/work\",\"log_mp\":\"$work/iso/logs\",\"cache_mp\":\"$work/iso/cache\",\"install_dir\":\"$work/iso/install\",\"image_tag\":\"infra-actions-runner-base:test\"}" \
 	> "$work/iso.out" 2>&1
 iso_argv=$(grep -E '"cmd": ".*podman"' "$iso_sim/commands.log" | tail -n 1)
 if python3 -I -c '
@@ -270,12 +282,18 @@ joined = " ".join(a)
 checks = [
     "--read-only" in a,
     "--cap-drop=ALL" in a,
+    "--cap-add=NET_ADMIN" in a,
+    "--cap-add=SETPCAP" in a,
     "--security-opt" in a and "no-new-privileges" in a,
     "--network" in a and any("allow_host_loopback=false" in x for x in a),
     "--privileged" not in a,
+    "-i" not in a,
     "docker.sock" not in joined and "podman.sock" not in joined,
     "/mnt/c" not in joined and "/home/gavin" not in joined,
     "destination=/runner/bin,ro" in joined,
+    "destination=/runner" in joined,
+    "destination=/runner/_work" in joined,
+    "destination=/runner/_diag" in joined,
     "destination=/runner-cache" in joined,
     "RUNNER_CACHE_DIR=/runner-cache" in a,
 ]
@@ -287,6 +305,77 @@ else
 fi
 
 # ── 1. server play preflight refusals and check mode ─────────────────────────
+echo "== boot/shutdown helper subcommands with two instances"
+helper_root="$work/helper-root"; helper_sim="$work/sim-helper"; helper_runtime="$work/helper-runtime"
+mkdir -p "$helper_root" "$helper_sim"
+python3 -I - "$helper_root" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+state = {
+    "version": 1, "platform": "one",
+    "applied_limits": {"memory_max": "256M", "cpu_quota": "150%", "tasks_max": 256,
+                       "cache_size_mb": 8, "state_size_mb": 4, "work_size_mb": 16, "log_size_mb": 4},
+    "instances": {}, "caches": {},
+}
+for rid in ("201", "202"):
+    d = root / "instances" / rid
+    for sub in ("config", "home", "runner", "work", "logs"):
+        (d / sub).mkdir(parents=True, exist_ok=True)
+    (root / "caches" / rid).mkdir(parents=True, exist_ok=True)
+    (d / "config" / ".runner").write_text(json.dumps(
+        {"agentName": f"compute-one-{rid}", "gitHubUrl": "https://github.com/acme/private-a",
+         "workFolder": "/runner/_work"}))
+    (d / "config" / ".credentials").write_text("{}")
+    state["instances"][rid] = {
+        "repo_id": rid, "runner_name": f"compute-one-{rid}", "labels": ["compute", "one"],
+        "user": f"ghr{rid}", "enabled": True, "registered": True,
+        "runner_version": "2.339.1", "runner_arch": "arm64", "arch_label": "ARM64",
+        "cache_size_mb": 8, "state_size_mb": 4, "work_size_mb": 16, "log_size_mb": 4,
+        "image_tag": "infra-actions-runner-base:test",
+    }
+    state["caches"][rid] = {"image": str(root / "caches" / (rid + ".img")),
+                            "mountpoint": str(root / "caches" / rid), "size_mb": 8}
+(root / "state.json").write_text(json.dumps(state))
+PY
+helper_run() { env SIM_STATE_DIR="$helper_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PATH="$fakebin:$PATH" "$@"; }
+rm -rf "$helper_runtime"
+if helper_run python3 "$repo/bin/actions-runner" system-start --root "$helper_root" --runtime-root "$helper_runtime" > "$work/helper.log" 2>&1; then
+	pass "system-start with empty runtime tree exits 0"
+else
+	fail "system-start failed"; tail -n 20 "$work/helper.log"
+fi
+[ -d "$helper_runtime/201" ] && [ "$(stat -c %a "$helper_runtime/201")" = 700 ] \
+	&& [ -d "$helper_runtime/202" ] && [ "$(stat -c %a "$helper_runtime/202")" = 700 ] \
+	&& pass "system-start recreated per-user XDG runtime dirs" || fail "runtime dirs not recreated"
+[ "$(var "$helper_sim" 'sorted(k for k,v in f["transient"].items() if v.get("active"))')" = "['infra-actions-runner-201.service', 'infra-actions-runner-202.service']" ] \
+	&& pass "system-start confirmed both instances active" || fail "transient units not active"
+[ "$(var "$helper_sim" 'len(f["mounts"])')" = 8 ] && pass "system-start mounted all four images per instance" || fail "helper mounts: $(var "$helper_sim" 'f["mounts"]')"
+if helper_run python3 "$repo/bin/actions-runner" system-stop --root "$helper_root" --runtime-root "$helper_runtime" > "$work/helper.log" 2>&1; then
+	pass "system-stop with two instances exits 0"
+else
+	fail "system-stop failed"; tail -n 20 "$work/helper.log"
+fi
+[ "$(var "$helper_sim" 'len(f["mounts"])')" = 0 ] && [ "$(var "$helper_sim" 'sum(1 for v in f["transient"].values() if v.get("active"))')" = 0 ] \
+	&& pass "system-stop stopped both units and unmounted images" || fail "system-stop incomplete"
+# Successful start again, then a failed stop must refuse teardown before any unmount.
+helper_run python3 "$repo/bin/actions-runner" system-start --root "$helper_root" --runtime-root "$helper_runtime" > "$work/helper.log" 2>&1
+mounts_before=$(var "$helper_sim" 'len(f["mounts"])')
+if env SIM_STATE_DIR="$helper_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PATH="$fakebin:$PATH" SIM_FAIL_STOP_UNITS=infra-actions-runner-202.service \
+	python3 "$repo/bin/actions-runner" system-stop --root "$helper_root" --runtime-root "$helper_runtime" > "$work/helper.log" 2>&1; then
+	fail "system-stop ignored a failed unit stop"
+else
+	says "$work/helper.log" "refusing teardown" && pass "failed stop refused teardown" || fail "failed stop not named"
+fi
+[ "$(var "$helper_sim" 'len(f["mounts"])')" = "$mounts_before" ] && pass "failed stop left every image mounted" || fail "failed stop unmounted something"
+# Confirm failed startup (systemd-run submitted but unit inactive) fails the helper.
+rm -rf "$helper_runtime" "$helper_sim/fake.json"
+if env SIM_STATE_DIR="$helper_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PATH="$fakebin:$PATH" SIM_FAIL_START_UNITS=infra-actions-runner-202.service \
+	python3 "$repo/bin/actions-runner" system-start --root "$helper_root" --runtime-root "$helper_runtime" > "$work/helper.log" 2>&1; then
+	fail "system-start accepted an inactive unit"
+else
+	says "$work/helper.log" "did not become active" && pass "system-start refused an inactive unit" || fail "inactive startup not named"
+fi
+
 echo "== server refusals and check mode on one"
 if one -e target=zero; then fail "server play ran for target=zero"; else
 	says "$work/one-play.log" "server-actions-runners.yml runs on one only" && pass "refused target=zero" || fail "target=zero not refused by its check"
@@ -327,6 +416,35 @@ if one --check; then pass "--check exits 0"; else fail "--check failed"; fi
 [ ! -e "$one_root/state.json" ] && [ ! -e "$one_libexec" ] && pass "--check wrote no state or support files" || fail "--check wrote files"
 says "$work/one-play.log" "register compute-one-101" && pass "--check reported the planned registration" || fail "--check did not report plan"
 
+echo "== server check mode does not pull a behind checkout"
+head_before=$(git -C "$one_behind" rev-parse HEAD)
+tree_before=$(cd "$one_behind" && git ls-files -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')
+if one --check -e infra_checkout="$one_behind"; then
+	fail "server check accepted a behind checkout"
+else
+	says "$work/one-play.log" "never pulls or writes the checkout" \
+		&& pass "refused behind checkout with guidance" || fail "behind checkout not refused by its check"
+fi
+[ "$(git -C "$one_behind" rev-parse HEAD)" = "$head_before" ] \
+	&& [ "$(cd "$one_behind" && git ls-files -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')" = "$tree_before" ] \
+	&& pass "behind checkout HEAD and contents stayed unchanged" || fail "check mode changed the checkout"
+[ "$(git -C "$one_behind" rev-parse HEAD)" != "$(git -C "$one_checkout" rev-parse HEAD)" ] && pass "behind fixture is genuinely behind the review anchor" || fail "behind fixture is not behind"
+
+echo "== owner-facing sandbox self-test with no token request"
+tok=$(token_requests); regs=$(reg_writes)
+if one -e actions_runner_action=self-test; then pass "self-test exits 0 before registration"; else fail "self-test failed"; fi
+[ "$(token_requests)" = "$tok" ] && pass "self-test requested no short-lived token" || fail "self-test requested token"
+[ "$(reg_writes)" = "$regs" ] && pass "self-test registered no runner" || fail "self-test registered runner"
+selftest_line=$(grep -n '"selftest"' "$one_sim/commands.log" | tail -n 1 | cut -d: -f1 || true)
+[ -n "$selftest_line" ] && pass "self-test launched the sandbox entrypoint" || fail "self-test container not run"
+grep '"selftest"' "$one_sim/commands.log" | grep -q -- '"-i"' && fail "self-test unexpectedly attached stdin" || pass "self-test received no stdin token channel"
+[ -f "$one_root/instances/101/state.img" ] && [ "$(( $(stat -c %s "$one_root/instances/101/state.img") / 1048576 ))" = 4 ] \
+	&& [ "$(( $(stat -c %s "$one_root/instances/101/work.img") / 1048576 ))" = 16 ] \
+	&& [ "$(( $(stat -c %s "$one_root/instances/101/logs.img") / 1048576 ))" = 4 ] \
+	&& [ "$(( $(stat -c %s "$one_root/caches/101.img") / 1048576 ))" = 8 ] \
+	&& pass "state/work/log/cache loop images have the configured sizes" || fail "loop image sizes wrong"
+[ "$(var "$one_sim" 'len(f["users"])')" = 2 ] && pass "self-test created only the sandbox identities, no registration" || fail "self-test users: $(var "$one_sim" 'len(f["users"])')"
+
 # ── 2. first install on one, verbose transcript, re-run ──────────────────────
 echo "== first install on one (a -vv transcript is searched for secrets)"
 if play_machine_verbose one playbooks/server-actions-runners.yml one-play-verbose.log; then
@@ -350,14 +468,53 @@ labels_one=$(repo_runner acme/private-a compute-one-101 | python3 -I -c 'import 
 [ "$(var "$one_sim" 'len(f["users"])')" = 2 ] && pass "two dedicated unprivileged runner users created" || fail "users: $(var "$one_sim" 'len(f["users"])')"
 [ "$(var "$one_sim" 'sorted(k for k,v in f["transient"].items() if v["slice"]=="actions-runners.slice")')" = "['infra-actions-runner-101.service', 'infra-actions-runner-102.service']" ] \
 	&& pass "both instances launched as transient units in the shared slice" || fail "transient units missing"
-[ "$(var "$one_sim" 'sum(1 for k in f["mounts"])')" = 6 ] && pass "work/log/cache images mounted per instance" || fail "mounts: $(var "$one_sim" 'f["mounts"]')"
+[ "$(var "$one_sim" 'sum(1 for k in f["mounts"])')" = 8 ] && pass "state/work/log/cache images mounted per instance" || fail "mounts: $(var "$one_sim" 'f["mounts"]')"
+grep '"cmd": ".*podman"' "$one_sim/commands.log" | grep '"config"' | grep -q '"run", "-i"' \
+	&& pass "registration launch passes -i for stdin" || fail "registration launch lacks -i"
+python3 -I - "$one_sim/commands.log" <<'PY' && pass "selftest ran before every registration in apply" || fail "selftest missing before registration"
+import json, sys
+ev = [json.loads(l) for l in open(sys.argv[1])]
+modes = []
+for e in ev:
+    if not e["cmd"].endswith("podman"):
+        continue
+    a = e["argv"]
+    if "run" not in a:
+        continue
+    for idx, x in enumerate(a):
+        if x.startswith("infra-actions-runner-base:"):
+            modes.append(a[idx + 1] if idx + 1 < len(a) else "")
+            break
+first_config = modes.index("config") if "config" in modes else -1
+if first_config < 0 or "selftest" not in modes[:first_config]:
+    raise SystemExit(1)
+PY
+python3 -I - "$one_sim/commands.log" <<'PY' && pass "instance launch mounts state/work/log/cache explicitly" || fail "nested mounts not explicit"
+import json, sys
+for line in open(sys.argv[1]):
+    e = json.loads(line)
+    if not e["cmd"].endswith("podman") or "run" not in e["argv"]:
+        continue
+    a = e["argv"]
+    if "config" not in a:
+        continue
+    joined = " ".join(a)
+    for dest in ("/runner", "/runner/_work", "/runner/_diag", "/runner-cache"):
+        if f"destination={dest}" not in joined:
+            raise SystemExit(1)
+    if "--mount" not in a:
+        raise SystemExit(1)
+    break
+PY
 [ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["enabled"] and f["services"]["infra-actions-runners.service"]["active"]')" = True ] \
 	&& pass "runner supervisor enabled and active" || fail "service not enabled/active"
 [ "$(python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(len(s["instances"]), len(s["caches"]))' "$one_root/state.json")" = "2 2" ] \
 	&& pass "state records two instances and two caches, with no secrets" || fail "bad state"
 grep -qE 'sim-admin-token|SIMTOKEN|sim-runner-credential' "$one_root/state.json" && fail "state contains a secret marker" || pass "state has no secrets"
-[ "$(test -f "$one_root/instances/101/runner/.credentials" && stat -c '%a' "$one_root/instances/101/runner/.credentials")" = 600 ] \
-	&& pass "runner credential file is 0600" || fail "credential mode wrong"
+[ "$(test -f "$one_root/instances/101/config/.credentials" && stat -c '%a' "$one_root/instances/101/config/.credentials")" = 600 ] \
+	&& pass "runner credential file is 0600 in the separate host config dir" || fail "credential mode wrong"
+! grep -q 'acme/private' "$one_root/state.json" \
+	&& pass "state holds no private repository names" || fail "private repository name persisted"
 calls_before=$(calls "$one_sim" podman 'config')
 systemd_before=$(calls "$one_sim" systemd-run '')
 tok_before=$(token_requests)
@@ -396,7 +553,7 @@ if g14; then pass "g14 first install exits 0"; else fail "g14 first install fail
 	&& pass "one per (repository, machine), distinct across both machines" || fail "runner names: $(runner_names)"
 labels_g14=$(repo_runner acme/private-b compute-g14-102 | python3 -I -c 'import json,sys; print(",".join(sorted(json.load(sys.stdin).get("labels", []))))')
 [ "$labels_g14" = "Linux,X64,compute,g14,self-hosted" ] && pass "g14 runner carries X64 and compute,g14 labels" || fail "g14 labels: $labels_g14"
-[ "$(var "$g14_sim" 'sum(1 for k,v in f["mounts"].items() if "g14-root" in k)')" = 6 ] && pass "g14 images mounted per instance" || fail "g14 mounts missing"
+[ "$(var "$g14_sim" 'sum(1 for k,v in f["mounts"].items() if "g14-root" in k)')" = 8 ] && pass "g14 images mounted per instance" || fail "g14 mounts missing"
 g14_calls=$(calls "$g14_sim" podman 'config'); g14_systemd=$(calls "$g14_sim" systemd-run '')
 if g14; then pass "g14 unchanged re-run exits 0"; else fail "g14 unchanged re-run failed"; fi
 [ "$(token_requests)" = 4 ] && [ "$(calls "$g14_sim" podman 'config')" = "$g14_calls" ] && [ "$(calls "$g14_sim" systemd-run '')" = "$g14_systemd" ] \
@@ -442,29 +599,29 @@ if one; then pass "install repaired stale local registration"; else fail "stale 
 	&& pass "stale local repair re-registered the runner" || fail "runner not re-registered"
 # partial local (config incomplete, remote absent)
 control '{"action":"delete_runner","repo":"acme/private-b","name":"compute-one-102"}'
-rm -f "$one_root/instances/102/runner/.runner" "$one_root/instances/102/runner/.credentials"
-: > "$one_root/instances/102/runner/.credentials"
+rm -f "$one_root/instances/102/config/.runner" "$one_root/instances/102/config/.credentials"
+: > "$one_root/instances/102/config/.credentials"
 tok=$(token_requests)
 if one; then pass "install repaired partial local registration"; else fail "partial local repair failed"; fi
 [ "$(token_requests)" = "$((tok + 1))" ] && pass "partial local repair requested one token" || fail "partial repair tokens"
 # partial local while remote still exists -> refusal
-cp "$one_root/instances/102/runner/.runner" "$work/runner102.saved"
-rm "$one_root/instances/102/runner/.runner"
+cp "$one_root/instances/102/config/.runner" "$work/runner102.saved"
+rm "$one_root/instances/102/config/.runner"
 tok=$(token_requests)
 if one; then fail "accepted partial local with a remote runner"; else
 	says "$work/one-play.log" "partial local registration and a remote runner" && pass "refused interrupted registration with ambiguous remote state" || fail "ambiguous partial not refused by its check"
 fi
 [ "$(token_requests)" = "$tok" ] && pass "ambiguous partial requested no token" || fail "ambiguous partial requested token"
-cp "$work/runner102.saved" "$one_root/instances/102/runner/.runner"
+cp "$work/runner102.saved" "$one_root/instances/102/config/.runner"
 # remote exists, no local registration at all
-cp "$one_root/instances/102/runner/.runner" "$work/runner102.saved"
-cp "$one_root/instances/102/runner/.credentials" "$work/cred102.saved"
-rm -f "$one_root/instances/102/runner/.runner" "$one_root/instances/102/runner/.credentials"
+cp "$one_root/instances/102/config/.runner" "$work/runner102.saved"
+cp "$one_root/instances/102/config/.credentials" "$work/cred102.saved"
+rm -f "$one_root/instances/102/config/.runner" "$one_root/instances/102/config/.credentials"
 if one; then fail "replaced a remote-only runner blindly"; else
 	says "$work/one-play.log" "exists but this host has no local registration" && pass "refused stale remote with no local state" || fail "remote-only not refused"
 fi
-cp "$work/runner102.saved" "$one_root/instances/102/runner/.runner"
-cp "$work/cred102.saved" "$one_root/instances/102/runner/.credentials"
+cp "$work/runner102.saved" "$one_root/instances/102/config/.runner"
+cp "$work/cred102.saved" "$one_root/instances/102/config/.credentials"
 
 # ── 6. busy host and refused update ──────────────────────────────────────────
 echo "== busy host refusals and status"
@@ -488,8 +645,21 @@ says "$work/one-play.log" "repo id 101" && says "$work/one-play.log" "cache=" &&
 control '{"action":"set_runner","repo":"acme/private-a","name":"compute-one-101","busy":false,"status":"online"}'
 
 # ── 7. update, unchanged update, failed checksum ─────────────────────────────
-echo "== update to 2.339.2, unchanged update, failed checksum"
+echo "== update failure does not record the failed instance as updated"
 tok=$(token_requests); regs=$(reg_writes)
+if (export SIM_FAIL_START_UNITS=infra-actions-runner-102.service; \
+	one -e actions_runner_action=update -e actions_runner_version=2.339.2 \
+	-e actions_runner_sha256_arm64="$arm2" -e actions_runner_sha256_x64="$x642"); then
+	fail "update accepted an inactive second instance"
+else
+	says "$work/one-play.log" "did not become active" && pass "update failed on inactive second instance" || fail "failed update not named"
+fi
+read ver101 ver102 <<<"$(python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(s["instances"]["101"]["runner_version"], s["instances"]["102"]["runner_version"])' "$one_root/state.json")"
+[ "$ver101" = 2.339.2 ] && [ "$ver102" = 2.339.1 ] \
+	&& pass "only confirmed update (101) recorded as applied; failed 102 stayed old" || fail "state after failed update: 101=$ver101 102=$ver102"
+[ "$(runner_names)" = "['compute-g14-101', 'compute-g14-102', 'compute-one-101', 'compute-one-102']" ] \
+	&& pass "failed update left both registrations intact" || fail "failed update changed remote state: $(runner_names)"
+echo "== update to 2.339.2 on the remaining instance, unchanged update, failed checksum"
 if one -e actions_runner_action=update -e actions_runner_version=2.339.2 -e actions_runner_sha256_arm64="$arm2" -e actions_runner_sha256_x64="$x642"; then
 	pass "update to 2.339.2 exits 0"
 else
@@ -499,7 +669,7 @@ fi
 [ "$(python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(all(i["runner_version"]=="2.339.2" for i in s["instances"].values()))' "$one_root/state.json")" = True ] \
 	&& pass "state records the updated version" || fail "state version not updated"
 [ "$(token_requests)" = "$tok" ] && pass "update requested no registration token" || fail "update requested token"
-says "$work/one-play.log" "restart runner instance" && pass "update restarted idle instances" || fail "update did not restart"
+says "$work/one-play.log" "start runner instance" && pass "update restarted the remaining idle instance" || fail "update did not restart"
 tok2=$(token_requests)
 if one -e actions_runner_action=update -e actions_runner_version=2.339.2 -e actions_runner_sha256_arm64="$arm2" -e actions_runner_sha256_x64="$x642"; then
 	pass "unchanged update exits 0"
@@ -565,7 +735,7 @@ leaks "$work/one-play-verbose.log"
 [ "$(token_requests)" = "$((tok + 2))" ] && pass "unregister requested two removal tokens" || fail "unregister tokens: $(token_requests)"
 [ "$(rem_writes)" = 2 ] && pass "two remote runners removed" || fail "removal writes: $(rem_writes)"
 [ "$(runner_names)" = "['compute-g14-101', 'compute-g14-102']" ] && pass "one's remote runners gone; g14's untouched" || fail "remote after unregister: $(runner_names)"
-[ ! -e "$one_root/instances/101/runner/.runner" ] && pass "local registration credentials removed" || fail "local registration left"
+[ ! -e "$one_root/instances/101/config/.runner" ] && pass "local registration credentials removed" || fail "local registration left"
 [ -e "$one_root/caches/101.img" ] && pass "unregister kept cache image for explicit purge" || fail "unregister deleted cache"
 tok=$(token_requests)
 if one -e actions_runner_action=unregister; then pass "second unregister is a no-op"; else fail "second unregister failed"; fi
@@ -582,6 +752,36 @@ fi
 if one -e actions_runner_action=purge-cache; then pass "explicit cache purge exits 0"; else fail "purge-cache failed"; fi
 [ ! -e "$one_root/caches/101.img" ] && [ ! -e "$one_root/caches/102.img" ] && [ ! -e "$one_root/caches/101" ] && pass "cache images and mountpoints purged" || fail "cache remains"
 [ "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["caches"]))' "$one_root/state.json")" = 0 ] && pass "state cache registry empty after purge" || fail "state cache registry not empty"
+
+echo "== failed second registration persists only confirmed progress"
+control '{"action":"refuse_config","message":"simulated second registration failure","name":"compute-one-102"}'
+tok=$(token_requests); regs=$(reg_writes)
+if one; then
+	fail "install succeeded despite second registration failure"
+else
+	says "$work/one-play.log" "simulated second registration failure" && pass "second registration failed as injected" || fail "second registration failure not shown"
+fi
+[ "$(repo_runner acme/private-a compute-one-101 | python3 -I -c 'import json,sys; print(bool(json.load(sys.stdin)))')" = True ] \
+	&& pass "first repository registered before the failure" || fail "first repository missing after failure"
+[ ! -e "$one_root/instances/102/config/.runner" ] && pass "second repository has no local registration" || fail "failed second registration wrote local config"
+python3 -I - "$one_root/state.json" <<'PY' && pass "state records only the confirmed registration" || fail "state got ahead of execution"
+import json, sys
+s = json.load(open(sys.argv[1]))
+i101 = s["instances"].get("101", {})
+i102 = s["instances"].get("102", {})
+if i101.get("registered") is not True:
+    raise SystemExit(1)
+if i102.get("registered") is True:
+    raise SystemExit(1)
+PY
+one101_id=$(state | python3 -I -c 'import json,sys; s=json.load(sys.stdin); print(s["repos"]["acme/private-a"]["runners"]["compute-one-101"]["id"])')
+control '{"action":"refuse_config","message":null,"name":null}'
+tok=$(token_requests); regs=$(reg_writes)
+if one; then pass "install after cleared failure reconciles"; else fail "recovery install failed"; fi
+[ "$(token_requests)" = "$((tok + 1))" ] && pass "recovery requested only the missing repository token" || fail "recovery tokens: $(token_requests)"
+[ "$(reg_writes)" = "$((regs + 1))" ] && pass "recovery registered only the second repository" || fail "recovery registration writes: $(reg_writes)"
+[ "$(state | python3 -I -c 'import json,sys; s=json.load(sys.stdin); print(s["repos"]["acme/private-a"]["runners"]["compute-one-101"]["id"])')" = "$one101_id" ] \
+	&& pass "recovery did not replace the first registration" || fail "recovery replaced first registration"
 
 echo
 echo "command logs searched for secret markers:"

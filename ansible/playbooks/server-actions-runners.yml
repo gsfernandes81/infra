@@ -14,7 +14,8 @@
 # docs/github-actions-runners.md and ansible/group_vars/all.yml. The generic lifecycle
 # lives in _actions-runner.yml, shared with client-laptop-actions-runner.yml (g14).
 # --check does preflight, reads remote state and prints the plan; it requests no token
-# and changes nothing on one.
+# and changes nothing on one. The host checkout is checked read-only on every run and
+# never pulled by this play: a behind or dirty checkout is refused with guidance.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: _assert-inventory.yml
@@ -51,13 +52,13 @@
         anchor_paths: [bin/, ansible/playbooks/files/actions-runner/]
         anchor_untouched: Nothing was changed on one.
 
-    - name: Pull one's checkout and check it is the reviewed commit
-      ansible.builtin.import_tasks: _sync-host-checkout.yml
+    - name: Check one's checkout is clean and at the reviewed commit, without pulling
+      ansible.builtin.import_tasks: _check-host-checkout.yml
       vars:
-        sync_host: "{{ inventory_hostname }}"
-        sync_paths: [bin/, ansible/playbooks/files/actions-runner/]
+        check_host: "{{ inventory_hostname }}"
+        check_paths: [bin/, ansible/playbooks/files/actions-runner/]
         anchor_head: "{{ anchor_head_raw.stdout | trim }}"
-        sync_untouched: Nothing was changed on one.
+        check_untouched: Nothing was changed on one.
 
     - name: Run the shared runner lifecycle against one
       ansible.builtin.import_tasks: _actions-runner.yml

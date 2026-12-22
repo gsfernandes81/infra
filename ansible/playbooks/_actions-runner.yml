@@ -13,8 +13,8 @@
 # Expects:
 #   runner_platform      one | g14
 #   runner_repo_root     checkout root on the target (for bin/actions-runner)
-#   actions_runner_action  install (default), update, status, start, stop, enable,
-#                          disable, unregister, remove, purge-cache
+#   actions_runner_action  install (default), update, self-test, status, start, stop,
+#                          enable, disable, unregister, remove, purge-cache
 # Optional per-run overrides:
 #   actions_runner_repo_id, actions_runner_sysroot, actions_runner_arch_override,
 #   actions_runner_stub, actions_runner_become
@@ -51,6 +51,7 @@
         cpu_quota: "{{ actions_runner_cpu_quota | default('') }}"
         tasks_max: "{{ actions_runner_tasks_max | default('') }}"
       cache_size_mb: "{{ actions_runner_cache_size_mb | int }}"
+      state_size_mb: "{{ actions_runner_state_size_mb | int }}"
       work_size_mb: "{{ actions_runner_work_size_mb | int }}"
       log_size_mb: "{{ actions_runner_log_size_mb | int }}"
   no_log: true

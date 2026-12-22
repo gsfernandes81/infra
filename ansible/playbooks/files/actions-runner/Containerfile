@@ -9,7 +9,7 @@ FROM ${BASE_IMAGE}
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      bash ca-certificates coreutils curl git jq tar gzip xz-utils unzip python3 \
+      bash ca-certificates coreutils curl git jq mawk tar gzip xz-utils unzip python3 \
       libicu72 libssl3 zlib1g libkrb5-3 liblttng-ust1 libcap2-bin nftables util-linux \
  && rm -rf /var/lib/apt/lists/*
 COPY entrypoint.sh /usr/local/libexec/actions-runner-entrypoint

@@ -1,12 +1,15 @@
 #!/bin/bash
 # Entrypoint of the runner sandbox. Runs as container root, which rootless Podman maps
 # to the registration's dedicated unprivileged host user. Applies the egress filter in
-# this container's own network namespace, drops every capability, and only then starts
-# the official runner. A failed nft rule is fatal: the runner never runs unsandboxed.
+# this container's own network namespace, drops every capability (including NET_ADMIN
+# and the SETPCAP needed to drop the bounding set), verifies all five capability sets
+# are empty, and only then starts the official runner. A failed nft rule or a residual
+# capability is fatal: the runner never runs unsandboxed.
 #
-# A config/remove token arrives on stdin, not in argv or the container environment
-# visible to podman inspect. It is exported only into the runner's environment, which
-# Runner.Listener removes from its environment block during argument parsing.
+# A config/remove token arrives on stdin (the launcher passes -i for those modes only),
+# not in argv or the container environment visible to podman inspect. It is exported
+# only into the runner's environment, which Runner.Listener removes from its
+# environment block during argument parsing.
 set -euo pipefail
 
 mode="${1:-run}"
@@ -55,26 +58,60 @@ apply_egress_rules() {
 		echo "  }"
 		echo "}"
 	} | nft -f -
+	nft list table inet runner_egress >/dev/null
+}
+
+drop_and_run() {
+	local mode="$1"
+	shift
+	exec capsh --drop=all --caps= --inh= --noamb --no-new-privs -- -c '
+		for c in CapInh CapPrm CapEff CapBnd CapAmb; do
+			v=$(awk -v k="$c:" '\''$1 == k { print $2 }'\'' /proc/self/status)
+			if [ "$v" != "0000000000000000" ]; then
+				echo "actions-runner-entrypoint: capability $c remains ($v)" >&2
+				exit 1
+			fi
+		done
+		ctx="$1"; shift
+		case "$ctx" in
+			run)
+				cd /runner && exec ./run.sh
+				;;
+			config)
+				cd /runner && exec ./config.sh --unattended "$@"
+				;;
+			remove)
+				cd /runner && exec ./config.sh remove --unattended "$@"
+				;;
+			selftest)
+				for d in /runner /runner-cache /runner/_work /runner/_diag; do
+					test -d "$d" || { echo "selftest: $d is not a directory" >&2; exit 1; }
+					f="$d/.sandbox-selftest-$$"
+					: > "$f" || { echo "selftest: $d is not writable" >&2; exit 1; }
+					rm -f "$f"
+				done
+				if touch /etc/.sandbox-selftest-$$ 2>/dev/null; then
+					rm -f /etc/.sandbox-selftest-$$
+					echo "selftest: container rootfs is writable" >&2
+					exit 1
+				fi
+				for p in /mnt/c /home/gavin /run/docker.sock /run/podman/podman.sock; do
+					if [ -e "$p" ]; then
+						echo "selftest: forbidden path $p is present" >&2
+						exit 1
+					fi
+				done
+				echo "runner-sandbox-selftest-ok"
+				;;
+			*)
+				exec "$@"
+				;;
+		esac
+	' runner "$mode" "$@"
 }
 
 if [ "$(id -u)" = 0 ]; then
 	apply_egress_rules
-	case "$mode" in
-		run)
-			exec env -u ACTIONS_RUNNER_INPUT_TOKEN capsh --drop=all --caps= --no-new-privs -- \
-				-c 'cd /runner && exec ./run.sh' runner
-			;;
-		config)
-			exec capsh --drop=all --caps= --no-new-privs -- \
-				-c 'cd /runner && exec ./config.sh --unattended "$@"' runner "$@"
-			;;
-		remove)
-			exec capsh --drop=all --caps= --no-new-privs -- \
-				-c 'cd /runner && exec ./config.sh remove --unattended "$@"' runner "$@"
-			;;
-		*)
-			exec capsh --drop=all --caps= --no-new-privs -- "$@"
-			;;
-	esac
+	drop_and_run "$mode" "$@"
 fi
 exec "$@"
