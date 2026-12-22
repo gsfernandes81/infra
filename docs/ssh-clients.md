@@ -83,7 +83,7 @@ A new client runs `client-home-ssh-config.yml`. If the policy exists, its token 
 
 ### The jump rules, and what they depend on
 
-`ProxyJump` since 2026-08-23: every host sets `AllowTcpForwarding yes` with `PermitOpen` scoped to exactly the fleet's LAN addresses on port 22 (`hosts/*/system/sshd-infra.conf` on the Alpine copies, `hosts/*/leap/system/sshd-infra.conf` on the Leap ones). Verified live in both directions on `zero`, `one` and `two`, and with a negative test that a destination outside the list is refused.
+`ProxyJump` since 2026-08-23: every host sets `AllowTcpForwarding yes` with `PermitOpen` scoped to exactly the fleet's LAN addresses on port 22 (`hosts/two/system/sshd-infra.conf` on Alpine, `hosts/*/leap/system/sshd-infra.conf` on the Leap hosts). Verified live in both directions on `zero`, `one` and `two`, and with a negative test that a destination outside the list is refused.
 
 **If that drop-in is ever removed**, `ProxyJump` fails with *administratively prohibited* and these revert to `ProxyCommand ssh <host> nc %h %p`, which uses a session channel the setting does not govern. That is what they were until that date, and it works with no server-side change at all. Worth knowing during a rescue.
 

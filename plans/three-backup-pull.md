@@ -14,7 +14,7 @@ Its change list, for the layout of 2026-11-20: `lb_layout` accepts only top-leve
 
 ## The alert
 
-Deferred by the owner to a fleet-wide dead man's switch, designed separately (`docs/decisions.md` § *`zero`'s backup is pulled by rsync from snapshots*; the phase table of `docs/management-plane.md`). Until then nothing alerts when the pull stops. `backup-age-check` and `server-store-backup-ntfy-url.yml` stay in the tree, marked not used, for that design.
+Deferred by the owner to a fleet-wide dead man's switch, designed separately (`docs/decisions.md` § *`zero`'s backup is pulled by rsync from snapshots*; the phase table of `docs/management-plane.md`). Until then nothing alerts when the pull stops. `server-store-backup-ntfy-url.yml` stays in the tree, marked not used, for that design; `backup-age-check` went with the Alpine card.
 
 The topic's URL is stored on `zero`, in `/var/lib/backup-alert` since 2026-11-20 (`docs/decisions.md` § *The backup's names and layout on `three`*). If that design wants a new one, the play stores it:
 

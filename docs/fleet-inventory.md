@@ -25,7 +25,7 @@ Asked this run: zero, one, two, three.
 ## `zero`
 
 SL-Micro 16.1 · kernel 6.12.0-160100.9-default
-<!-- No arch or RAM here: hosts/<host>/system/hardware.md owns what does not change,
+<!-- No arch or RAM here: hosts/<host>/hardware.md owns what does not change,
      this file owns what does. Reporting both in two formats is what started this. -->
 
 ### Containers
@@ -144,7 +144,7 @@ Filesystem `813c830a-0892-41e8-b39b-32d661c79e2c`, listed through `/media/immich
 ## `one`
 
 SL-Micro 16.1 · kernel 6.12.0-160100.9-default
-<!-- No arch or RAM here: hosts/<host>/system/hardware.md owns what does not change,
+<!-- No arch or RAM here: hosts/<host>/hardware.md owns what does not change,
      this file owns what does. Reporting both in two formats is what started this. -->
 
 ### Containers
@@ -309,7 +309,7 @@ Filesystem `adc3a286-d7c1-4fef-885f-b3ca6f790a86`, listed through `/media/calibr
 ## `two`
 
 Alpine 3.24.4 · kernel 6.18.60-0-rpi
-<!-- No arch or RAM here: hosts/<host>/system/hardware.md owns what does not change,
+<!-- No arch or RAM here: hosts/<host>/hardware.md owns what does not change,
      this file owns what does. Reporting both in two formats is what started this. -->
 
 ### Containers
@@ -335,7 +335,7 @@ No btrfs filesystem mounted.
 ## `three`
 
 SL-Micro 16.1 · kernel 6.12.0-160100.9-default
-<!-- No arch or RAM here: hosts/<host>/system/hardware.md owns what does not change,
+<!-- No arch or RAM here: hosts/<host>/hardware.md owns what does not change,
      this file owns what does. Reporting both in two formats is what started this. -->
 
 ### Containers
