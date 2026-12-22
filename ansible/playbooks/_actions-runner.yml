@@ -1,0 +1,373 @@
+---
+# SHARED TASKS, NOT A PLAY — imported by server-actions-runners.yml (one, over ssh)
+# and client-laptop-actions-runner.yml (the WSL laptop g14, locally). The play that
+# imports this has already asserted its platform and reviewed the checkout.
+#
+# The control node holds the admin token and untracked allowlist; the target only
+# receives a JSON context on stdin for preflight/plan/apply. No token is ever placed
+# in argv or a persistent file; registration/removal tokens are fetched by
+# bin/actions-runner-admin only when the plan says one is needed, and handed to apply
+# on stdin under no_log. --check stops after plan; no token request, file write or
+# remote mutation happens in check mode.
+#
+# Expects:
+#   runner_platform      one | g14
+#   runner_repo_root     checkout root on the target (for bin/actions-runner)
+#   actions_runner_action  install (default), update, status, start, stop, enable,
+#                          disable, unregister, remove, purge-cache
+# Optional per-run overrides:
+#   actions_runner_repo_id, actions_runner_sysroot, actions_runner_arch_override,
+#   actions_runner_stub, actions_runner_become
+
+- name: Check no runner admin token was passed in variables
+  ansible.builtin.assert:
+    that: actions_runner_admin_token is not defined
+    fail_msg: >-
+      actions_runner_admin_token was passed as a variable. The token is read from
+      {{ actions_runner_admin_token_file }} only, never the command line.
+    success_msg: no runner token on the command line
+  run_once: true
+  delegate_to: localhost
+
+- name: Build the shared runner context
+  ansible.builtin.set_fact:
+    runner_common_ctx:
+      platform: "{{ runner_platform }}"
+      sysroot: "{{ actions_runner_sysroot | default('/') }}"
+      arch_override: "{{ actions_runner_arch_override | default('') }}"
+      stub: "{{ actions_runner_stub | default(false) | bool }}"
+      root: "{{ actions_runner_root }}"
+      runtime_root: "{{ actions_runner_runtime_root }}"
+      libexec: "{{ actions_runner_libexec }}"
+      systemd_dir: "{{ actions_runner_systemd_dir }}"
+      assets_dir: "{{ runner_repo_root }}/ansible/playbooks/files/actions-runner"
+      runner_version: "{{ actions_runner_version }}"
+      runner_sha256_arm64: "{{ actions_runner_sha256_arm64 }}"
+      runner_sha256_x64: "{{ actions_runner_sha256_x64 }}"
+      download_base: "{{ actions_runner_download_base }}"
+      base_image: "{{ actions_runner_base_image }}"
+      limits:
+        memory_max: "{{ actions_runner_memory_max | default('') }}"
+        cpu_quota: "{{ actions_runner_cpu_quota | default('') }}"
+        tasks_max: "{{ actions_runner_tasks_max | default('') }}"
+      cache_size_mb: "{{ actions_runner_cache_size_mb | int }}"
+      work_size_mb: "{{ actions_runner_work_size_mb | int }}"
+      log_size_mb: "{{ actions_runner_log_size_mb | int }}"
+  no_log: true
+
+- name: Preflight the runner host
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ runner_repo_root }}/bin/actions-runner"
+      - preflight
+    stdin: "{{ runner_common_ctx | to_json }}"
+  become: "{{ actions_runner_become | default(true) }}"
+  check_mode: false
+  changed_when: false
+  diff: false
+  register: runner_preflight_res
+
+- name: Read the allowlist file on the control node
+  ansible.builtin.stat:
+    path: "{{ actions_runner_repos_file }}"
+  register: runner_repos_file
+  delegate_to: localhost
+  run_once: true
+  become: false
+  check_mode: false
+
+- name: "If no allowlist: print how to configure runners"
+  ansible.builtin.debug:
+    msg: "{{ actions_runner_config_howto }}"
+  changed_when: true
+  run_once: true
+  when: not runner_repos_file.stat.exists
+
+- name: Check the runner allowlist file exists
+  ansible.builtin.assert:
+    that: runner_repos_file.stat.exists
+    fail_msg: "no runner allowlist file; the instructions are above"
+    success_msg: runner allowlist present
+  run_once: true
+
+- name: Read the runner admin token file metadata
+  ansible.builtin.stat:
+    path: "{{ actions_runner_admin_token_file }}"
+  register: runner_token_file
+  delegate_to: localhost
+  run_once: true
+  become: false
+  check_mode: false
+
+- name: "If no admin token: print how to create one"
+  ansible.builtin.debug:
+    msg: "{{ actions_runner_config_howto }}"
+  changed_when: true
+  run_once: true
+  when: not runner_token_file.stat.exists
+
+- name: Check the runner admin token file exists
+  ansible.builtin.assert:
+    that: runner_token_file.stat.exists
+    fail_msg: "no runner admin token file; the instructions are above"
+    success_msg: runner admin token file present
+  run_once: true
+
+- name: Check only the owner can read the admin token
+  ansible.builtin.assert:
+    that: runner_token_file.stat.mode in ['0600', '0400']
+    fail_msg: >-
+      {{ actions_runner_admin_token_file }} is mode
+      {{ runner_token_file.stat.mode }}; chmod 600 it. It can manage runners on every
+      allowlisted repository.
+    success_msg: "admin token file is mode {{ runner_token_file.stat.mode }}"
+  run_once: true
+
+- name: Validate the repository allowlist
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ control_checkout }}/bin/actions-runner-admin"
+      - "--api-url"
+      - "{{ actions_runner_api_url | default('https://api.github.com') }}"
+      - validate-config
+      - --config
+      - "{{ actions_runner_repos_file }}"
+  delegate_to: localhost
+  run_once: true
+  become: false
+  check_mode: false
+  changed_when: false
+  no_log: true
+  diff: false
+  failed_when: false
+  register: runner_config_res
+
+- name: Print why the allowlist was refused
+  ansible.builtin.debug:
+    msg: "{{ runner_config_res.stderr | default('') }}"
+  changed_when: true
+  run_once: true
+  when: runner_config_res.rc | default(1) != 0
+
+- name: Check the repository allowlist is valid
+  ansible.builtin.assert:
+    that: runner_config_res.rc | default(1) == 0
+    fail_msg: "the runner allowlist was refused; the reason is above. Nothing was changed."
+    success_msg: "allowlist validated"
+  run_once: true
+
+- name: Note the configured repositories
+  ansible.builtin.set_fact:
+    runner_repos: "{{ (runner_config_res.stdout | from_json).repositories }}"
+  no_log: true
+
+- name: Read remote runner state from GitHub
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ control_checkout }}/bin/actions-runner-admin"
+      - "--api-url"
+      - "{{ actions_runner_api_url | default('https://api.github.com') }}"
+      - state
+      - --config
+      - "{{ actions_runner_repos_file }}"
+      - --token-file
+      - "{{ actions_runner_admin_token_file }}"
+      - --machine
+      - "{{ runner_platform }}"
+  delegate_to: localhost
+  run_once: true
+  become: false
+  check_mode: false
+  changed_when: false
+  no_log: true
+  diff: false
+  failed_when: false
+  register: runner_state_res
+
+- name: Print why GitHub state could not be read
+  ansible.builtin.debug:
+    msg: "{{ runner_state_res.stderr | default('') }}"
+  changed_when: true
+  run_once: true
+  when: runner_state_res.rc | default(1) != 0
+
+- name: Check GitHub accepted the token and private repositories
+  ansible.builtin.assert:
+    that: runner_state_res.rc | default(1) == 0
+    fail_msg: >-
+      GitHub state could not be read for the allowlisted repositories; the reason is
+      above. Public, unlisted, mismatched-id or busy/ambiguous state is refused before
+      any change. Nothing was changed.
+    success_msg: "remote runner state read"
+  run_once: true
+
+- name: Note remote runner state
+  ansible.builtin.set_fact:
+    runner_remote: "{{ runner_state_res.stdout | from_json }}"
+  no_log: true
+
+- name: Note the runner operation and context
+  ansible.builtin.set_fact:
+    runner_context: >-
+      {{ runner_common_ctx | combine({
+           'operation': actions_runner_action | default('install'),
+           'repo_id': (actions_runner_repo_id | default('')) | string,
+           'repos': runner_repos,
+           'remote': runner_remote,
+           'tokens': {}
+         }) }}
+  no_log: true
+
+- name: Plan the runner operation without changing anything
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ runner_repo_root }}/bin/actions-runner"
+      - plan
+    stdin: "{{ runner_context | to_json }}"
+  become: "{{ actions_runner_become | default(true) }}"
+  check_mode: false
+  changed_when: false
+  no_log: true
+  diff: false
+  failed_when: false
+  register: runner_plan_res
+
+- name: Print why the runner plan was refused
+  ansible.builtin.debug:
+    msg: "{{ runner_plan_res.stderr | default('') }}"
+  changed_when: true
+  when: runner_plan_res.rc | default(1) != 0
+
+- name: Check the runner plan is valid
+  ansible.builtin.assert:
+    that: runner_plan_res.rc | default(1) == 0
+    fail_msg: "the runner plan refused; the reason is above. Nothing was changed."
+    success_msg: "runner plan is valid"
+  run_once: true
+
+- name: Note the runner plan
+  ansible.builtin.set_fact:
+    runner_plan: "{{ runner_plan_res.stdout | from_json }}"
+  no_log: true
+
+- name: Print the runner plan summary
+  ansible.builtin.debug:
+    msg: "{{ runner_plan.summary | default([]) | join('\n') }}"
+  changed_when: true
+  when:
+    - runner_plan.summary | default([]) | length > 0
+    - ansible_check_mode or (actions_runner_action | default('install')) in ['status'] or (runner_plan.changed | default(false))
+
+- name: Fetch short-lived tokens only when the plan needs them
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ control_checkout }}/bin/actions-runner-admin"
+      - "--api-url"
+      - "{{ actions_runner_api_url | default('https://api.github.com') }}"
+      - token
+      - --config
+      - "{{ actions_runner_repos_file }}"
+      - --token-file
+      - "{{ actions_runner_admin_token_file }}"
+      - --repo-id
+      - "{{ item.repo_id }}"
+      - --kind
+      - "{{ item.kind }}"
+  delegate_to: localhost
+  run_once: true
+  become: false
+  check_mode: false
+  changed_when: false
+  no_log: true
+  diff: false
+  failed_when: false
+  loop: "{{ runner_plan.needs_tokens | default([]) }}"
+  loop_control:
+    label: "repo {{ item.repo_id }} {{ item.kind }}"
+  register: runner_token_results
+  when:
+    - not ansible_check_mode
+    - (actions_runner_action | default('install')) != 'status'
+    - (runner_plan.needs_tokens | default([])) | length > 0
+
+- name: Print why a short-lived token was refused
+  ansible.builtin.debug:
+    msg: "{{ item.item | default(item) | to_json }}: {{ item.stderr | default('') }}"
+  changed_when: true
+  run_once: true
+  when:
+    - runner_token_results.results is defined
+    - item.rc | default(1) != 0
+  loop: "{{ runner_token_results.results | default([]) }}"
+  loop_control:
+    label: "repo {{ item.item.repo_id | default('?') }}"
+
+- name: Check every needed short-lived token was obtained
+  ansible.builtin.assert:
+    that: >-
+      (runner_token_results.results | default([])
+       | selectattr('rc', 'defined') | rejectattr('rc', 'equalto', 0) | list | length) == 0
+    fail_msg: "a short-lived runner token could not be obtained; the reason is above. Nothing was changed."
+    success_msg: "short-lived tokens obtained"
+  run_once: true
+  when:
+    - not ansible_check_mode
+    - (actions_runner_action | default('install')) != 'status'
+    - (runner_plan.needs_tokens | default([])) | length > 0
+
+- name: Collect short-lived tokens into one secret map
+  ansible.builtin.set_fact:
+    runner_apply_tokens: >-
+      {{ runner_apply_tokens | default({}) | combine({
+           item.item.repo_id: ((runner_apply_tokens | default({})).get(item.item.repo_id, {})
+             | combine({item.item.kind: item.stdout | trim}))
+         }) }}
+  no_log: true
+  loop: "{{ runner_token_results.results | default([]) }}"
+  loop_control:
+    label: "repo {{ item.item.repo_id }} {{ item.item.kind }}"
+  when:
+    - item.rc | default(1) == 0
+    - not ansible_check_mode
+
+- name: Apply the runner plan
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ runner_repo_root }}/bin/actions-runner"
+      - apply
+    stdin: >-
+      {{ runner_context | combine({'tokens': runner_apply_tokens | default({})}) | to_json }}
+  become: "{{ actions_runner_become | default(true) }}"
+  check_mode: false
+  changed_when: (runner_plan.changed | default(false))
+  no_log: true
+  diff: false
+  failed_when: false
+  register: runner_apply_res
+  when:
+    - not ansible_check_mode
+    - (actions_runner_action | default('install')) != 'status'
+
+- name: Print why the runner apply was refused
+  ansible.builtin.debug:
+    msg: "{{ runner_apply_res.stderr | default('') }}"
+  changed_when: true
+  when:
+    - not ansible_check_mode
+    - (actions_runner_action | default('install')) != 'status'
+    - runner_apply_res.rc | default(1) != 0
+
+- name: Check the runner apply succeeded
+  ansible.builtin.assert:
+    that: runner_apply_res.rc | default(1) == 0
+    fail_msg: "the runner apply refused; the reason is above."
+    success_msg: "runner apply completed"
+  when:
+    - not ansible_check_mode
+    - (actions_runner_action | default('install')) != 'status'

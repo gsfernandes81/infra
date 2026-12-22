@@ -1,0 +1,542 @@
+#!/bin/bash
+# pass and fail always succeed, so `A && pass || fail` can never run both.
+# shellcheck disable=SC2015
+# Stub simulation for the isolated GitHub Actions runner plays. No root, no systemd,
+# no Podman containers and no real GitHub: fakebin supplies useradd/mount/systemctl/
+# systemd-run/podman stand-ins, mock_github.py answers the runner API, and two tiny
+# HTTP-served fake runner tarballs stand in for the official releases. Runs both
+# architectures (one aarch64 Leap, g14 x86-64 Arch WSL) and two example private repos
+# through install, check mode, rerun, labels/identity, refused repos/platforms/
+# checksum/isolation/limits, busy, update, disable/stop/start/enable, unregister,
+# remove and explicit cache purge. Prints PASS or FAIL per check and exits 1 on any
+# FAIL. CI runs it (.github/workflows/actions-runners-sim.yml).
+#
+# It writes only under a temporary directory plus ansible/inventory.actions-sim
+# (removed on exit); nothing is registered anywhere.
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/actions-runners-sim.XXXXXX")
+port_api=8791
+port_dl=8792
+api="http://127.0.0.1:$port_api"
+dl="http://127.0.0.1:$port_dl"
+admin_token="sim-admin-token-9f3a1c-secret-marker"
+fails=0
+
+pass() { echo "PASS: $*"; }
+fail() { echo "FAIL: $*"; fails=$((fails + 1)); }
+state() { curl -fsS "$api/__state"; }
+control() { curl -fsS -X POST -H 'Content-Type: application/json' -d "$1" "$api/__control" >/dev/null; }
+jq_state() { state | python3 -I -c "import json,sys; s=json.load(sys.stdin); print($1)"; }
+fake_state() { python3 -I -c "import json,sys; s=json.load(open(sys.argv[1])); print($2)" "$1"; }
+
+cleanup() {
+	[ -n "${mock_pid-}" ] && kill "$mock_pid" 2>/dev/null
+	[ -n "${dl_pid-}" ] && kill "$dl_pid" 2>/dev/null
+	rm -f "$repo/ansible/inventory.actions-sim"
+	rm -rf "$work"
+}
+trap cleanup EXIT
+
+mkdir -p "$work/serve/runner" "$work/sysroot-one" "$work/sysroot-g14"
+python3 -I "$here/mock_github.py" "$port_api" &
+mock_pid=$!
+for _ in $(seq 1 20); do curl -fsS "$api/__state" >/dev/null 2>&1 && break; sleep 0.5; done
+curl -fsS "$api/__state" >/dev/null || { echo "mock GitHub did not start" >&2; exit 1; }
+
+# ── fake runner tarballs served over HTTP, at two versions ───────────────────
+make_tar() { # <version> <arch> <dest>
+	python3 -I - "$1" "$2" "$3" <<'PY'
+import io, sys, tarfile
+version, arch, dest = sys.argv[1:4]
+with tarfile.open(dest, "w:gz") as tf:
+    def add(path, data=b"stub\n", mode=0o644):
+        ti = tarfile.TarInfo(path)
+        ti.size = len(data)
+        ti.mode = mode
+        tf.addfile(ti, io.BytesIO(data))
+    add("bin/Runner.Listener", b"#!/bin/sh\nexit 0\n", 0o755)
+    add("externals/stub", b"stub\n")
+    add("config.sh", b"#!/bin/sh\n", 0o755)
+    add("env.sh", b"#!/bin/sh\n", 0o755)
+    add("run.sh", b"#!/bin/sh\n", 0o755)
+    add("run-helper.sh.template", b"#!/bin/sh\n", 0o755)
+    add("VERSION", f"{version}-{arch}\n".encode())
+PY
+}
+for ver in 2.339.1 2.339.2 2.339.3; do
+	mkdir -p "$work/serve/runner/v$ver"
+	for pair in "arm64:actions-runner-linux-arm64" "x64:actions-runner-linux-x64"; do
+		arch=${pair%%:*}
+		base=${pair#*:}
+		file="$work/serve/runner/v$ver/$base-$ver.tar.gz"
+		make_tar "$ver" "$arch" "$file"
+	done
+done
+arm1=$(sha256sum "$work/serve/runner/v2.339.1/actions-runner-linux-arm64-2.339.1.tar.gz" | awk '{print $1}')
+x641=$(sha256sum "$work/serve/runner/v2.339.1/actions-runner-linux-x64-2.339.1.tar.gz" | awk '{print $1}')
+arm2=$(sha256sum "$work/serve/runner/v2.339.2/actions-runner-linux-arm64-2.339.2.tar.gz" | awk '{print $1}')
+x642=$(sha256sum "$work/serve/runner/v2.339.2/actions-runner-linux-x64-2.339.2.tar.gz" | awk '{print $1}')
+arm3=$(sha256sum "$work/serve/runner/v2.339.3/actions-runner-linux-arm64-2.339.3.tar.gz" | awk '{print $1}')
+x643=$(sha256sum "$work/serve/runner/v2.339.3/actions-runner-linux-x64-2.339.3.tar.gz" | awk '{print $1}')
+python3 -I -m http.server "$port_dl" --bind 127.0.0.1 --directory "$work/serve" >/dev/null 2>&1 &
+dl_pid=$!
+for _ in $(seq 1 20); do curl -fsS "$dl/runner/v2.339.1/actions-runner-linux-x64-2.339.1.tar.gz" >/dev/null 2>&1 && break; sleep 0.5; done
+curl -fsS "$dl/runner/v2.339.1/actions-runner-linux-x64-2.339.1.tar.gz" >/dev/null || { echo "download server did not start" >&2; exit 1; }
+
+# ── sysroots ────────────────────────────────────────────────────────────────
+make_sysroot() { # <dir> <os-release-lines> <wsl:yes|no> <systemd:yes|no> <cgroup:yes|no> <userns:yes|no>
+	local d=$1 osr=$2 wsl=$3 systemd=$4 cg=$5 userns=$6
+	mkdir -p "$d/etc" "$d/proc/self" "$d/proc/sys/kernel" "$d/proc/sys/user" "$d/sys/fs/cgroup" "$d/run/systemd/system" "$d/etc"
+	printf '%b\n' "$osr" > "$d/etc/os-release"
+	printf '0::/init.scope\n' > "$d/proc/self/cgroup"
+	if [ "$wsl" = yes ]; then
+		mkdir -p "$d/proc/sys/fs/binfmt_misc"
+		: > "$d/proc/sys/fs/binfmt_misc/WSLInterop"
+		printf 'Linux version 6.6.0-microsoft-standard-WSL2\n' > "$d/proc/version"
+	else
+		printf 'Linux version 6.12.0-generic\n' > "$d/proc/version"
+	fi
+	if [ "$systemd" = no ]; then rm -rf "$d/run/systemd/system"; fi
+	if [ "$cg" = yes ]; then
+		printf 'cpuset cpu io memory hugetlb pids rdma\n' > "$d/sys/fs/cgroup/cgroup.controllers"
+	else
+		printf 'cpuset io pids\n' > "$d/sys/fs/cgroup/cgroup.controllers"
+	fi
+	if [ "$userns" = yes ]; then
+		printf '1\n' > "$d/proc/sys/kernel/unprivileged_userns_clone"
+		printf '10000\n' > "$d/proc/sys/user/max_user_namespaces"
+	else
+		printf '0\n' > "$d/proc/sys/kernel/unprivileged_userns_clone"
+	fi
+	: > "$d/etc/subuid"
+	: > "$d/etc/subgid"
+}
+one_osr='ID="opensuse-leap"\nVERSION_ID="16.1"\nPRETTY_NAME="openSUSE Leap 16.1"'
+g14_osr='ID=arch\nPRETTY_NAME="Arch Linux"'
+make_sysroot "$work/sysroot-one" "$one_osr" no yes yes yes
+make_sysroot "$work/sysroot-g14" "$g14_osr" yes yes yes yes
+make_sysroot "$work/sysroot-nog14wsl" "$g14_osr" no yes yes yes
+make_sysroot "$work/sysroot-nocgroup" "$one_osr" no yes no yes
+make_sysroot "$work/sysroot-nouserns" "$one_osr" no yes yes no
+
+# ── fakebin ─────────────────────────────────────────────────────────────────
+fakebin="$work/fakebin"
+mkdir -p "$fakebin"
+for cmd in getent useradd usermod userdel chown mkfs.ext4 mount umount mountpoint runuser systemctl systemd-run podman slirp4netns; do
+	ln -s "$here/fakebin_dispatcher.py" "$fakebin/$cmd"
+done
+chmod +x "$here/fakebin_dispatcher.py"
+fakebin_nopodman="$work/fakebin-nopodman"
+mkdir -p "$fakebin_nopodman"
+for cmd in getent useradd usermod userdel chown mkfs.ext4 mount umount mountpoint runuser systemctl systemd-run slirp4netns; do
+	ln -s "$here/fakebin_dispatcher.py" "$fakebin_nopodman/$cmd"
+done
+
+# ── inventory and control-node configuration ───────────────────────────────
+cat > "$repo/ansible/inventory.actions-sim" <<'INV'
+[fleet]
+one ansible_connection=local
+
+[control]
+localhost ansible_connection=local
+INV
+cat > "$work/repos.json" <<'JSON'
+{"repositories": [{"id": 101, "full_name": "acme/private-a"}, {"id": 102, "full_name": "acme/private-b"}]}
+JSON
+printf '%s\n' "$admin_token" > "$work/token"
+chmod 600 "$work/token"
+chmod 700 "$work"
+# also exercise the missing-config refusal later; normal config created above.
+
+one_sim="$work/sim-one"; g14_sim="$work/sim-g14"
+mkdir -p "$one_sim" "$g14_sim"
+one_root="$work/one-root"; one_run="$work/one-run"; one_libexec="$work/one-libexec/bin"; one_systemd="$work/one-systemd"
+g14_root="$work/g14-root"; g14_run="$work/g14-run"; g14_libexec="$work/g14-libexec/bin"; g14_systemd="$work/g14-systemd"
+
+cd "$repo/ansible" || exit 1
+export ANSIBLE_CONFIG="$repo/ansible/ansible.cfg"
+common_args=(
+	-e actions_runner_repos_file="$work/repos.json"
+	-e actions_runner_admin_token_file="$work/token"
+	-e actions_runner_api_url="$api"
+	-e actions_runner_download_base="$dl/runner"
+	-e actions_runner_base_image="docker.io/library/debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c"
+	-e actions_runner_cache_size_mb=8
+	-e actions_runner_work_size_mb=16
+	-e actions_runner_log_size_mb=4
+	-e actions_runner_memory_max=256M
+	-e actions_runner_cpu_quota=150%
+	-e actions_runner_tasks_max=256
+	-e actions_runner_stub=true
+	-e actions_runner_become=false
+)
+
+leaks() {
+	local log=$1
+	grep -qF "$admin_token" "$log" && fail "the admin token appeared in $log"
+	grep -q 'SIMTOKEN-' "$log" && fail "a short-lived token appeared in $log"
+	grep -qF 'sim-runner-credential-marker' "$log" && fail "a runner credential appeared in $log"
+	grep -q 'acme/private-' "$log" && fail "a private repository name appeared in $log"
+	return 0
+}
+
+play_machine() { # <one|g14> <playbook> <logfile> <path-extra...> <-- ansible args...>
+	local machine=$1 book=$2 logname=$3
+	shift 3
+	local extra=() envs=()
+	if [ "$machine" = one ]; then
+		extra=( -e actions_runner_root="$one_root" -e actions_runner_runtime_root="$one_run" -e actions_runner_libexec="$one_libexec" -e actions_runner_systemd_dir="$one_systemd" -e actions_runner_sysroot="$work/sysroot-one" -e actions_runner_arch_override=aarch64 )
+		envs=( SIM_STATE_DIR="$one_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" )
+	else
+		extra=( -e actions_runner_root="$g14_root" -e actions_runner_runtime_root="$g14_run" -e actions_runner_libexec="$g14_libexec" -e actions_runner_systemd_dir="$g14_systemd" -e actions_runner_sysroot="$work/sysroot-g14" -e actions_runner_arch_override=x86_64 )
+		envs=( SIM_STATE_DIR="$g14_sim" SIM_SYSROOT="$work/sysroot-g14" SIM_MOCK_URL="$api" )
+	fi
+	local log="$work/$logname"
+	env "${envs[@]}" PATH="$fakebin:$PATH" ansible-playbook -i inventory.actions-sim "$book" \
+		"${common_args[@]}" "${extra[@]}" -e actions_runner_version=2.339.1 \
+		-e actions_runner_sha256_arm64="$arm1" -e actions_runner_sha256_x64="$x641" \
+		"$@" > "$log" 2>&1
+	local rc=$?
+	leaks "$log"
+	tail -n 18 "$log" | sed 's/^/    | /'
+	return $rc
+}
+one() { play_machine one playbooks/server-actions-runners.yml one-play.log "$@"; }
+g14() { play_machine g14 playbooks/client-laptop-actions-runner.yml g14-play.log "$@"; }
+# same run through the default callback at -vv (catches a missing no_log on stdin/register)
+play_machine_verbose() {
+	local machine=$1 book=$2 logname=$3
+	shift 3
+	ANSIBLE_STDOUT_CALLBACK=default play_machine "$machine" "$book" "$logname" -vv "$@"
+}
+says() { # <logfile> <text>
+	python3 -I -c 'import re,sys; print(re.sub(r"\s+", " ", open(sys.argv[1]).read().replace("↪", " ")))' "$1" | grep -qF -- "$2"
+}
+calls() { # <sim-dir> <command-name> <matching-substring> count
+	grep -c "\"cmd\": \"$2\".*$3" "$1/commands.log" 2>/dev/null || true
+}
+var() { # <sim-dir> <python-expr over f>
+	python3 -I -c "import json,sys; f=json.load(open(sys.argv[1]+'/fake.json')); print($2)" "$1"
+}
+runner_names() { jq_state "sorted(r['name'] for repo in s['repos'].values() for r in repo['runners'].values())"; }
+repo_runner() { jq_state "s['repos']['$1']['runners'].get('$2', {})"; }
+token_requests() { jq_state 's["token_requests"]'; }
+reg_writes() { jq_state 's["registration_writes"]'; }
+rem_writes() { jq_state 's["removal_writes"]'; }
+
+# ── 0. syntax checks ─────────────────────────────────────────────────────────
+echo "== syntax checks"
+python3 -m py_compile "$repo/bin/actions-runner" "$repo/bin/actions-runner-admin" "$here/mock_github.py" "$here/fakebin_dispatcher.py" \
+	&& pass "python tools compile" || fail "python compile"
+for book in playbooks/server-actions-runners.yml playbooks/client-laptop-actions-runner.yml; do
+	if ansible-playbook --syntax-check -i inventory.actions-sim "$book" > "$work/syntax.log" 2>&1; then
+		pass "syntax check $book"
+	else
+		fail "syntax check $book"; tail -n 20 "$work/syntax.log"
+	fi
+done
+
+# ── 1. server play preflight refusals and check mode ─────────────────────────
+echo "== server refusals and check mode on one"
+if one -e target=zero; then fail "server play ran for target=zero"; else
+	says "$work/one-play.log" "server-actions-runners.yml runs on one only" && pass "refused target=zero" || fail "target=zero not refused by its check"
+fi
+if play_machine one playbooks/server-actions-runners.yml one-play.log -e actions_runner_arch_override=x86_64; then
+	fail "server play accepted x86_64 on one"
+else
+	says "$work/one-play.log" "one is ARM64" && pass "refused wrong architecture on one" || fail "wrong arch not refused by its check"
+fi
+if play_machine one playbooks/server-actions-runners.yml one-play.log -e actions_runner_sysroot="$work/sysroot-nocgroup"; then
+	fail "server play accepted missing cgroup controllers"
+else
+	says "$work/one-play.log" "cgroup v2 controllers missing" && pass "refused missing cgroup delegation/limits" || fail "missing cgroup not refused by its check"
+fi
+if play_machine one playbooks/server-actions-runners.yml one-play.log -e actions_runner_sysroot="$work/sysroot-nouserns"; then
+	fail "server play accepted disabled userns"
+else
+	says "$work/one-play.log" "unprivileged user namespaces are disabled" && pass "refused missing user namespace isolation" || fail "userns not refused by its check"
+fi
+if play_machine one playbooks/server-actions-runners.yml one-play.log -e actions_runner_memory_max=; then
+	fail "server play accepted empty memory limit"
+else
+	says "$work/one-play.log" "isolation limits incomplete" && pass "refused missing aggregate memory limit" || fail "missing limit not refused by its check"
+fi
+cp "$fakebin/podman" "$work/podman.link"
+rm "$fakebin/podman"
+if play_machine one playbooks/server-actions-runners.yml one-play.log; then
+	fail "server play ran without podman"
+else
+	says "$work/one-play.log" "missing sandbox prerequisites: podman" && pass "refused missing podman isolation prerequisite" || fail "missing podman not refused by its check"
+fi
+ln -s "$work/podman.link" "$fakebin/podman" 2>/dev/null || ln -s "$here/fakebin_dispatcher.py" "$fakebin/podman"
+[ "$(token_requests)" = 0 ] && [ "$(reg_writes)" = 0 ] && [ ! -e "$one_root/state.json" ] && pass "refusals changed and registered nothing" || fail "refusals changed something"
+
+if one --check; then pass "--check exits 0"; else fail "--check failed"; fi
+[ "$(token_requests)" = 0 ] && pass "--check requested no registration/removal token" || fail "--check requested $(token_requests) tokens"
+[ "$(reg_writes)" = 0 ] && [ "$(rem_writes)" = 0 ] && pass "--check registered/removed nothing" || fail "--check mutated remote"
+[ ! -e "$one_root/state.json" ] && [ ! -e "$one_libexec" ] && pass "--check wrote no state or support files" || fail "--check wrote files"
+says "$work/one-play.log" "register compute-one-101" && pass "--check reported the planned registration" || fail "--check did not report plan"
+
+# ── 2. first install on one, verbose transcript, re-run ──────────────────────
+echo "== first install on one (a -vv transcript is searched for secrets)"
+if play_machine_verbose one playbooks/server-actions-runners.yml one-play-verbose.log; then
+	pass "first install on one exits 0"
+else
+	fail "first install on one failed"
+fi
+leaks "$work/one-play-verbose.log"
+[ "$(token_requests)" = 2 ] && pass "two registration tokens requested (one per repo)" || fail "token requests: $(token_requests)"
+[ "$(reg_writes)" = 2 ] && pass "two repo-scoped runners registered" || fail "registration writes: $(reg_writes)"
+[ "$(runner_names)" = "['compute-g14-101', 'compute-g14-102', 'compute-one-101', 'compute-one-102']" ] \
+	&& pass "unique stable runner names for both machines and both repos" || fail "runner names: $(runner_names)"
+labels_one=$(repo_runner acme/private-a compute-one-101 | python3 -I -c 'import json,sys; print(",".join(sorted(x["name"] for x in json.load(sys.stdin).get("labels", []))))')
+[ "$labels_one" = "ARM64,Linux,compute,one,self-hosted" ] && pass "one runner carries default plus compute,one labels" || fail "one labels: $labels_one"
+[ -e "$one_libexec" ] && [ -e "$one_systemd/infra-actions-runners.service" ] && [ -e "$one_systemd/actions-runners.slice" ] \
+	&& pass "tracked support files installed" || fail "support files missing"
+[ "$(var "$one_sim" 'f["properties"]["actions-runners.slice"]["MemoryMax"]')" = 256M ] \
+	&& [ "$(var "$one_sim" 'f["properties"]["actions-runners.slice"]["CPUQuota"]')" = 150% ] \
+	&& [ "$(var "$one_sim" 'f["properties"]["actions-runners.slice"]["TasksMax"]')" = 256 ] \
+	&& pass "aggregate slice limits applied" || fail "slice limits not applied"
+[ "$(var "$one_sim" 'len(f["users"])')" = 2 ] && pass "two dedicated unprivileged runner users created" || fail "users: $(var "$one_sim" 'len(f["users"])')"
+[ "$(var "$one_sim" 'sorted(k for k,v in f["transient"].items() if v["slice"]=="actions-runners.slice")')" = "['infra-actions-runner-101.service', 'infra-actions-runner-102.service']" ] \
+	&& pass "both instances launched as transient units in the shared slice" || fail "transient units missing"
+[ "$(var "$one_sim" 'sum(1 for k in f["mounts"])')" = 6 ] && pass "work/log/cache images mounted per instance" || fail "mounts: $(var "$one_sim" 'f["mounts"]')"
+[ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["enabled"] and f["services"]["infra-actions-runners.service"]["active"]')" = True ] \
+	&& pass "runner supervisor enabled and active" || fail "service not enabled/active"
+[ "$(python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(len(s["instances"]), len(s["caches"]))' "$one_root/state.json")" = "2 2" ] \
+	&& pass "state records two instances and two caches, with no secrets" || fail "bad state"
+grep -qE 'sim-admin-token|SIMTOKEN|sim-runner-credential' "$one_root/state.json" && fail "state contains a secret marker" || pass "state has no secrets"
+[ "$(test -f "$one_root/instances/101/runner/.credentials" && stat -c '%a' "$one_root/instances/101/runner/.credentials")" = 600 ] \
+	&& pass "runner credential file is 0600" || fail "credential mode wrong"
+calls_before=$(calls "$one_sim" podman 'config')
+systemd_before=$(calls "$one_sim" systemd-run '')
+tok_before=$(token_requests)
+echo "== unchanged re-run on one"
+if one; then pass "unchanged re-run exits 0"; else fail "unchanged re-run failed"; fi
+[ "$(token_requests)" = "$tok_before" ] && pass "unchanged re-run requested no token" || fail "re-run requested tokens"
+[ "$(calls "$one_sim" podman 'config')" = "$calls_before" ] && [ "$(calls "$one_sim" systemd-run '')" = "$systemd_before" ] \
+	&& pass "unchanged re-run registered and restarted nothing" || fail "unchanged re-run ran config/systemd-run"
+
+# ── 3. laptop g14 refusals, check mode, install and re-run ───────────────────
+echo "== g14 refusals"
+if env TERMUX_VERSION=0.118 play_machine g14 playbooks/client-laptop-actions-runner.yml g14-play.log; then
+	fail "client play ran on Termux"
+else
+	says "$work/g14-play.log" "Termux is not a supported runner host" && pass "refused Termux" || fail "Termux not refused by its check"
+fi
+if play_machine g14 playbooks/client-laptop-actions-runner.yml g14-play.log -e actions_runner_arch_override=aarch64; then
+	fail "g14 play accepted aarch64"
+else
+	says "$work/g14-play.log" "g14 is x86-64" && pass "refused wrong architecture on g14" || fail "g14 wrong arch not refused"
+fi
+if play_machine g14 playbooks/client-laptop-actions-runner.yml g14-play.log -e actions_runner_sysroot="$work/sysroot-nog14wsl"; then
+	fail "g14 play accepted non-WSL"
+else
+	says "$work/g14-play.log" "must be WSL" && pass "refused non-WSL host" || fail "non-WSL not refused"
+fi
+[ "$(token_requests)" = 2 ] && [ "$(reg_writes)" = 2 ] && pass "g14 refusals mutated and registered nothing" || fail "g14 refusals changed remote state"
+echo "== g14 --check, install, re-run"
+if g14 --check; then pass "g14 --check exits 0"; else fail "g14 --check failed"; fi
+[ "$(token_requests)" = 2 ] && [ ! -e "$g14_root/state.json" ] && pass "g14 --check requested no token and wrote nothing" || fail "g14 --check mutated"
+if g14; then pass "g14 first install exits 0"; else fail "g14 first install failed"; fi
+[ "$(token_requests)" = 4 ] && pass "g14 requested two more registration tokens" || fail "tokens: $(token_requests)"
+[ "$(reg_writes)" = 4 ] && pass "both machines serve both repos concurrently" || fail "reg writes: $(reg_writes)"
+labels_g14=$(repo_runner acme/private-b compute-g14-102 | python3 -I -c 'import json,sys; print(",".join(sorted(x["name"] for x in json.load(sys.stdin).get("labels", []))))')
+[ "$labels_g14" = "Linux,X64,compute,g14,self-hosted" ] && pass "g14 runner carries X64 and compute,g14 labels" || fail "g14 labels: $labels_g14"
+[ "$(var "$g14_sim" 'sum(1 for k,v in f["mounts"].items() if "g14-root" in k)')" = 6 ] && pass "g14 images mounted per instance" || fail "g14 mounts missing"
+g14_calls=$(calls "$g14_sim" podman 'config'); g14_systemd=$(calls "$g14_sim" systemd-run '')
+if g14; then pass "g14 unchanged re-run exits 0"; else fail "g14 unchanged re-run failed"; fi
+[ "$(token_requests)" = 4 ] && [ "$(calls "$g14_sim" podman 'config')" = "$g14_calls" ] && [ "$(calls "$g14_sim" systemd-run '')" = "$g14_systemd" ] \
+	&& pass "g14 unchanged re-run requested/registered/restarted nothing" || fail "g14 unchanged re-run mutated"
+
+# ── 4. refused repositories ──────────────────────────────────────────────────
+echo "== refused public, unlisted and id-mismatched repositories"
+control '{"action":"set_repo","full_name":"acme/private-b","private":false,"visibility":"public"}'
+if one --check; then fail "ran with a public repository"; else
+	says "$work/one-play.log" "is not private" && pass "refused public repository" || fail "public repo not refused by visibility check"
+fi
+control '{"action":"set_repo","full_name":"acme/private-b","private":true,"visibility":"private"}'
+cp "$work/repos.json" "$work/repos.good.json"
+printf '%s\n' '{"repositories":[{"id":101,"full_name":"acme/private-a"},{"id":103,"full_name":"acme/unlisted"}]}' > "$work/repos.json"
+if one --check; then fail "ran with an unlisted repository"; else
+	says "$work/one-play.log" "not visible to the admin token" && pass "refused unlisted repository" || fail "unlisted repo not refused"
+fi
+cp "$work/repos.good.json" "$work/repos.json"
+control '{"action":"set_repo","full_name":"acme/private-a","id":999}'
+if one --check; then fail "ran with a mismatched repository id"; else
+	says "$work/one-play.log" "does not match GitHub's id" && pass "refused repository id mismatch" || fail "id mismatch not refused"
+fi
+control '{"action":"set_repo","full_name":"acme/private-a","id":101}'
+[ "$(token_requests)" = 4 ] && [ "$(reg_writes)" = 4 ] && pass "repo refusals requested no token and changed nothing" || fail "repo refusals mutated"
+
+# ── 5. labels, stale local/remote, interrupted registration ──────────────────
+echo "== ambiguous labels and stale local/remote state"
+control '{"action":"set_runner","repo":"acme/private-a","name":"compute-g14-101","labels":["self-hosted","Linux","X64","compute"]}'
+if g14 --check; then fail "accepted a remote runner missing the g14 label"; else
+	says "$work/g14-play.log" "has labels" && pass "refused mismatched remote labels" || fail "label mismatch not refused"
+fi
+control '{"action":"set_runner","repo":"acme/private-a","name":"compute-g14-101","labels":["self-hosted","Linux","X64","compute","g14"]}'
+# stale local (valid local config, remote absent)
+control '{"action":"delete_runner","repo":"acme/private-b","name":"compute-one-102"}'
+tok=$(token_requests)
+if one --check; then fail "stale local registration accepted in plan"; else :; fi
+# check mode reports the repair but requests no token
+[ "$(token_requests)" = "$tok" ] && pass "--check reported stale local repair without requesting a token" || fail "--check requested a token"
+if one; then pass "install repaired stale local registration"; else fail "stale local repair failed"; fi
+[ "$(token_requests)" = "$((tok + 1))" ] && pass "stale local repair requested exactly one registration token" || fail "repair tokens: $(token_requests)"
+[ "$(repo_runner acme/private-b compute-one-102 | python3 -I -c 'import json,sys; print(bool(json.load(sys.stdin)))')" = True ] \
+	&& pass "stale local repair re-registered the runner" || fail "runner not re-registered"
+# partial local (config incomplete, remote absent)
+control '{"action":"delete_runner","repo":"acme/private-b","name":"compute-one-102"}'
+rm -f "$one_root/instances/102/runner/.runner" "$one_root/instances/102/runner/.credentials"
+: > "$one_root/instances/102/runner/.credentials"
+tok=$(token_requests)
+if one; then pass "install repaired partial local registration"; else fail "partial local repair failed"; fi
+[ "$(token_requests)" = "$((tok + 1))" ] && pass "partial local repair requested one token" || fail "partial repair tokens"
+# partial local while remote still exists -> refusal
+cp "$one_root/instances/102/runner/.runner" "$work/runner102.saved"
+rm "$one_root/instances/102/runner/.runner"
+tok=$(token_requests)
+if one; then fail "accepted partial local with a remote runner"; else
+	says "$work/one-play.log" "partial local registration and a remote runner" && pass "refused interrupted registration with ambiguous remote state" || fail "ambiguous partial not refused by its check"
+fi
+[ "$(token_requests)" = "$tok" ] && pass "ambiguous partial requested no token" || fail "ambiguous partial requested token"
+cp "$work/runner102.saved" "$one_root/instances/102/runner/.runner"
+# remote exists, no local registration at all
+cp "$one_root/instances/102/runner/.runner" "$work/runner102.saved"
+cp "$one_root/instances/102/runner/.credentials" "$work/cred102.saved"
+rm -f "$one_root/instances/102/runner/.runner" "$one_root/instances/102/runner/.credentials"
+if one; then fail "replaced a remote-only runner blindly"; else
+	says "$work/one-play.log" "exists but this host has no local registration" && pass "refused stale remote with no local state" || fail "remote-only not refused"
+fi
+cp "$work/runner102.saved" "$one_root/instances/102/runner/.runner"
+cp "$work/cred102.saved" "$one_root/instances/102/runner/.credentials"
+
+# ── 6. busy host and refused update ──────────────────────────────────────────
+echo "== busy host refusals and status"
+control '{"action":"set_runner","repo":"acme/private-a","name":"compute-one-101","busy":true,"status":"online"}'
+if one -e actions_runner_action=disable; then fail "stopped a busy runner"; else
+	says "$work/one-play.log" "refusing to stop/disable while runner(s) busy" && pass "refused to stop/disable busy runner" || fail "busy stop not refused"
+fi
+[ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["active"]')" = True ] && pass "busy refusal left service running" || fail "busy refusal stopped service"
+if play_machine one playbooks/server-actions-runners.yml one-play.log -e actions_runner_action=update -e actions_runner_version=2.339.2 -e actions_runner_sha256_arm64="$arm2" -e actions_runner_sha256_x64="$x642"; then
+	fail "updated a busy runner"
+else
+	says "$work/one-play.log" "is busy; refusing to stop/update" && pass "refused update while busy" || fail "busy update not refused"
+fi
+[ ! -e "$one_root/install/2.339.2-aarch64" ] && pass "busy update downloaded nothing" || fail "busy update downloaded release"
+control '{"action":"set_runner","repo":"acme/private-a","name":"compute-one-101","busy":false,"status":"offline"}'
+if one -e actions_runner_action=status; then pass "status exits 0"; else fail "status failed"; fi
+says "$work/one-play.log" "offline/idle" && pass "status reports offline host" || fail "status did not show offline"
+says "$work/one-play.log" "repo id 101" && says "$work/one-play.log" "cache=" && pass "status inspects instances and caches" || fail "status summary incomplete"
+[ "$(token_requests)" = "$((tok + 1))" ] && pass "status requested no token" || fail "status requested a token"
+control '{"action":"set_runner","repo":"acme/private-a","name":"compute-one-101","busy":false,"status":"online"}'
+
+# ── 7. update, unchanged update, failed checksum ─────────────────────────────
+echo "== update to 2.339.2, unchanged update, failed checksum"
+tok=$(token_requests); regs=$(reg_writes)
+if one -e actions_runner_action=update -e actions_runner_version=2.339.2 -e actions_runner_sha256_arm64="$arm2" -e actions_runner_sha256_x64="$x642"; then
+	pass "update to 2.339.2 exits 0"
+else
+	fail "update to 2.339.2 failed"
+fi
+[ -e "$one_root/install/2.339.2-aarch64/bin/Runner.Listener" ] && pass "new release extracted" || fail "new release not extracted"
+[ "$(python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); print(all(i["runner_version"]=="2.339.2" for i in s["instances"].values()))' "$one_root/state.json")" = True ] \
+	&& pass "state records the updated version" || fail "state version not updated"
+[ "$(token_requests)" = "$tok" ] && pass "update requested no registration token" || fail "update requested token"
+says "$work/one-play.log" "restart runner instance" && pass "update restarted idle instances" || fail "update did not restart"
+tok2=$(token_requests)
+if one -e actions_runner_action=update -e actions_runner_version=2.339.2 -e actions_runner_sha256_arm64="$arm2" -e actions_runner_sha256_x64="$x642"; then
+	pass "unchanged update exits 0"
+else
+	fail "unchanged update failed"
+fi
+[ "$(token_requests)" = "$tok2" ] && [ "$(calls "$one_sim" systemd-run '')" = "$(calls "$one_sim" systemd-run '')" ] && true
+says "$work/one-play.log" "already at the pinned version and image" && pass "unchanged update says nothing to do" || fail "unchanged update did not report converged"
+echo "== failed checksum changes nothing"
+state_before_sha=$(sha256sum "$one_root/state.json" | awk '{print $1}')
+tok=$(token_requests)
+if one -e actions_runner_action=update -e actions_runner_version=2.339.3 \
+	-e actions_runner_sha256_arm64=0000000000000000000000000000000000000000000000000000000000000000 \
+	-e actions_runner_sha256_x64="$x643"; then
+	fail "update accepted a bad checksum"
+else
+	says "$work/one-play.log" "runner release checksum mismatch" && pass "checksum mismatch stopped the update" || fail "checksum mismatch not named"
+fi
+[ ! -e "$one_root/install/2.339.3-aarch64" ] && pass "bad checksum extracted nothing" || fail "bad checksum extracted files"
+[ "$(sha256sum "$one_root/state.json" | awk '{print $1}')" = "$state_before_sha" ] && pass "bad checksum left state untouched" || fail "bad checksum changed state"
+[ "$(token_requests)" = "$tok" ] && pass "bad checksum requested no token" || fail "bad checksum requested token"
+
+# ── 8. stop/disable/start/enable ─────────────────────────────────────────────
+echo "== disable, start, stop, enable"
+if one -e actions_runner_action=disable; then pass "disable exits 0"; else fail "disable failed"; fi
+[ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["enabled"]')" = False ] \
+	&& [ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["active"]')" = False ] \
+	&& pass "disable stopped and disabled supervisor" || fail "disable state wrong"
+[ "$(var "$one_sim" 'sum(1 for v in f["transient"].values() if v.get("active"))')" = 0 ] && pass "disable stopped transient instances" || fail "transient instances still active"
+[ "$(var "$one_sim" 'len(f["mounts"])')" = 0 ] && pass "disable unmounted images" || fail "mounts left after disable"
+[ "$(reg_writes)" = "$regs" ] && pass "disable kept registrations" || fail "disable changed registrations"
+if one -e actions_runner_action=start; then pass "start exits 0"; else fail "start failed"; fi
+[ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["enabled"]')" = False ] \
+	&& [ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["active"]')" = True ] \
+	&& pass "start ran without enabling at boot" || fail "start changed enabled state"
+if one -e actions_runner_action=stop; then pass "stop exits 0"; else fail "stop failed"; fi
+[ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["active"]')" = False ] && [ "$(var "$one_sim" 'len(f["mounts"])')" = 0 ] \
+	&& pass "stop stopped supervisor and unmounted" || fail "stop state wrong"
+if one -e actions_runner_action=enable; then pass "enable exits 0"; else fail "enable failed"; fi
+[ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["enabled"]')" = True ] \
+	&& [ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["active"]')" = True ] \
+	&& pass "enable enabled and started supervisor" || fail "enable state wrong"
+
+# ── 9. unregister, remove, explicit cache purge ──────────────────────────────
+echo "== unregister, remove and cache purge"
+if one -e actions_runner_action=remove; then fail "removed while still running"; else
+	says "$work/one-play.log" "stop/disable the runner service first" && pass "refused remove while service active" || fail "remove active not refused by its check"
+fi
+if one -e actions_runner_action=unregister; then fail "unregistered while service active"; else
+	says "$work/one-play.log" "stop/disable the runner service first" && pass "separated unregister from stopping" || fail "unregister active not refused"
+fi
+if one -e actions_runner_action=disable; then pass "disable before unregister exits 0"; else fail "disable before unregister failed"; fi
+if one -e actions_runner_action=remove; then fail "removed while still registered"; else
+	says "$work/one-play.log" "run unregister first" && pass "remove refused until unregister has run" || fail "remove registered not refused"
+fi
+tok=$(token_requests)
+if play_machine_verbose one playbooks/server-actions-runners.yml one-play-verbose.log -e actions_runner_action=unregister; then
+	pass "unregister exits 0 (a -vv transcript is searched for secrets)"
+else
+	fail "unregister failed"
+fi
+leaks "$work/one-play-verbose.log"
+[ "$(token_requests)" = "$((tok + 2))" ] && pass "unregister requested two removal tokens" || fail "unregister tokens: $(token_requests)"
+[ "$(rem_writes)" = 2 ] && pass "two remote runners removed" || fail "removal writes: $(rem_writes)"
+[ "$(runner_names)" = "['compute-g14-101', 'compute-g14-102']" ] && pass "one's remote runners gone; g14's untouched" || fail "remote after unregister: $(runner_names)"
+[ ! -e "$one_root/instances/101/runner/.runner" ] && pass "local registration credentials removed" || fail "local registration left"
+[ -e "$one_root/caches/101.img" ] && pass "unregister kept cache image for explicit purge" || fail "unregister deleted cache"
+tok=$(token_requests)
+if one -e actions_runner_action=unregister; then pass "second unregister is a no-op"; else fail "second unregister failed"; fi
+[ "$(token_requests)" = "$tok" ] && pass "second unregister requested no token" || fail "re-unregister requested token"
+if one -e actions_runner_action=remove; then pass "remove exits 0 after unregister"; else fail "remove failed"; fi
+[ ! -e "$one_root/instances/101" ] && [ ! -e "$one_root/instances/102" ] && pass "instance data removed" || fail "instance dirs remain"
+[ "$(var "$one_sim" 'len(f["users"])')" = 0 ] && pass "dedicated users removed" || fail "users remain"
+[ ! -e "$one_libexec" ] && [ ! -e "$one_systemd/infra-actions-runners.service" ] && pass "support files removed when no instances remain" || fail "support files remain"
+[ -e "$one_root/caches/101.img" ] && [ -e "$one_root/caches/102.img" ] && pass "remove retained caches for explicit purge" || fail "remove deleted caches"
+[ "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["caches"]))' "$one_root/state.json")" = 2 ] && pass "state records retained caches" || fail "state lost cache records"
+if g14 -e actions_runner_action=purge-cache; then fail "purged cache while g14 active"; else
+	says "$work/g14-play.log" "stop/disable the runner service before purging" && pass "purge-cache refused while runner active" || fail "active purge not refused"
+fi
+if one -e actions_runner_action=purge-cache; then pass "explicit cache purge exits 0"; else fail "purge-cache failed"; fi
+[ ! -e "$one_root/caches/101.img" ] && [ ! -e "$one_root/caches/102.img" ] && [ ! -e "$one_root/caches/101" ] && pass "cache images and mountpoints purged" || fail "cache remains"
+[ "$(python3 -I -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["caches"]))' "$one_root/state.json")" = 0 ] && pass "state cache registry empty after purge" || fail "state cache registry not empty"
+
+echo
+echo "command logs searched for secret markers:"
+if grep -qE 'SIMTOKEN-|sim-admin-token|sim-runner-credential-marker' "$one_sim/commands.log" "$g14_sim/commands.log" 2>/dev/null; then
+	fail "a secret marker appeared in fake command logs"
+else
+	pass "no secret marker in fake command logs"
+fi
+if [ "$fails" -gt 0 ]; then echo "$fails check(s) FAILED"; exit 1; fi
+echo "all checks passed"

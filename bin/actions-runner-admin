@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Control-node half of the GitHub Actions runner provisioning.
+
+This tool runs ONLY on the owner's control node and is called by
+ansible/playbooks/_actions-runner.yml. It reads the untracked repository allowlist
+and the admin token file, talks to GitHub's repository runner API, and prints either
+JSON with no secret or a short-lived registration/removal token on stdout. The token
+file never reaches a command argument, an Ansible fact, a log or Git.
+
+Commands:
+
+  validate-config     read and validate the allowlist file, print {"repositories": [...]}
+  state               verify token and each repository is private and matching its id,
+                      print the current remote runners whose names match this machine's
+                      deterministic names
+  token               POST for one repository's registration or removal token and print
+                      the token alone on stdout (the play wraps this task in no_log)
+
+The admin token is read from the file named by --token-file (mode 0600/0400). It is
+never accepted on the command line. Test runs override the API base with --api-url;
+the production default is https://api.github.com.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import stat
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+DEFAULT_API = "https://api.github.com"
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+class Fail(Exception):
+    pass
+
+
+def read_config(path: str) -> list[dict]:
+    """Read the owner-supplied allowlist. Missing file is the empty allowlist."""
+    if not os.path.exists(path):
+        return []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise Fail(f"cannot read allowlist {path}: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("repositories"), list):
+        raise Fail(
+            f"{path} must be a JSON object with a repositories list, e.g. "
+            '{"repositories": [{"id": 123, "full_name": "owner/private-repo"}]}'
+        )
+    repos: list[dict] = []
+    seen_ids: set[int] = set()
+    seen_names: set[str] = set()
+    for index, item in enumerate(data["repositories"]):
+        if not isinstance(item, dict) or set(item) != {"id", "full_name"}:
+            raise Fail(
+                f"repositories[{index}] must have exactly id and full_name; no other keys "
+                "are read or stored"
+            )
+        rid, name = item["id"], item["full_name"]
+        if isinstance(rid, bool) or not isinstance(rid, int) or rid <= 0:
+            raise Fail(f"repositories[{index}].id must be a positive integer")
+        if not isinstance(name, str) or not REPO_RE.match(name):
+            raise Fail(f"repositories[{index}].full_name must be owner/repo")
+        if rid in seen_ids:
+            raise Fail(f"duplicate repository id {rid} in allowlist")
+        if name.lower() in seen_names:
+            raise Fail(f"duplicate repository name for id {rid} in allowlist")
+        seen_ids.add(rid)
+        seen_names.add(name.lower())
+        repos.append({"id": rid, "full_name": name})
+    return repos
+
+
+def read_token(path: str) -> str:
+    try:
+        st = os.stat(path)
+    except OSError as exc:
+        raise Fail(f"cannot stat admin token file {path}: {exc}") from exc
+    if stat.S_IMODE(st.st_mode) not in (0o600, 0o400):
+        raise Fail(
+            f"{path} is mode {stat.S_IMODE(st.st_mode):04o}; chmod 600 it. It can manage "
+            "repository runners for every repository in the allowlist."
+        )
+    try:
+        with open(path, encoding="utf-8") as fh:
+            token = fh.read().strip()
+    except OSError as exc:
+        raise Fail(f"cannot read admin token file {path}: {exc}") from exc
+    if not token:
+        raise Fail(f"admin token file {path} is empty")
+    if "\n" in token or "\r" in token:
+        raise Fail(f"admin token file {path} must hold one token only")
+    return token
+
+
+def api(token: str, method: str, url: str, body: dict | None = None) -> tuple[int, dict]:
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "infra-actions-runner-admin",
+    }
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            raw = resp.read()
+            return resp.status, json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        try:
+            payload = json.loads(raw) if raw else {}
+        except ValueError:
+            payload = {}
+        return exc.code, payload if isinstance(payload, dict) else {}
+    except urllib.error.URLError as exc:
+        raise Fail(f"GitHub API request failed: {exc.reason}") from exc
+
+
+def check_auth(token: str, api_url: str) -> None:
+    status, data = api(token, "GET", f"{api_url}/user")
+    if status != 200:
+        raise Fail(
+            f"GitHub rejected the admin token (HTTP {status}: "
+            f"{data.get('message', 'no message')}). It is not accepted at all."
+        )
+
+
+def check_repo(token: str, api_url: str, repo: dict) -> None:
+    """Verify visibility before enabling. Names are not printed in failures."""
+    status, data = api(
+        token, "GET", f"{api_url}/repos/{urllib.parse.quote(repo['full_name'], safe='/')}"
+    )
+    rid = repo["id"]
+    if status == 404:
+        raise Fail(
+            f"repository id {rid} is not visible to the admin token (unlisted, deleted, "
+            "or the token lacks access). Refusing; nothing has been enrolled."
+        )
+    if status != 200:
+        raise Fail(
+            f"could not read repository id {rid}: HTTP {status}: "
+            f"{data.get('message', 'no message')}"
+        )
+    if data.get("id") != rid:
+        raise Fail(
+            f"repository id {rid} does not match GitHub's id {data.get('id')!r}; the "
+            "allowlist and GitHub disagree. Refusing."
+        )
+    if data.get("private") is not True or data.get("visibility", "private") != "private":
+        raise Fail(
+            f"repository id {rid} is not private (visibility "
+            f"{data.get('visibility', 'public' if not data.get('private') else 'unknown')}); "
+            "public repositories are refused."
+        )
+
+
+def list_runners(token: str, api_url: str, repo: dict, name: str) -> list[dict]:
+    found: list[dict] = []
+    page = 1
+    while True:
+        url = (
+            f"{api_url}/repos/{urllib.parse.quote(repo['full_name'], safe='/')}"
+            f"/actions/runners?per_page=100&page={page}"
+        )
+        status, data = api(token, "GET", url)
+        if status != 200:
+            raise Fail(
+                f"could not list runners for repository id {repo['id']}: HTTP {status}: "
+                f"{data.get('message', 'no message')}"
+            )
+        runners = data.get("runners", [])
+        if not isinstance(runners, list):
+            raise Fail(f"unexpected runner list for repository id {repo['id']}")
+        for runner in runners:
+            if isinstance(runner, dict) and runner.get("name") == name:
+                labels = [
+                    lab.get("name")
+                    for lab in runner.get("labels", [])
+                    if isinstance(lab, dict) and lab.get("name")
+                ]
+                found.append(
+                    {
+                        "id": runner.get("id"),
+                        "name": runner.get("name"),
+                        "status": runner.get("status", "unknown"),
+                        "busy": bool(runner.get("busy", False)),
+                        "labels": sorted(labels),
+                    }
+                )
+        if len(runners) < 100:
+            break
+        page += 1
+    return found
+
+
+def runner_name(machine: str, repo_id: int) -> str:
+    return f"compute-{machine}-{repo_id}"
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="actions-runner-admin")
+    parser.add_argument("--api-url", default=DEFAULT_API)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("validate-config")
+    p.add_argument("--config", required=True)
+
+    p = sub.add_parser("state")
+    p.add_argument("--config", required=True)
+    p.add_argument("--token-file", required=True)
+    p.add_argument("--machine", required=True, choices=["one", "g14"])
+
+    p = sub.add_parser("token")
+    p.add_argument("--config", required=True)
+    p.add_argument("--token-file", required=True)
+    p.add_argument("--repo-id", required=True, type=int)
+    p.add_argument("--kind", required=True, choices=["registration", "remove"])
+
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "validate-config":
+            repos = read_config(args.config)
+            print(json.dumps({"repositories": repos}, sort_keys=True))
+            return 0
+        if args.command == "state":
+            repos = read_config(args.config)
+            token = read_token(args.token_file)
+            check_auth(token, args.api_url.rstrip("/"))
+            out = []
+            for repo in repos:
+                check_repo(token, args.api_url.rstrip("/"), repo)
+                name = runner_name(args.machine, repo["id"])
+                out.append(
+                    {
+                        "id": repo["id"],
+                        "runner_name": name,
+                        "runners": list_runners(token, args.api_url.rstrip("/"), repo, name),
+                    }
+                )
+            print(json.dumps({"repositories": out}, sort_keys=True))
+            return 0
+        if args.command == "token":
+            repos = read_config(args.config)
+            repo = next((r for r in repos if r["id"] == args.repo_id), None)
+            if repo is None:
+                raise Fail(f"repository id {args.repo_id} is not in the allowlist")
+            token = read_token(args.token_file)
+            base = args.api_url.rstrip("/")
+            check_auth(token, base)
+            check_repo(token, base, repo)
+            status, data = api(
+                token,
+                "POST",
+                f"{base}/repos/{urllib.parse.quote(repo['full_name'], safe='/')}"
+                f"/actions/runners/{args.kind}-token",
+            )
+            if status not in (200, 201) or not isinstance(data.get("token"), str):
+                raise Fail(
+                    f"could not obtain the {args.kind} token for repository id "
+                    f"{repo['id']}: HTTP {status}: {data.get('message', 'no message')}"
+                )
+            sys.stdout.write(data["token"] + "\n")
+            return 0
+        raise Fail(f"unknown command {args.command}")
+    except Fail as exc:
+        print(f"actions-runner-admin: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

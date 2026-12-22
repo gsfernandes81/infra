@@ -1,0 +1,18 @@
+# infra-actions-runner base image. Built as each registration's unprivileged user
+# into that user's rootless Podman storage, from the digest pinned in
+# ansible/group_vars/all.yml; the runner binaries themselves are NOT baked in: they
+# are extracted once by root from the checksummed official release and bind-mounted
+# read-only into each container. Rebuilding this file is therefore needed only when
+# the base image, the entrypoint or the pinned tool set changes.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      bash ca-certificates coreutils curl git jq tar gzip xz-utils unzip python3 \
+      libicu72 libssl3 zlib1g libkrb5-3 liblttng-ust1 libcap2-bin nftables util-linux \
+ && rm -rf /var/lib/apt/lists/*
+COPY entrypoint.sh /usr/local/libexec/actions-runner-entrypoint
+RUN chmod 0755 /usr/local/libexec/actions-runner-entrypoint
+ENTRYPOINT ["/usr/local/libexec/actions-runner-entrypoint"]
+CMD ["run"]
