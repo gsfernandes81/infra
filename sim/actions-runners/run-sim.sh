@@ -428,9 +428,20 @@ mkdir -p "$nopodman_bin"
 for cmd in getent useradd usermod userdel chown mkfs.ext4 mount umount mountpoint runuser systemctl systemd-run slirp4netns; do
 	ln -s "$here/fakebin_dispatcher.py" "$nopodman_bin/$cmd"
 done
+# Link real system tools for Ansible and the play, but never any podman/docker
+# binary; fake names added above take precedence.
+for dir in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
+	[ -d "$dir" ] || continue
+	for f in "$dir"/*; do
+		[ -x "$f" ] || continue
+		b=$(basename "$f")
+		case "$b" in podman|podman-remote|podman-compose|docker|dockerd) continue ;; esac
+		[ -e "$nopodman_bin/$b" ] || ln -s "$f" "$nopodman_bin/$b"
+	done
+done
 for cmd in ansible-playbook python3 env git sh bash; do
 	found=$(command -v "$cmd" 2>/dev/null || true)
-	[ -n "$found" ] && ln -s "$found" "$nopodman_bin/$cmd"
+	[ -n "$found" ] && [ ! -e "$nopodman_bin/$cmd" ] && ln -s "$found" "$nopodman_bin/$cmd"
 done
 if SIM_BIN_OVERRIDE="$nopodman_bin" play_machine one playbooks/server-actions-runners.yml one-play.log; then
 	fail "server play ran without podman"
