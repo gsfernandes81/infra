@@ -1,142 +1,36 @@
 # infra
 
-Container and system config for `zero`, `one`, `two`, `three`. Config only — no source, no secrets, no data.
+Configuration for four Raspberry Pis. Each host directory links to the
+deployments it runs.
 
-## Run a deployment
+| Host | Role |
+| --- | --- |
+| [zero](hosts/zero/) | Immich, Syncthing and Pearl Wallet |
+| [one](hosts/one/) | Torrents, books, Garmin and the development workspace |
+| [two](hosts/two/) | Destiny Director test bot (stopped) |
+| [three](hosts/three/) | Encrypted off-site backup of Immich, Syncthing and an SMB share |
 
-Every docker deployment is redeployed after a change by one play, run from the control node. It plans, asks once per deployment, then does it, runs the deployment's own checks, and says what was recreated (`--check` stops at the plan). A first bring-up with a tunnel is `server-bring-up-deployment.yml -e deployment=<name> -K`; a deployment's README says what is particular to it:
+`zero`, `one` and `three` run Docker Compose on openSUSE Leap Immutable.
+`two` runs rootless Podman on Alpine.
 
-```sh
-cd ansible && ansible-playbook playbooks/server-deploy-compose.yml -e deployment=immich -K
-cd ansible && ansible-playbook playbooks/server-deploy-compose.yml -e deployment=all -K    # each in turn, `one` first
-cd ansible && ansible-playbook playbooks/server-deploy-compose.yml -e deployment=garmin-mcp -e recreate=true -K   # with no change
-```
+## Where to make a change
 
-Any deployment starts with stock Compose, on its host, from its directory:
+- **Services:** Edit the Compose files in [deployments/](deployments/).
+  Host-specific values and secrets stay in untracked `.env` files on the host.
+- **System files:** Edit `hosts/<host>/leap/system/` on Leap or
+  `hosts/two/system/` on Alpine. Each file's `infra-` header gives its install path.
+- **Administration:** [Ansible playbooks](ansible/playbooks/) run from the
+  phone (Termux) or laptop (WSL). The [development workspace](dev/) has no
+  route to the hosts.
 
-```sh
-cd ~/infra/deployments/torrents && sudo docker compose up -d
-#   one:   dev | torrents | send2ereader | garmin-mcp | calibre-web
-#   three: syncthing-three | samba
-#   zero:  immich | syncthing | pearl-wallet
-```
+## Preview a redeployment
 
-The repo's own checks:
-
-```sh
-bin/check-sources                   # is the deployed sha still the pinned one?
-bin/check-system-drift              # do tracked /etc copies still match live?
-bin/install-system-file <name>      # install one of them (dry run without --commit)
-bin/check-boot-layout               # can /boot be tampered with without a reboot?
-```
-
-**`two` is the exception.** Its one deployment, `destiny-director`, is **stopped since 2026-10-25, files kept**. It runs on podman, not docker: its images are `linux/arm/v6` and its `.env` exists only on that box.
-
-It is deployed with plain `podman-compose`, in an unprivileged deploy account's shell:
+From a clean checkout of `main` on the phone or laptop:
 
 ```sh
-ssh claude@ssh-two.gsrpi.uk
-cd ~gavin/infra/deployments/destiny-director   # /srv/infra is dead — see hosts/two/setup/README.md
-podman-compose pull
-podman-compose up -d postgres
-podman-compose up -d --no-deps --force-recreate beacon
-podman-compose up -d --no-deps --force-recreate anchor
+cd ansible
+ansible-playbook playbooks/server-deploy-compose.yml -e deployment=immich --check -K
 ```
 
-`--no-deps` is required — see [`hosts/two/setup/README.md`](hosts/two/setup/README.md), which is the whole build of that box.
-
-There used to be a restricted SSH forced command here (`dd-ctl`) and a 1800-line `root-setup.sh`. Both are gone. `dd-ctl` existed to stop a deploy key escaping into `gavin`, who is in `wheel`; the account that deploys is now an unprivileged user of its own, so the boundary is uid separation rather than a script that had to be kept correct.
-
-Nothing on `two` starts at boot, by decision: after a power cut it runs nothing until someone deploys.
-
-## Layout
-
-```
-deployments/<name>/    what a deployment is — compose.yaml, .env (ignored), SOURCE
-hosts/<host>/          where it runs — symlinks into deployments/, tracked /etc copies
-hosts/two/setup/       how `two` was built — one reviewed root script, not on any PATH
-hosts/<host>/leap/     the host's move to Leap: its first-boot script, its Leap /etc copies
-leap/                  what every Leap host shares: the first-boot steps and the stick builder
-bin/                   the scripts above (_infra.py is their shared header parser)
-ansible/               the management plane — playbooks, the fleet-inventory generator
-dev/                   one shared OpenCode workspace behind `ssh dev`
-clients/emacs/         the editor for the phone and WSL, set up by ansible's client-home-emacs.yml
-sim/microos/           CI simulations of the Leap move, run on GitHub's runners, never on a host (the directory keeps its MicroOS name)
-sim/cloudflare/        a stand-in for Cloudflare's API, so CI can run the tunnel plays with no account
-sim/client/            CI for the client ssh play: the blocks it writes, read with `ssh -G`
-docs/                  read these
-```
-
-## Fleet
-
-| Host | Hardware | Runs | In repo |
-|---|---|---|---|
-| `one` | Pi 4, 8 GB | torrents, send2ereader (own tunnel and sidecar, cut over 2026-10-25, owner-reported; its README); calibre-web **started 2026-10-25, owner-reported** (own tunnel, sidecar; its README is the setup); garmin-mcp **deployed 2026-10-24** (Garmin Connect MCP for claude.ai: its read tools plus five workout and activity-notes writes; own tunnel, sidecar, deployed by Ansible — its README); ionic-traces **stopped by decision**, and since 2026-10-25 no longer placed under `hosts/one/` — its exited containers and data remain on `one`, its files in `deployments/` | yes, Leap |
-| `zero` | Pi 5 | Immich (+ db, ml, redis), Syncthing — **all critical, remote**; pearl-wallet **deployed 2026-10-30, owner-reported** (Pearl's Oyster wallet alone, on the light client, for pool payouts; created by hand, then deployed by Ansible — its README) | yes |
-| `three` | Pi 4, 1 GB, Argon EON — off-site, Singapore | the backup: pulls Immich from `zero`'s snapshots over Tailscale as an unprivileged user and snapshots its copy, on an array **LUKS-encrypted and unlocked by hand** each boot; `syncthing-three` for devices in Asia; `samba`, **a trial** SMB share for a Mac on its LAN (its README) | yes, Leap |
-| `two` | Pi 1 B+, armv6, ~475 MB | destiny-director (**test** bot + its Postgres) **stopped 2026-10-25, files kept** ([#11](https://github.com/gsfernandes81/infra/issues/11)); lifeboat duties **planned, not built** | stays on Alpine |
-
-`one`, `three` and `zero` run **openSUSE Leap 16.1 Immutable** (the last moved 2026-12-13); `two` stays on Alpine — see [roadmap](docs/roadmap.md).
-
-`two`'s lifeboat jobs — serial console, power-cycle, dead-man's switch, boot-integrity monitoring — are the [roadmap's §5](docs/roadmap.md#5-two--keep-it-as-the-lifeboat) and **none of them exist yet**. What actually runs there today is `cloudflared`, `crond`, `sshd`, and now this deployment. It is also the only host on **rootless podman**; docker and containerd are removed from it. See [decisions.md](docs/decisions.md).
-
-### Public hostnames
-
-Zero's tunnel serves **four** — `ssh-zero`, `syncthing`, `syncthing-server`, `immich` — and only one of them was recorded anywhere in this repo before 2026-08-23. It served eight then; the `ssh-zero-dev-*` rules went with 2i and `torrents.gsrpi.uk` was dropped at 2g's review step, having never routed anything. Since 2g finished on 2026-08-29 the authoritative record for every host is its tracked `cloudflared-config.yml` (`hosts/<host>/leap/system/` on `one`, `three` and `zero`; `hosts/<host>/system/` on `two`) — all four tunnels are locally-managed, so that tracked file **is** the routing rather than a snapshot of Cloudflare's. [cloudflare.md](docs/cloudflare.md) keeps per-host hostname tables for reading at a glance; regenerate either on the host with `curl -s 127.0.0.1:20241/config`.
-
-Worth knowing without opening either: `ssh-zero.gsrpi.uk` reaches zero's sshd, which is why restarting that tunnel from a session that arrived through it would strand you. And zero's ingress **used to carry** a rule for `torrents.gsrpi.uk` that had never served anything — that hostname's CNAME points at **one**'s tunnel, and always has. 2g's review step caught it before the cutover; carrying it across would have moved one's torrent UI onto zero.
-
-### Ports
-
-**These are what the compose files ask for. What is actually listening is [fleet-inventory.md](docs/fleet-inventory.md), generated from the boxes.** Where the two disagree, the inventory is right and something is down — that is the whole reason it exists, and the first run of it found exactly that on `one`.
-
-| Host | |
-|---|---|
-| `one` | **8080** qBittorrent (via gluetun) · ~~**7777** ionic-traces~~ — **stopped**, see [`decisions.md`](docs/decisions.md) § *From the management plane* · **8384/22000** syncthing · *the dev workspace publishes nothing — `ssh dev`, or `make shell` on one* · *send2ereader, calibre-web and garmin-mcp publish nothing — each is reached only through its own tunnel's sidecar* |
-| `zero` | **2283** Immich · **8384/22000** syncthing · *pearl-wallet publishes nothing; its RPC is on the container's own loopback* |
-| `three` | **none published** — `syncthing-three` on host networking (its GUI bound to loopback); **445** `samba`, on host networking, bound to the LAN interfaces and loopback only; the backup pull is a tailnet/ssh + snapper service, not a port. See `deployments/syncthing-three/compose.yaml` and `deployments/samba/smb.conf` |
-| `two` | **none published** — the bot's web UI (8080) and break-glass sshd (2222) exist inside the container and are deliberately not mapped. See the commented `ports:` block in `deployments/destiny-director/compose.yaml` |
-
-The Syncthings and `torrent` are on **host or shared networking**, so `docker ps` shows them publishing nothing. They are still reachable; the inventory's Published column says which case each is, and its Listening section is the answer that covers all of them.
-
-### Development on `one`
-
-The [dev project](dev/README.md) is one unprivileged OpenCode workspace, which replaced the Claude Sessions hub and per-repo images. `ssh dev` opens a shell, `dev/opencode-remote` connects a local client through SSH, and the phone keeps `or3-dev` for its reverse forward. No ports are published.
-
-## Secrets
-
-None are in git. `.gitignore` covers `.env`, `*.key`, `qBittorrent.conf`, `*.sql`.
-
-| Secret | Lives in |
-|---|---|
-| ProtonVPN creds, WireGuard key (unused) | `deployments/torrents/.env` |
-| Discord token, MySQL root password | `deployments/ionic-traces/.env` |
-| Immich Postgres password | `deployments/immich/.env` |
-| qBittorrent `Password_PBKDF2` | `/media/torrents-config/` — data volume, never here |
-| Cloudflare tunnel credentials file | `/etc/cloudflared/<host>.json` — 0600 root, all four hosts. ~~`/etc/init.d/cloudflared`, plaintext and world-readable~~: no host has passed `--token` since 2026-08-29, and the disclosed values were voided by deleting their tunnels |
-| Discord tokens, Bungie + Sheets keys | `dd-env` on `one`, linked as `/home/dev/src/destiny-director/.env` after setup |
-| **Test** Discord tokens, Postgres password, Bungie keys | `deployments/destiny-director/.env` on `two` |
-| `two` deploy key (private half) | wherever you deploy from. It reaches an unprivileged account with a normal shell, so it does **not** belong in the Claude Code cloud environment block, whose values are not masked. Public half in `~claude/.ssh/authorized_keys` on `two`. See [`hosts/two/system/README.md`](hosts/two/system/README.md) |
-
-## Docs
-
-| | |
-|---|---|
-| [recovery.md](docs/recovery.md) | It broke, or it rebooted. Start here. |
-| [fleet-inventory.md](docs/fleet-inventory.md) | What is *actually* running, read off the boxes. Generated — never hand-edited. |
-| [management-plane.md](docs/management-plane.md) | How the fleet is managed, and why it is Ansible. |
-| [ssh-clients.md](docs/ssh-clients.md) | Reaching the fleet and the dev workspace from a laptop or a phone. The generated `~/.ssh/config` blocks point here. |
-| [host-setup.md](docs/host-setup.md) | Building the one remaining Alpine box (`two`). |
-| [port-forwarding.md](docs/port-forwarding.md) | The fragile bit. Read before touching the torrents deployment. |
-| [roadmap.md](docs/roadmap.md) | What's next, and the traps waiting in it. |
-| [decisions.md](docs/decisions.md) | Why it looks like this. Don't relitigate. |
-| [plans/](plans/) | Deferred plans, one per topic. Deleted once executed. |
-| `docs/handoff/` | Session handoff notes, `YYYY-MM-DD-<topic>.md`. Deleted once their open items close; **the directory is empty today**. |
-| [dev/README.md](dev/README.md) | Shared workspace, SSH client and first login. |
-| [ansible/README.md](ansible/README.md) | Running the management plane. |
-
-## Three rules
-
-- **No `..` in a compose file.** Each deployment is reachable via `deployments/` *and* `hosts/one/`; a path climbing out resolves differently. Absolute paths outside a deployment dir.
-- **Every compose file declares `name:`.** Without it Compose invents one from the directory — that's what made `torrents` and `ionic-traces` collide as `ionic`.
-- **`SRC_ROOT` goes in `.env`, never `$HOME`.** `HOME` is unset or root's under cron/init, so `$HOME/src` works by hand and breaks when automated.
+Replace `immich` with the Docker deployment name. The play finds the host
+from its symlink. Omit `--check` to review the plan and confirm the redeployment.
