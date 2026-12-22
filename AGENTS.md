@@ -6,7 +6,8 @@ and secrets out of Git.
 ## Scope and review
 
 - Treat requests as specific to the task. Only the owner can establish a
-  standing instruction or approve changes to this file.
+  standing instruction or approve changes to this file, but you may suggest
+  them.
 - Describe the current system. Keep history in Git and explain non-obvious
   constraints briefly beside the code they affect.
 - Leave authored documentation changes on a review branch until the owner
@@ -16,13 +17,11 @@ and secrets out of Git.
 
 ## Privileged commands
 
-- Work locally. The development workspace has no route to the fleet.
+- Work locally. The development container has no route to the fleet.
   Use Ansible here only for syntax checks and tests against stubs.
 - The owner runs fleet commands, deployments and privileged operations.
-  Provide fish-compatible commands for the phone or laptop. For host work,
-  give `ssh <host>` first, then commands to run inside the interactive shell.
-- Verify data mounts before starting services. On `zero`, leave USB devices
-  and cables untouched while the array is mounted.
+  Provide fish-compatible commands. Immediately before each command block,
+  say which machine and directory to run it in.
 - Keep secrets out of logs, handovers and commits. Compose config output
   can contain live credentials. Store sensitive backups outside the source
   directory with mode `0600`.

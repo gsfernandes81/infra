@@ -6,26 +6,26 @@ deployments it runs.
 | Host | Role |
 | --- | --- |
 | [zero](hosts/zero/) | Immich, Syncthing and Pearl Wallet |
-| [one](hosts/one/) | Torrents, books, Garmin and the development workspace |
+| [one](hosts/one/) | Torrents, books, Garmin and the development container |
 | [two](hosts/two/) | Destiny Director test bot (stopped) |
-| [three](hosts/three/) | Encrypted off-site backup of Immich, Syncthing and an SMB share |
+| [three](hosts/three/) | Encrypted off-site backup of Immich, Syncthing and a local SMB share |
 
 `zero`, `one` and `three` run Docker Compose on openSUSE Leap Immutable.
 `two` runs rootless Podman on Alpine.
 
 ## Where to make a change
 
-- **Services:** Edit the Compose files in [deployments/](deployments/).
+- **For Services:** Edit the Compose files in [deployments/](deployments/).
   Host-specific values and secrets stay in untracked `.env` files on the host.
-- **System files:** Edit `hosts/<host>/leap/system/` on Leap or
+- **For System files:** Edit `hosts/<host>/leap/system/` on Leap or
   `hosts/two/system/` on Alpine. Each file's `infra-` header gives its install path.
-- **Administration:** [Ansible playbooks](ansible/playbooks/) run from the
-  phone (Termux) or laptop (WSL). The [development workspace](dev/) has no
+- **For Administration:** [Ansible playbooks](ansible/playbooks/) run from the
+  phone (Termux) or laptop (WSL). The [development container](dev/) has no
   route to the hosts.
 
 ## Preview a redeployment
 
-From a clean checkout of `main` on the phone or laptop:
+On the phone or laptop, from the root of a clean checkout of `main`:
 
 ```sh
 cd ansible
