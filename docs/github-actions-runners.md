@@ -65,14 +65,14 @@ untouched. No application repository is edited or deployed by this work.
   `actions_runner_action=purge-cache` (stop the runner first).
 - **Bounded resources.** All instances on one machine share
   `actions-runners.slice`. `MemoryMax`, `CPUQuota` and `TasksMax` are aggregate
-  across every instance and are applied with `systemctl set-property`; work, logs
-  and cache are each separate `nodev,nosuid` loop images whose file sizes are the
-  quotas. Conservative defaults for `one` are in `ansible/group_vars/all.yml`
-  (`256M`, `150%`, `256` tasks; 512 MiB cache, 2 GiB work, 128 MiB logs) and every
-  value is overridable per run (`-e actions_runner_memory_max=…`). Multiple
-  registrations can accept jobs simultaneously within that aggregate budget; v1 has
-  no custom scheduler. Contention between repositories is expected and is bounded
-  by the slice.
+  across every instance and are applied with `systemctl set-property`; the writable
+  `/runner` state, work, logs and cache are each separate `nodev,nosuid` loop images
+  whose file sizes are the quotas. Conservative defaults for `one` are in
+  `ansible/group_vars/all.yml` (`256M`, `150%`, `256` tasks; 64 MiB state, 512 MiB
+  cache, 2 GiB work, 128 MiB logs) and every value is overridable per run
+  (`-e actions_runner_memory_max=…`). Multiple registrations can accept jobs
+  simultaneously within that aggregate budget; v1 has no custom scheduler.
+  Contention between repositories is expected and is bounded by the slice.
 
 ## Safety: only approved private repositories
 
@@ -100,8 +100,14 @@ Each registration gets:
   subordinate uid/gid ranges;
 - one rootless Podman container with a read-only minimal Debian rootfs, no host
   network namespace (rootless `slirp4netns`/`pasta`), no engine socket, no privileged
-  mode, all Linux capabilities dropped before the runner starts, and only the
-  registration's own runner configuration, work/log images and cache bind-mounted;
+  mode, and only the registration's own bounded `/runner` state image, bounded
+  work/log images, cache, and read-only release binaries bind-mounted explicitly
+  (including the nested `/runner/_work`, `/runner/_diag` and `/runner-cache` mounts);
+  the official runner config/credentials live in a separate host management directory
+  and are copied into the bounded state image before a launch, not into a
+  job-writable parent. The launcher grants NET_ADMIN and SETPCAP only long enough
+  for the entrypoint to apply nftables and drop the entire bounding set; the
+  entrypoint verifies all five capability sets are empty before any runner mode;
 - an nftables filter inside the container's own network namespace: outbound is
   allowed to public GitHub/dependencies, while loopback is the container's own,
   inbound is dropped, and RFC1918/private/link-local/CGNAT/multicast ranges are
@@ -111,8 +117,10 @@ Each registration gets:
   `/home`, the owner's checkout and fleet state are not mounted; on `one`, `/media`,
   deployment volumes and `/run/docker.sock` are not mounted. Agent forwarding and
   fleet credentials are not passed into the container;
-- work, logs and cache in bounded ext4 loop images mounted below the instance and
-  cache root, never inside the checkout.
+- writable `/runner` state, work, logs and cache in separate bounded ext4 loop images,
+  never inside the checkout; the host config/credentials directory is separate from
+  the job-writable state mount and is not visible on the host filesystem inside the
+  container.
 
 **What workflow code can still access:** its own container filesystem, its own
 `/runner` configuration — including that registration's `.runner` and
@@ -221,16 +229,19 @@ cd ~/infra/ansible; and ansible-playbook playbooks/client-laptop-actions-runner.
 
 `--check` runs preflight, reads GitHub state (read-only GETs), runs the local plan and
 prints what it would do; it makes no registrations, requests no short-lived token,
-writes no state/support files and changes nothing. Every action uses
-`-e actions_runner_action=<name>`:
+writes no state/support files and changes nothing. On the server play the host
+checkout is checked read-only on every run and never pulled, including under
+`--check`; a behind or dirty host checkout is refused with fish guidance to run
+`git pull --ff-only` on the host. Every action uses `-e actions_runner_action=<name>`:
 
 | Action | What it does |
 |---|---|
-| `install` (default) | preflight; verify release checksum; extract release once; install tracked service files and slice limits; create users, loop images and container base image; reconcile each allowlisted repo (register missing, repair stale/partial local state, refuse remote-only ambiguity); enable and start the supervisor and instances. Never replaces a live runner blindly. |
-| `update` | update existing instances to the pinned release/base image, restarting only idle instances; refuses while busy; no new registration unless repairing stale local state; unchanged run does nothing. |
-| `status` | read-only summary: platform, service enabled/active, slice limits, runner versions, local registration, remote online/offline/busy/labels, cache quota/mount, support file drift. |
+| `self-test` | owner-run before registration: prepare the users, bounded images and base image for the allowlisted repo(s), mount all backing images, and run the sandbox entrypoint's `selftest` mode with no token: checks all four mounts are writable inside the sandbox, rootfs is read-only, forbidden host paths are absent and all capabilities are gone. The same no-token self-test runs automatically before every registration in install/update. |
+| `install` (default) | preflight; verify release checksum; extract release once; install tracked service files and slice limits; create users, loop images and container base image; reconcile each allowlisted repo (run sandbox self-test, register missing, repair stale/partial local state, refuse remote-only ambiguity); enable and start the supervisor and instances. Persist only confirmed progress: a failed second registration or update is not recorded, and the next run reconciles from the first confirmed step without replacing it. Never replaces a live runner blindly. |
+| `update` | update existing instances to the pinned release/base image, restarting only idle instances and confirming each unit becomes active before recording it; refuses while busy; a failed update leaves that instance's version unrecorded so the next run finishes it; no new registration unless repairing stale local state; unchanged run does nothing. |
+| `status` | read-only summary: platform, service enabled/active, slice limits, runner versions, local registration, remote online/offline/busy/labels, backing mounts and cache quota, support file drift. |
 | `enable` / `start` | enable at boot and/or start now; `start` does not change boot enablement. |
-| `disable` / `stop` | graceful: refuse if any runner is busy, stop instances and supervisor, unmount images; `disable` also disables boot start. |
+| `disable` / `stop` | graceful: refuse if any runner is busy, stop instances and supervisor, verify each unit stopped, and refuse teardown before unmounting if any stop fails; `disable` also disables boot start. |
 | `unregister` | with service stopped: obtain one short-lived removal token per registered repo, remove the remote runner, delete local `.runner`/`.credentials`, keep work/log/cache and service files. |
 | `remove` | with service stopped and already unregistered: delete instance directories, loop images and users; remove support files when no instances remain; keep caches until explicit purge. |
 | `purge-cache` | stop the runner first; unmount and delete the cache image/mountpoint for all (or `-e actions_runner_repo_id=<id>`) and clear its state record. |
@@ -293,6 +304,10 @@ synthetic secret markers never appear in logs or command lines.
       `podman`, `slirp4netns`, systemd, cgroup v2 controllers and unprivileged userns
       probes pass unprivileged; confirm the official pinned release checksums match
       the real download; a wrong pin fails before any write.
+- [ ] Before first registration, run `-e actions_runner_action=self-test` (no real
+      token; no GitHub registration/token POST) and verify it prints/reports success
+      from the sandbox; check `state.img`, `work.img`, `logs.img` and cache image sizes
+      and `status` shows all four mounts per instance.
 - [ ] Install on `one` then `g14` for the approved private repository fixtures;
       `status` shows two registrations with distinct names/labels and expected
       online state; rerun is a no-op; `git status` contains no private ids/tokens.
@@ -312,10 +327,11 @@ synthetic secret markers never appear in logs or command lines.
       `systemd-cgtop`/descendants show the cap; work/log/cache `df -h` match sizes.
 - [ ] Cache retention across clean checkouts, restart and update; status inspection;
       `purge-cache` removes the image and record; reinstall recreates it empty.
-- [ ] Lifecycle/Reboot/WSL: reboot `one`, service returns and runners online;
-      `wsl --shutdown` from Windows, reopen WSL, service state is as expected
-      (`systemctl --user` not assumed; system service disabled/enabled as set);
-      `disable`/`stop` refuse while busy; `start`/`enable` restore; `unregister`
+- [ ] Lifecycle/Reboot/WSL: reboot `one`, service returns and runners online
+      (per-user runtime dirs recreated); `wsl --shutdown` from Windows, reopen WSL,
+      service state is as expected (`systemctl --user` not assumed; system service
+      disabled/enabled as set); `disable`/`stop` refuse while busy; a failed stop
+      refuses teardown and leaves mounts; `start`/`enable` restore; `unregister`
       refuses while running; `remove` refuses until unregistered; `purge-cache`
       refuses until stopped.
 - [ ] Recovery: kill a registration between token and completion, rerun install;

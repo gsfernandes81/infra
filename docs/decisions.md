@@ -1463,11 +1463,16 @@ labels, cache and safety text are [`github-actions-runners.md`](github-actions-r
 - **One dedicated unprivileged user and rootless Podman sandbox per registration.**
   The official runner release is extracted once root-owned from the pinned,
   SHA-256-checked tarball and bind-mounted read-only into a rootless container whose
-  rootfs is a digest-pinned minimal Debian image; runner config, work, logs and a
-  persistent per-repository cache are loop-image ext4 files bounded by size, with
-  the cache outside the checkout and never shared across repositories. All instances
-  on a host share `actions-runners.slice`, whose `MemoryMax`, `CPUQuota` and
-  `TasksMax` are applied with `systemctl set-property` from configurable defaults.
+  rootfs is a digest-pinned minimal Debian image; writable runner state, work, logs
+  and a persistent per-repository cache are loop-image ext4 files bounded by size,
+  with the cache outside the checkout and never shared across repositories, and the
+  runner config/credentials kept in a separate host management directory and copied
+  into the bounded state image before launches. The container drops every capability
+  after applying its nftables egress filter and runs a no-token sandbox self-test
+  before registration. All instances on a host share `actions-runners.slice`, whose
+  `MemoryMax`, `CPUQuota` and `TasksMax` are applied with `systemctl set-property`
+  from configurable defaults. The server play checks `one`'s checkout read-only and
+  never pulls it (including under `--check`).
 - **The control node owns GitHub authority.** The allowlist (numeric id and
   owner/name of approved private repositories) and the admin token are untracked
   files on the control node; `bin/actions-runner-admin` verifies visibility and id

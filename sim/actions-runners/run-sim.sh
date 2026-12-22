@@ -304,6 +304,24 @@ else
 	fail "instance launch isolation flags wrong"
 fi
 
+before_missing=$(grep -c '"cmd": ".*podman"' "$iso_sim/commands.log" || true)
+python3 -I - "$iso_sim/fake.json" "$work/iso/cache" <<'PY'
+import json, sys
+path, cache = sys.argv[1:]
+d = json.load(open(path))
+d["mounts"].pop(cache, None)
+json.dump(d, open(path, "w"))
+PY
+if SIM_STATE_DIR="$iso_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PATH="$fakebin:$PATH" \
+	python3 "$repo/bin/actions-runner" instance-run --root "$work/iso" --repo-id 999 --user ghr999 \
+	--paths-json "{\"inst_dir\":\"$work/iso\",\"config_dir\":\"$work/iso/config\",\"state_mp\":\"$work/iso/runner\",\"home_dir\":\"$work/iso\",\"runtime_dir\":\"$work/iso\",\"work_mp\":\"$work/iso/work\",\"log_mp\":\"$work/iso/logs\",\"cache_mp\":\"$work/iso/cache\",\"install_dir\":\"$work/iso/install\",\"image_tag\":\"infra-actions-runner-base:test\"}" \
+	> "$work/iso-missing.out" 2>&1; then
+	fail "instance-run launched with a missing backing mount"
+else
+	grep -q "backing mount" "$work/iso-missing.out" && pass "instance-run refused a missing backing mount" || fail "missing mount refusal not named"
+fi
+[ "$(grep -c '"cmd": ".*podman"' "$iso_sim/commands.log" || true)" = "$before_missing" ] && pass "refused launch did not invoke podman" || fail "refused launch invoked podman"
+
 # ── 1. server play preflight refusals and check mode ─────────────────────────
 echo "== boot/shutdown helper subcommands with two instances"
 helper_root="$work/helper-root"; helper_sim="$work/sim-helper"; helper_runtime="$work/helper-runtime"
