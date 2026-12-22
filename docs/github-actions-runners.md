@@ -251,8 +251,11 @@ restrict an install/update to one desired repo. Filtering never widens what can 
 a filtered install/update still reconciles every other local instance against the
 complete allowlist (marking excluded stopped entries disabled, or refusing a running
 excluded one) while leaving other approved non-target instances untouched (they keep
-their enabled/registered flags and active state), and start/enable/supervisor rules
-above still apply. Extra variables
+their enabled/registered flags and active state). If the supervisor is currently
+stopped and starting it would also launch an approved, stopped non-target instance, a
+filtered install/update refuses before any mutation with guidance to start the whole
+service explicitly first (`action=start` or `enable`) or run the unfiltered operation;
+start/enable/supervisor rules above still apply. Extra variables
 override limits/sizes/version for that run, e.g.
 `-e actions_runner_action=status`, `-e actions_runner_memory_max=4G -e actions_runner_cpu_quota=400%`.
 

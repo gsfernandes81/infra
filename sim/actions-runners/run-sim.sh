@@ -201,10 +201,10 @@ play_machine() { # <one|g14> <playbook> <logfile> <path-extra...> <-- ansible ar
 	local extra=() envs=()
 	if [ "$machine" = one ]; then
 		extra=( -e actions_runner_root="$one_root" -e actions_runner_runtime_root="$one_run" -e actions_runner_libexec="$one_libexec" -e actions_runner_systemd_dir="$one_systemd" -e actions_runner_sysroot="$work/sysroot-one" -e actions_runner_arch_override=aarch64 )
-		envs=( SIM_STATE_DIR="$one_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" )
+		envs=( SIM_STATE_DIR="$one_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" SIM_SYSTEM_START_BIN="$repo/bin/actions-runner" SIM_RUNNER_ROOT="$one_root" SIM_RUNNER_RUNTIME_ROOT="$one_run" )
 	else
 		extra=( -e actions_runner_root="$g14_root" -e actions_runner_runtime_root="$g14_run" -e actions_runner_libexec="$g14_libexec" -e actions_runner_systemd_dir="$g14_systemd" -e actions_runner_sysroot="$work/sysroot-g14" -e actions_runner_arch_override=x86_64 )
-		envs=( SIM_STATE_DIR="$g14_sim" SIM_SYSROOT="$work/sysroot-g14" SIM_MOCK_URL="$api" )
+		envs=( SIM_STATE_DIR="$g14_sim" SIM_SYSROOT="$work/sysroot-g14" SIM_MOCK_URL="$api" SIM_SYSTEM_START_BIN="$repo/bin/actions-runner" SIM_RUNNER_ROOT="$g14_root" SIM_RUNNER_RUNTIME_ROOT="$g14_run" )
 	fi
 	local log="$work/$logname"
 	local run_path="$fakebin:$PATH"
@@ -1036,9 +1036,30 @@ done
 echo "== reduced and empty allowlists are authoritative for start and restart"
 # Stop both while both are still configured, then reduce the allowlist to A.
 if one -e actions_runner_action=stop; then pass "stop before reducing allowlist exits 0"; else fail "stop before allowlist change failed"; fi
+echo "== filtered operation after host stop refuses to start approved stopped non-target"
+state_before_filtered=$(sha256sum "$one_root/state.json" | awk '{print $1}')
+tok=$(token_requests); run_before=$(calls "$one_sim" systemd-run '')
+for op in install update; do
+	args=(-e actions_runner_repo_id=101)
+	if [ "$op" = update ]; then args=(-e actions_runner_action=update -e actions_runner_repo_id=101); fi
+	if one "${args[@]}"; then
+		fail "filtered $op started approved stopped non-target via supervisor"
+	else
+		says "$work/one-play.log" "would start approved non-target repository id 102" \
+			&& says "$work/one-play.log" "start the whole service explicitly first" \
+			&& pass "filtered $op after host stop refused before mutation with guidance" \
+			|| fail "filtered $op refusal not by the supervisor-start check"
+	fi
+done
+[ "$(sha256sum "$one_root/state.json" | awk '{print $1}')" = "$state_before_filtered" ] \
+	&& [ "$(token_requests)" = "$tok" ] && [ "$(calls "$one_sim" systemd-run '')" = "$run_before" ] \
+	&& [ "$(var "$one_sim" 'len(f["mounts"])')" = 0 ] \
+	&& pass "filtered refusal after stop changed nothing" || fail "filtered refusal after stop mutated"
 cp "$work/repos.json" "$work/repos.both.json"
 printf '%s\n' '{"repositories":[{"id":101,"full_name":"acme/private-a"}]}' > "$work/repos.json"
 if one -e actions_runner_repo_id=101; then pass "filtered install reconciles complete reduced allowlist"; else fail "filtered install with reduced allowlist failed"; fi
+[ -s "$one_sim/system-start-invocations" ] \
+	&& pass "starting the supervisor ran the real system-start helper against stubs" || fail "system-start helper was not exercised"
 python3 -I - "$one_root/state.json" <<'PY' && pass "reduced allowlist disables excluded instance in state" || fail "excluded instance still enabled"
 import json, sys
 i = json.load(open(sys.argv[1]))["instances"]

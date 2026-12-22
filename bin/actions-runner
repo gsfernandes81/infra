@@ -1163,6 +1163,23 @@ class Planner:
             for rid in target_ids:
                 if rid not in self.state.get("instances", {}):
                     raise Fail(f"repository id {rid} is not installed; run install first, not update")
+        if self.filter_id and not unit_active(self.host, SERVICE):
+            for rid in sorted(approved_ids - set(target_ids)):
+                inst = self.state.get("instances", {}).get(rid)
+                if not inst or not inst.get("enabled", True) or not inst.get("registered", False):
+                    continue
+                paths = instance_paths(self.ctx, self.facts, rid, inst)
+                local, _ = local_registration(paths, inst["runner_name"])
+                if local != "registered":
+                    continue
+                if unit_active(self.host, f"infra-actions-runner-{rid}.service"):
+                    continue
+                raise Fail(
+                    f"filtered {self.operation} would start approved non-target repository id {rid} "
+                    "when starting the inactive supervisor; start the whole service explicitly first "
+                    "(action=start or enable), or run an unfiltered "
+                    f"{self.operation}"
+                )
 
         install_needed = not runner_install_ok(self.ctx, self.facts)
         support_changed = support_diff(self.ctx)

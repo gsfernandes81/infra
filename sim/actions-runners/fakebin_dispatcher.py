@@ -256,6 +256,24 @@ def handle_systemctl(argv):
         return 2
     sub = argv[1]
     args = argv[2:]
+    if sub == "start" and "infra-actions-runners.service" in args:
+        script = os.environ.get("SIM_SYSTEM_START_BIN")
+        root = os.environ.get("SIM_RUNNER_ROOT")
+        runtime = os.environ.get("SIM_RUNNER_RUNTIME_ROOT")
+        if script and root and runtime:
+            def mark(active):
+                def inner(data):
+                    data["services"].setdefault("infra-actions-runners.service",
+                                                {"active": False, "enabled": False})["active"] = active
+                    return 0
+                return inner
+            with_state(mark(True))
+            with open(STATE_DIR / "system-start-invocations", "a", encoding="utf-8") as fh:
+                fh.write("system-start\n")
+            proc = subprocess.run(["python3", script, "system-start", "--root", root, "--runtime-root", runtime])
+            if proc.returncode != 0:
+                with_state(mark(False))
+            return proc.returncode
 
     def act(data):
         if sub == "daemon-reload":
