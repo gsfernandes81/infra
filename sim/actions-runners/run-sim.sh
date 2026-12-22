@@ -348,6 +348,12 @@ for rid in ("201", "202"):
         {"agentName": f"compute-one-{rid}", "gitHubUrl": "https://github.com/acme/private-a",
          "workFolder": "/runner/_work"}))
     (d / "config" / ".credentials").write_text("{}")
+    for name, size in (("state.img", 4), ("work.img", 16), ("logs.img", 4)):
+        with open(d / name, "wb") as fh:
+            fh.truncate(size * 1024 * 1024)
+    cache_img = root / "caches" / (rid + ".img")
+    with open(cache_img, "wb") as fh:
+        fh.truncate(8 * 1024 * 1024)
     state["instances"][rid] = {
         "repo_id": rid, "runner_name": f"compute-one-{rid}", "labels": ["compute", "one"],
         "user": f"ghr{rid}", "enabled": True, "registered": True,
@@ -355,7 +361,7 @@ for rid in ("201", "202"):
         "cache_size_mb": 8, "state_size_mb": 4, "work_size_mb": 16, "log_size_mb": 4,
         "image_tag": "infra-actions-runner-base:test",
     }
-    state["caches"][rid] = {"image": str(root / "caches" / (rid + ".img")),
+    state["caches"][rid] = {"image": str(cache_img),
                             "mountpoint": str(root / "caches" / rid), "size_mb": 8}
 (root / "state.json").write_text(json.dumps(state))
 PY
@@ -956,7 +962,7 @@ if env SIM_STATE_DIR="$one_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$a
 else
 	fail "system-start with empty allowlist failed"
 fi
-[ "$(var "$one_sim" 'sum(1 for v in f.get("transient", {}).values() if v.get("active"))')" = 0 ] \
+[ "$(python3 -I -c 'import json,os,sys; p=sys.argv[1]; print(sum(1 for v in json.load(open(p)).get("transient", {}).values() if v.get("active")) if os.path.exists(p) else 0)' "$one_sim/fake.json")" = 0 ] \
 	&& pass "restart starts nothing under an empty allowlist" || fail "restart started excluded entries under empty allowlist"
 cp "$work/repos.both.json" "$work/repos.json"
 
