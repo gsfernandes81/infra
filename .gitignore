@@ -45,3 +45,6 @@ vault_pass.txt
 # in case a run dies.
 ansible/inventory.sim-host
 ansible/inventory.sim-setup
+
+# The runner simulation's temporary inventory, removed on exit; ignored in case a run dies.
+ansible/inventory.actions-sim
