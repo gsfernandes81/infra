@@ -32,6 +32,11 @@ Zed connects over the existing `dev` SSH alias; its remote server binary is
 cached under `~/.zed_server` on the `zed-binary-download` volume so a container
 recreate does not re-download it.
 
+Claude Code is installed too, in `/opt/npm-global` owned by `dev`. `claude
+update` and its background updater replace it in place without root or a
+container recreate, over ssh as well as in the workspace shell; its settings
+and login live under `~/.config/claude` on the `dev-config` volume.
+
 ## First login
 
 Inside `ssh dev`:

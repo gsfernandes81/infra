@@ -17,7 +17,7 @@ git config --global credential.https://github.com.helper '!gh auth git-credentia
 install -m 600 /etc/dev/ssh_config .ssh/config
 install -m 600 /run/vessel-key .ssh/id_ed25519_or3ecr_m
 rm -f .ssh/environment
-env | grep -E '^(PATH|DOCKER_HOST|UV_LINK_MODE|UV_PYTHON_INSTALL_DIR|PLAYWRIGHT_BROWSERS_PATH|RUSTUP_HOME|EDITOR|VISUAL|HELIX_RUNTIME)=' > .ssh/environment
+env | grep -E '^(PATH|DOCKER_HOST|UV_LINK_MODE|UV_PYTHON_INSTALL_DIR|PLAYWRIGHT_BROWSERS_PATH|RUSTUP_HOME|EDITOR|VISUAL|HELIX_RUNTIME|NPM_CONFIG_PREFIX|CLAUDE_CONFIG_DIR)=' > .ssh/environment
 
 listen() {
     local name=$1 port=$2 key=$3/ssh_host_ed25519_key

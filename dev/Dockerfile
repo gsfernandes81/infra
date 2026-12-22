@@ -154,11 +154,24 @@ RUN set -eu; \
     tar -xzf /tmp/oc.tgz -C /usr/local/bin; rm /tmp/oc.tgz; \
     test "$(opencode --version)" = "opencode v${OPENCODE_VERSION}"
 
+# Claude Code updates itself in place, like OpenCode: its npm prefix is owned
+# by dev and outside the mounted home directories, so claude update and the
+# background updater need neither root nor a container recreate.
+ARG CLAUDE_CODE_VERSION=2.1.354
+RUN set -eu; \
+    npm install -g --prefix /opt/npm-global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"; \
+    npm cache clean --force; \
+    test "$(HOME=/tmp CLAUDE_CONFIG_DIR=/tmp/claude-build-check /opt/npm-global/bin/claude --version | cut -d' ' -f1)" = "${CLAUDE_CODE_VERSION}"; \
+    rm -rf /tmp/claude-build-check; \
+    chown -R 1001:1001 /opt/npm-global
+
 RUN groupadd -g 1001 dev && useradd -m -u 1001 -g dev -s /usr/bin/fish dev \
     && install -d -o dev -g dev /home/dev/src /home/dev/.opencode /home/dev/.opencode/bin \
     && mv /usr/local/bin/opencode /home/dev/.opencode/bin/ \
     && chown dev:dev /home/dev/.opencode/bin/opencode
-ENV PATH="/home/dev/.opencode/bin:${PATH}"
+ENV PATH="/home/dev/.opencode/bin:/opt/npm-global/bin:${PATH}" \
+    NPM_CONFIG_PREFIX=/opt/npm-global \
+    CLAUDE_CONFIG_DIR=/home/dev/.config/claude
 COPY sshd_config ssh_config /etc/dev/
 COPY --chmod=755 entrypoint.sh dev-health dev-setup gh /usr/local/bin/
 COPY github_token.py /usr/local/bin/
@@ -168,5 +181,9 @@ WORKDIR /home/dev/src
 # An empty zed-binary-download volume inherits ownership of ~/.zed_server here.
 RUN mkdir -p ~/.config ~/.local/share ~/.local/state ~/.github-token ~/.hub ~/.ssh-host ~/.ssh/cp ~/.env.d/dd ~/.env.d/or3 ~/.zed_server \
     && chmod 700 ~/.ssh ~/.hub ~/.ssh-host ~/.env.d \
-    && cargo mutants --version && rustc --version && just --version
+    && test -w "$(dirname "$(command -v claude)")" \
+    && test -w /opt/npm-global/lib/node_modules \
+    && cargo mutants --version && rustc --version && just --version \
+    && CLAUDE_CONFIG_DIR=/tmp/claude-build-check claude --version \
+    && rm -rf /tmp/claude-build-check
 CMD ["entrypoint.sh"]

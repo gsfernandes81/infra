@@ -33,11 +33,14 @@ test ! -e /var/run/docker.sock
 test ! -e /run/github-app.pem
 test ! -e /run/openrouter-key
 test -w "$(dirname "$(command -v opencode)")"
+test -w "$(dirname "$(command -v claude)")"
+test -w /opt/npm-global/lib/node_modules
 test ! -w "$HOME/.github-token/token"
 printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credential fill | grep -qx 'password=fixture'
-for tool in opencode git gh ansible uv just cargo rustc clang llvm-ar psql mariadb playwright; do
+for tool in opencode claude git gh ansible uv just cargo rustc clang llvm-ar psql mariadb playwright; do
     command -v "$tool"
 done
+claude --version
 test -d "$HOME/src"
 test -w "$HOME/src"
 test -d "$HOME/.zed_server"
@@ -51,7 +54,7 @@ SH
 # Exercise SSH over the runner's bridge without publishing ports.
 ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' dev)
 opts=(-i "$tmp/client" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$tmp/hosts")
-ssh "${opts[@]}" -p 2222 "dev@$ip" 'opencode api get /api/info >/dev/null; and cargo --version'
+ssh "${opts[@]}" -p 2222 "dev@$ip" 'opencode api get /api/info >/dev/null; and cargo --version; and test "$NPM_CONFIG_PREFIX" = /opt/npm-global; and test "$CLAUDE_CONFIG_DIR" = /home/dev/.config/claude'
 ssh "${opts[@]}" -p 2222 -o ExitOnForwardFailure=yes \
     -L 127.0.0.1:14096:127.0.0.1:4096 -fNT -M -S "$tmp/control" "dev@$ip"
 test "$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:14096/api/info)" = 401
