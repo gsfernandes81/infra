@@ -250,7 +250,9 @@ checkout is checked read-only on every run and never pulled, including under
 restrict an install/update to one desired repo. Filtering never widens what can run:
 a filtered install/update still reconciles every other local instance against the
 complete allowlist (marking excluded stopped entries disabled, or refusing a running
-excluded one), and start/enable/supervisor rules above still apply. Extra variables
+excluded one) while leaving other approved non-target instances untouched (they keep
+their enabled/registered flags and active state), and start/enable/supervisor rules
+above still apply. Extra variables
 override limits/sizes/version for that run, e.g.
 `-e actions_runner_action=status`, `-e actions_runner_memory_max=4G -e actions_runner_cpu_quota=400%`.
 

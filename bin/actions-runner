@@ -1153,13 +1153,14 @@ class Planner:
                 self.summary.append("allowlist is empty; no repositories configured, nothing to install")
             return
 
-        desired_ids = sorted(self.repos_by_id, key=lambda x: int(x))
+        approved_ids = set(self.repos_by_id)
+        target_ids = sorted(self.repos_by_id, key=lambda x: int(x))
         if self.filter_id:
-            if self.filter_id not in desired_ids:
+            if self.filter_id not in target_ids:
                 raise Fail(f"repository id {self.filter_id} is not in the allowlist")
-            desired_ids = [self.filter_id]
+            target_ids = [self.filter_id]
         if self.operation == "update":
-            for rid in desired_ids:
+            for rid in target_ids:
                 if rid not in self.state.get("instances", {}):
                     raise Fail(f"repository id {rid} is not installed; run install first, not update")
 
@@ -1182,7 +1183,7 @@ class Planner:
             )
 
         for rid in sorted(self.state.get("instances", {})):
-            if rid in desired_ids:
+            if rid in approved_ids:
                 continue
             inst = self.state["instances"][rid]
             if not inst.get("enabled", True):
@@ -1197,7 +1198,7 @@ class Planner:
             self.summary.append(f"repository id {rid} no longer in allowlist: stopped; unregister/remove explicitly")
 
         instance_plans: list[dict] = []
-        for rid in desired_ids:
+        for rid in target_ids:
             repo = self.repos_by_id[rid]
             old_state = self.state.get("instances", {}).get(rid, {})
             desired = desired_instance(self.ctx, self.facts, rid, repo)

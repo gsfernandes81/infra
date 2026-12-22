@@ -987,6 +987,52 @@ if one; then pass "install after cleared failure reconciles"; else fail "recover
 [ "$(state | python3 -I -c 'import json,sys; s=json.load(sys.stdin); print(s["repos"]["acme/private-a"]["runners"]["compute-one-101"]["id"])')" = "$one101_id" ] \
 	&& pass "recovery did not replace the first registration" || fail "recovery replaced first registration"
 
+echo "== filtered install/update leave other approved instances untouched"
+python3 -I - "$one_root/state.json" <<'PY' && pass "fixture: both approved instances enabled/registered" || fail "fixture flags wrong"
+import json, sys
+i = json.load(open(sys.argv[1]))["instances"]
+if not all(i[r].get("enabled") and i[r].get("registered") for r in ("101", "102")):
+    raise SystemExit(1)
+PY
+[ "$(var "$one_sim" 'f["transient"]["infra-actions-runner-102.service"]["active"]')" = True ] \
+	&& pass "fixture: approved non-target 102 is active" || fail "fixture 102 not active"
+for op in install update; do
+	args=(-e actions_runner_repo_id=101)
+	if [ "$op" = update ]; then args=(-e actions_runner_action=update -e actions_runner_repo_id=101); fi
+	if one "${args[@]}"; then pass "filtered $op with both approved exits 0"; else fail "filtered $op with both approved failed"; fi
+	python3 -I - "$one_root/state.json" <<'PY' && [ "$(var "$one_sim" 'f["transient"]["infra-actions-runner-102.service"]["active"]')" = True ] \
+		&& pass "filtered $op left active approved 102 untouched" || fail "filtered $op changed active 102"
+import json, sys
+i = json.load(open(sys.argv[1]))["instances"]
+if not all(i[r].get("enabled") and i[r].get("registered") for r in ("101", "102")):
+    raise SystemExit(1)
+PY
+done
+# Stop only 102 in the stub state; filtered install/update must keep its flags but
+# not treat it as excluded or re-enable/start it.
+python3 -I - "$one_sim/fake.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+d["transient"].pop("infra-actions-runner-102.service", None)
+d["mounts"] = {k: v for k, v in d["mounts"].items() if "/instances/102/" not in k and "/caches/102" not in k}
+json.dump(d, open(p, "w"))
+PY
+for op in install update; do
+	args=(-e actions_runner_repo_id=101)
+	if [ "$op" = update ]; then args=(-e actions_runner_action=update -e actions_runner_repo_id=101); fi
+	if one "${args[@]}"; then pass "filtered $op with stopped approved 102 exits 0"; else fail "filtered $op with stopped approved 102 failed"; fi
+	python3 -I - "$one_root/state.json" <<'PY' && [ "$(var "$one_sim" 'f["transient"].get("infra-actions-runner-102.service", {}).get("active")')" != True ] \
+		&& pass "filtered $op kept stopped approved 102 enabled/registered and stopped" || fail "filtered $op cleared or started stopped 102"
+import json, sys
+i = json.load(open(sys.argv[1]))["instances"]
+if i["101"].get("enabled") is not True or i["101"].get("registered") is not True:
+    raise SystemExit(1)
+if i["102"].get("enabled") is not True or i["102"].get("registered") is not True:
+    raise SystemExit(1)
+PY
+done
+
 echo "== reduced and empty allowlists are authoritative for start and restart"
 # Stop both while both are still configured, then reduce the allowlist to A.
 if one -e actions_runner_action=stop; then pass "stop before reducing allowlist exits 0"; else fail "stop before allowlist change failed"; fi
