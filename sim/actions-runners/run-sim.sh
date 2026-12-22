@@ -684,9 +684,9 @@ if g14; then pass "g14 first install exits 0"; else fail "g14 first install fail
 labels_g14=$(repo_runner acme/private-b compute-g14-102 | python3 -I -c 'import json,sys; print(",".join(sorted(json.load(sys.stdin).get("labels", []))))')
 [ "$labels_g14" = "Linux,X64,compute,g14,self-hosted" ] && pass "g14 runner carries X64 and compute,g14 labels" || fail "g14 labels: $labels_g14"
 [ "$(var "$g14_sim" 'sum(1 for k,v in f["mounts"].items() if "g14-root" in k)')" = 8 ] && pass "g14 images mounted per instance" || fail "g14 mounts missing"
-g14_calls=$(calls "$g14_sim" podman 'config'); g14_systemd=$(calls "$g14_sim" systemd-run '')
+g14_calls=$(calls "$g14_sim" podman 'config'); g14_systemd_calls=$(calls "$g14_sim" systemd-run '')
 if g14; then pass "g14 unchanged re-run exits 0"; else fail "g14 unchanged re-run failed"; fi
-[ "$(token_requests)" = 4 ] && [ "$(calls "$g14_sim" podman 'config')" = "$g14_calls" ] && [ "$(calls "$g14_sim" systemd-run '')" = "$g14_systemd" ] \
+[ "$(token_requests)" = 4 ] && [ "$(calls "$g14_sim" podman 'config')" = "$g14_calls" ] && [ "$(calls "$g14_sim" systemd-run '')" = "$g14_systemd_calls" ] \
 	&& pass "g14 unchanged re-run requested/registered/restarted nothing" || fail "g14 unchanged re-run mutated"
 
 # ── 4. refused repositories ──────────────────────────────────────────────────
