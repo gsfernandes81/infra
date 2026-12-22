@@ -262,7 +262,7 @@ SIM_STATE_DIR="$iso_sim" SIM_SYSROOT="$work/sysroot-one" SIM_MOCK_URL="$api" PAT
 	python3 "$repo/bin/actions-runner" instance-run --root "$work/iso" --repo-id 999 --user ghr999 \
 	--paths-json "{\"inst_dir\":\"$work/iso\",\"runner_dir\":\"$work/iso/runner\",\"home_dir\":\"$work/iso\",\"runtime_dir\":\"$work/iso\",\"cache_mp\":\"$work/iso/cache\",\"install_dir\":\"$work/iso/install\",\"image_tag\":\"infra-actions-runner-base:test\"}" \
 	> "$work/iso.out" 2>&1
-iso_argv=$(grep '"cmd": "podman"' "$iso_sim/commands.log" | tail -n 1)
+iso_argv=$(grep -E '"cmd": ".*podman"' "$iso_sim/commands.log" | tail -n 1)
 if python3 -I -c '
 import json, sys
 a = json.loads(sys.argv[1])["argv"]
