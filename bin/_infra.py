@@ -27,10 +27,6 @@ HEADER_SCAN_LINES = 20
 HEADER_PREFIX = "# infra-"
 # Documentation, not configuration. Anything else without a header is an error.
 IGNORED_SUFFIXES = (".md",)
-# Repo-side tooling config that lives alongside the tracked /etc copies but is not one
-# of them. Named explicitly rather than matched by suffix, so a genuine /etc file that
-# happens to be TOML still fails loudly for having no header.
-IGNORED_NAMES = ("hw-inventory.toml",)
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -43,8 +39,7 @@ def system_dir(host):
     """hosts/<host>/leap/system for a host that runs Leap, which the repo records with
     hosts/<host>/leap/MOVED; hosts/<host>/system otherwise. The marker is the one fact
     the tools and the plays read, so a host's Alpine copies can stay in the tree as the way
-    back without being mistaken for the live ones, and a directory hw-inventory makes for a
-    Leap host's hardware.md cannot send its tools to Alpine copies that do not exist.
+    back without being mistaken for the live ones.
     docs/decisions.md § "A host's move to Leap is a file in the repo" says why it is not
     asked of the box."""
     hostdir = REPO / "hosts" / host
@@ -165,5 +160,4 @@ def tracked_files(host):
         p for p in directory.iterdir()
         if p.is_file()
         and p.suffix not in IGNORED_SUFFIXES
-        and p.name not in IGNORED_NAMES
     )

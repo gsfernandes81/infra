@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Generate a host's hardware inventory into hosts/<host>/system/hardware.md.
+"""Generate a host's hardware inventory into hosts/<host>/hardware.md.
 
-    bin/hw-inventory                 # write hosts/<host>/system/hardware.md
+    bin/hw-inventory                 # write hosts/<host>/hardware.md
     bin/hw-inventory --stdout        # print instead, change nothing
     bin/hw-inventory --host two      # override the detected host name
 
@@ -16,7 +16,7 @@ Some drives hang when polled. On `one`, a bare `smartctl` read of /dev/sda stall
 60s and provokes a bridge-wide USB reset that has already cost one ten-minute outage.
 
 So SMART is opt-in per host, never implicit: this script polls nothing unless
-hosts/<host>/system/hw-inventory.toml exists and names the devices to skip. A host
+hosts/<host>/hw-inventory.toml exists and names the devices to skip. A host
 with no config gets a sysfs-only inventory and says so. Deciding not to think about
 it produces the safe outcome, not the dangerous one.
 
@@ -113,7 +113,7 @@ def load_config(host):
 
     Absent config means SMART is not polled at all — see module docstring.
     """
-    path = REPO / "hosts" / host / "system" / "hw-inventory.toml"
+    path = REPO / "hosts" / host / "hw-inventory.toml"
     if not path.exists():
         return None, path
     try:
@@ -503,7 +503,7 @@ def main():
 
     # --host renames the OUTPUT. It cannot change whose hardware gets read: every fact
     # below comes from THIS machine's /sys and /proc. So `--host two` run on zero reads
-    # zero's disks and writes them to hosts/two/system/hardware.md, silently replacing
+    # zero's disks and writes them to hosts/two/hardware.md, silently replacing
     # a record of hardware nobody inspected -- on a host whose real inventory documents
     # a failing drive. The legitimate use is a box whose hostname does not match its
     # directory name, where you ARE standing on the host; that still works, with
@@ -516,7 +516,7 @@ def main():
         )
         if not args.stdout and not args.force:
             print(
-                f"refusing to overwrite hosts/{host}/system/hardware.md with "
+                f"refusing to overwrite hosts/{host}/hardware.md with "
                 f"{host_name()}'s hardware. Use --stdout to look, or --force if this "
                 f"machine really is {host}.",
                 file=sys.stderr,
@@ -540,7 +540,7 @@ def main():
         sys.stdout.write(doc)
         return
 
-    out = REPO / "hosts" / host / "system" / "hardware.md"
+    out = REPO / "hosts" / host / "hardware.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(doc)
 
