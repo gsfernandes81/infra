@@ -870,6 +870,13 @@ fi
 [ ! -e "$one_root/install/2.339.3-aarch64" ] && pass "bad checksum extracted nothing" || fail "bad checksum extracted files"
 [ "$(sha256sum "$one_root/state.json" | awk '{print $1}')" = "$state_before_sha" ] && pass "bad checksum left state untouched" || fail "bad checksum changed state"
 [ "$(token_requests)" = "$tok" ] && pass "bad checksum requested no token" || fail "bad checksum requested token"
+# Return lifecycle tests to the v1 pin they pass in common_args.
+if one -e actions_runner_action=update -e actions_runner_version=2.339.1 \
+	-e actions_runner_sha256_arm64="$arm1" -e actions_runner_sha256_x64="$x641"; then
+	pass "update back to v1 exits 0 for lifecycle checks"
+else
+	fail "update back to v1 for lifecycle checks failed"
+fi
 
 # ── 8. stop/disable/start/enable ─────────────────────────────────────────────
 echo "== disable, start, stop, enable"
