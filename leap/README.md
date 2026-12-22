@@ -53,7 +53,6 @@ sudo leap/make-stick one /dev/sdX
 
 It carries these where the old system has them, and leaves them out where it does not:
 
-- **The array's key file**, `/etc/keys/data.key`, at 0400 in a 0700 directory. When the host's `system/crypttab` names a key file, `make-stick` refuses unless it is that one and this system has it, since without it the array cannot mount.
 - **Tailscale's state**, `/var/lib/tailscale/tailscaled.state`, so the new system is the same node at the same tailnet address. The old system and the new one are then one node, and must never both be up.
 - **root's restore key**, `/root/.ssh/restore` and its `.pub`, with the lines of root's `known_hosts` that name `three`, by its address in `ansible/group_vars/all.yml` or by name. `three` accepts only that key. A restore key with no such line is refused, since the first restore would then trust whatever answered at `three`'s address.
 
@@ -76,17 +75,16 @@ The first boot grows root's filesystem to fill its larger partition before it in
 
 ### The bench boot
 
-`make-stick --bench <device>`, with or without `--card`, writes only `bench/` and two things of `gavin`'s from the box it runs on: his `authorized_keys` and his password hash. The script makes `gavin` with them, gives him sudo that asks for that password, enables sshd and gives the wired port `192.168.86.100`. It carries no host key, root password, tunnel credential, key file or Tailscale state, and no fstab entry. The hash is the one secret on a bench card, so the card is erased whole before it is flashed again, as a stick is (below). It runs on any box of the fleet (`docs/decisions.md` § The bench boot).
+`make-stick --bench <device>`, with or without `--card`, writes only `bench/` and two things of `gavin`'s from the box it runs on: his `authorized_keys` and his password hash. The script makes `gavin` with them, gives him sudo that asks for that password, enables sshd and gives the wired port `192.168.86.100`. It carries no host key, root password, tunnel credential, Tailscale state or fstab entry. The hash is the one secret on a bench card, so the card is erased whole before it is flashed again, as a stick is (below). It runs on any box of the fleet (`docs/decisions.md` § The bench boot).
 
 ### A new host, or a dead card
 
 A host with no old system, `three` first, gets its config from `make-stick --new <host> <device>`, run on any other host of the fleet. `--card` works with it. A host whose SD card died gets its config the same way: it comes back with a new identity, and nothing is lost ([`docs/decisions.md`](../docs/decisions.md) § *Secrets wait*). `make-stick` refuses only the host it runs on.
 
-It makes the new host's ssh host key on the stick and prints its fingerprint, asks for the new host's root password, and takes gavin's password hash and `authorized_keys` from the box it runs on. It carries no tunnel credentials, `.env`, secrets directory, key file or volume, and writes an empty `carry/NEW`, so the first boot does not ask for them. At the end it prints what you remake for that host:
+It makes the new host's ssh host key on the stick and prints its fingerprint, asks for the new host's root password, and takes gavin's password hash and `authorized_keys` from the box it runs on. It carries no tunnel credentials, `.env`, secrets directory or volume, and writes an empty `carry/NEW`, so the first boot does not ask for them. At the end it prints what you remake for that host:
 
 - a new tunnel, if the host has a tunnel config: `server-create-host-tunnel.yml`. Until its config is installed, the host's `cloudflared` unit is skipped by a condition.
 - the tailnet join: remove the old node in the admin console and give its address to the new one.
-- if its `crypttab` names a key file: open the array with the passphrase and add a new key file (`cryptsetup luksAddKey`) before you run the play, since the play installs `crypttab`.
 - each deployment's secrets, from where `docs/decisions.md` § *Secrets wait* says.
 
 [`hosts/three/leap/README.md`](../hosts/three/leap/README.md) has `three`'s steps.
@@ -104,7 +102,6 @@ combustion/carry/            the carry-over: ssh host keys, root's and gavin's p
                              deployment's .env and ~gavin/.<deployment>-secrets, the volumes
                              (a new host's: its new host key, the hashes and the keys
                              only, and an empty NEW)
-combustion/carry/keys/       the array's key file, where the old system has one
 combustion/carry/tailscale/  Tailscale's state, where the old system has one
 combustion/carry/root-ssh/   root's restore key and three's known_hosts lines, likewise
 ```
@@ -117,7 +114,7 @@ A bench config holds `combustion/script`, `combustion/bench/wired.nmconnection`,
 
 Combustion runs the script once, in the new system, with no network: the script carries no `# combustion:` line, so none is brought up. It does only the offline work, in order: records the image's package names in `/etc/infra/image-packages`, checks the carry-over, grows root's filesystem when the config came from the card itself (§ One card), sets the hostname and root's password, makes `gavin` with his old uid and gid, his password and his keys, installs the old ssh host keys, installs sshd's drop-in and `sudoers-gavin` and enables sshd, installs the tunnel credentials, stages each deployment's `.env` and secrets in `/root/carry`, and leaves the volume tar files in `/root/volumes`. The wired port is on DHCP until the play installs the host's static profile; `three` has none and stays on DHCP.
 
-Everything else is the play's, over ssh once the box is up: packages and locks, the pinned binaries, the other tracked files, the fstab entries, the units, the checkout and the network profile. `docs/decisions.md` § *Every Leap Pi* has the design. For the optional carry-over, `firstboot.sh` has a step each, which a host's script calls when its stick carries the item: `install_data_key`; `install_tailscale_state`, which writes through `/var`'s own subvolume, since the shell Combustion runs in does not bind `/var/lib/tailscale`; and `install_restore_key`. `check_carry` takes the items a host requires as arguments.
+Everything else is the play's, over ssh once the box is up: packages and locks, the pinned binaries, the other tracked files, the fstab entries, the units, the checkout and the network profile. `docs/decisions.md` § *Every Leap Pi* has the design. For the optional carry-over, `firstboot.sh` has a step each, which a host's script calls when its stick carries the item: `install_tailscale_state`, which writes through `/var`'s own subvolume, since the shell Combustion runs in does not bind `/var/lib/tailscale`; and `install_restore_key`. `check_carry` takes the items a host requires as arguments.
 
 A failed step stops the script, and Combustion then rolls back the new snapshot: `/etc`, the packages and everything else in it are gone. What the script wrote outside the snapshot stays: `/home`, `/usr/local`, `/root`, `/var` and the FAT boot partition. Combustion runs the script again at the next boot while its config is there, and that run meets the half-written state, or, after the relabel trap below, a finished snapshot. So each step checks what it would create and skips it when it is there: the groups, the users, the baseline file, the staged carry and Tailscale's state. A group or user of the same name but another id stops the script rather than being used. Everything the script prints is also kept in `/var/log/infra-firstboot.log`, which survives a failed run: with no screen to hand, a raw search of the card for `firstboot:` reads it.
 

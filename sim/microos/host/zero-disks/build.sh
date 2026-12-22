@@ -1,13 +1,13 @@
 #!/bin/bash
 # Runs as root in the VM host/zero.sh's make_disks boots, with the three USB disks attached
-# and the run's key file at /root/data.key: builds zero's disks as docs/decisions.md §
+# and the run's passphrase at /root/luks-pass: builds zero's disks as docs/decisions.md §
 # The simulation describes them, with zero's own UUIDs, names and subvolume ids. STORE_ID is
 # the id the Docker store's subvolume must get, the stand-in for fstab.append's placeholder.
 #
 # The SSD: p1 the bcache cache, p2 btrfs holding the new Docker store, p3
 # swap. The two hard disks: bcache backing devices on p1's cache set, unpartitioned as
-# zero's are. LUKS2 on each bcache device, Adiantum as on zero, with the run's passphrase as
-# the whole content of /root/data.key: data-4 (label data-luks-4, zero's UUID) on one, and
+# zero's are. LUKS2 on each bcache device, Adiantum as on zero, with the run's passphrase in
+# /root/luks-pass: data-4 (label data-luks-4, zero's UUID) on one, and
 # WX12D96442JJ (labelled by its serial, as crypttab finds it) on the other. Then btrfs RAID1
 # across both, as zero's two members are.
 #
@@ -60,11 +60,11 @@ done
 
 cryptsetup luksFormat --batch-mode --type luks2 --cipher xchacha12,aes-adiantum-plain64 \
 	--key-size 256 --label data-luks-4 --uuid c00f99a6-20ba-4fdc-af80-b6fde37131f1 \
-	--key-file /root/data.key "$under"
+	--key-file /root/luks-pass "$under"
 cryptsetup luksFormat --batch-mode --type luks2 --cipher xchacha12,aes-adiantum-plain64 \
-	--key-size 256 --label WX12D96442JJ --key-file /root/data.key "$plain"
-cryptsetup open --key-file /root/data.key "$under" data-4
-cryptsetup open --key-file /root/data.key "$plain" WX12D96442JJ
+	--key-size 256 --label WX12D96442JJ --key-file /root/luks-pass "$plain"
+cryptsetup open --key-file /root/luks-pass "$under" data-4
+cryptsetup open --key-file /root/luks-pass "$plain" WX12D96442JJ
 
 mkfs.btrfs -q -f -L data -U 813c830a-0892-41e8-b39b-32d661c79e2c -m raid1 -d raid1 \
 	/dev/mapper/WX12D96442JJ /dev/mapper/data-4

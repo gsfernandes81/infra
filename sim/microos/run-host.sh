@@ -67,8 +67,7 @@ root_password=$(openssl rand -hex 12)
 openssl passwd -6 "$root_password" > "$c/shadow/root"
 openssl passwd -6 "$password" > "$c/shadow/gavin"
 cp key.pub "$c/gavin/authorized_keys"
-# make-stick --new's marker, which tells the first boot no tunnel credentials or key file
-# are carried.
+# make-stick --new's marker, which tells the first boot no tunnel credentials are carried.
 [ "$new_host" = no ] || : > "$c/NEW"
 [ "$new_host" = yes ] || printf '{"AccountTag":"sim","TunnelSecret":"c2lt","TunnelID":"%s"}\n' \
 	"$tunnel_id" > "$c/cloudflared/$host.json"

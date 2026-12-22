@@ -33,8 +33,7 @@
 #      counting), nothing failed but openSUSE's known first-boot unit, both pins in place,
 #      and every package in leap/packages installed. On a host with a locked array, one
 #      whose crypttab entry is noauto (three's and zero's), the report ends with the
-#      unlock command, printed even when a check after the reboot fails. An array opened
-#      at boot from a key file is not locked.
+#      unlock command, printed even when a check after the reboot fails.
 #
 # The update recipes every login shows (leap/motd) are installed before the update, so
 # they are in the snapshot it builds.

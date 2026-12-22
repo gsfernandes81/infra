@@ -17,14 +17,14 @@
 # three's host key in its known_hosts; the array's passphrase, which the disks are formatted
 # with and the unlock play is given; and the Docker store's subvolume id, which make_disks
 # gives the new store.
-rm -f pull-key pull-key.pub restore-key restore-key.pub three-host three-host.pub data.key
+rm -f pull-key pull-key.pub restore-key restore-key.pub three-host three-host.pub luks-pass
 ssh-keygen -q -t ed25519 -N '' -C 'sim three backup-pull' -f pull-key
 ssh-keygen -q -t ed25519 -N '' -C 'sim zero restore' -f restore-key
 ssh-keygen -q -t ed25519 -N '' -C 'sim three host' -f three-host
-# data.key is the passphrase as a file, which is all a typed passphrase is to cryptsetup;
-# it goes to the disks' build only, since no crypttab line names a key file.
+# luks-pass is the passphrase as a file, which is all cryptsetup's --key-file needs while
+# the disks are built; the booted box only gets it typed at the unlock play.
 luks_password=$(openssl rand -hex 12)
-printf '%s' "$luks_password" > data.key
+printf '%s' "$luks_password" > luks-pass
 store_id=257
 pull_line=$(grep '^restrict,' "$repo/hosts/zero/leap/system/backup-authorized-keys")
 three_pull_key=${pull_line##*\" }
@@ -99,7 +99,7 @@ make_disks() {
 			make_config_drive "$here/host/zero-disks" &&
 			boot_vm "${disk_args[@]}" &&
 			wait_for_ssh &&
-			ssh_vm 'cat > /root/data.key' < ../data.key &&
+			ssh_vm 'cat > /root/luks-pass' < ../luks-pass &&
 			ssh_vm "STORE_ID=$store_id bash -s" < "$here/host/zero-disks/build.sh" 2>&1 &&
 			{ ssh_vm 'systemctl poweroff' || true; } &&
 			wait_for_poweroff

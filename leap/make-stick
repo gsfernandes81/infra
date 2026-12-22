@@ -16,9 +16,9 @@
 # comes back with a new identity. It makes the new host's ssh host key on the stick and
 # prints its fingerprint, asks for its root password, and takes gavin's password hash and
 # authorized_keys from the box it runs on. It carries no tunnel credentials, .env, secrets
-# directory, key file, Tailscale state, restore key or volume, and writes an empty
-# carry/NEW so the first boot does not ask for them. It ends by printing what the owner
-# remakes for that host (a tunnel, the tailnet join, the array's key file, the secrets).
+# directory, Tailscale state, restore key or volume, and writes an empty carry/NEW so the
+# first boot does not ask for them. It ends by printing what the owner remakes for that
+# host (a tunnel, the tailnet join, the secrets).
 #
 # --bench writes leap/bench/ and this box's gavin's authorized_keys and password hash,
 # nothing else: a script that makes gavin with those, gives him sudo that asks for that
@@ -40,22 +40,20 @@
 # files from this checkout and the carry-over read from this live system: ssh host keys,
 # password hashes, gavin's authorized_keys, the host's tunnel credentials, each deployment's
 # .env and ~gavin/.<deployment>-secrets directory, the named volumes the host lists, and,
-# where this system has them, the array's key file /etc/keys/data.key, Tailscale's state
-# and root's restore key with its known_hosts lines for three. leap/README.md says what
-# each part is.
+# where this system has them, Tailscale's state and root's restore key with its
+# known_hosts lines for three. leap/README.md says what each part is.
 #
 # It refuses, before it writes anything, in this order: a tool it needs that is missing; a
 # host directory with a FILL-FROM- placeholder; a device that is not a whole USB disk, one
 # that is mounted or used as swap, one holding a UUID /etc/fstab names, one where blkid -p
 # finds a bcache, LUKS or btrfs signature on the disk or any partition (a disk of an array;
 # a card's own ROOT is the one btrfs let through), and one over 256G; a card not laid out
-# as the image; a carry-over with anything missing, a key file the host's crypttab names and
-# this system lacks, a restore key with no known_hosts line for three, and ~gavin/.*-secrets
-# directories on a host with no dev link; and a card whose payload would not fit its
-# partition. It lists, and does not refuse, the files in this checkout that git does not
-# track, other than .env files, since the new system clones the repository fresh and keeps
-# none. After the typed confirmation it reads the device's identity again, and refuses if
-# anything changed while the prompt waited.
+# as the image; a carry-over with anything missing, a restore key with no known_hosts line
+# for three, and ~gavin/.*-secrets directories on a host with no dev link; and a card whose
+# payload would not fit its partition. It lists, and does not refuse, the files in this
+# checkout that git does not track, other than .env files, since the new system clones the
+# repository fresh and keeps none. After the typed confirmation it reads the device's
+# identity again, and refuses if anything changed while the prompt waited.
 #
 # THE STICK OR CARD THEN HOLDS LIVE SECRETS. Keep it with the other secret-bearing media.
 # Once the new system is proven, erase a stick whole with `blkdiscard`, or `blkdiscard -z`
@@ -247,19 +245,15 @@ fi
 gavin_hash=$(awk -F: '$1 == "gavin" { print $2 }' /etc/shadow)
 case "$gavin_hash" in \$*) ;; *) die "gavin has no password hash" ;; esac
 if [ -z "$bench" ]; then
-	# The key file the host's crypttab names, which opens its encrypted member at boot. Only
-	# /etc/keys/data.key travels, so a crypttab naming another is refused rather than
-	# carried somewhere the first boot does not look. A new host has no key to carry, and
-	# what that means for it is printed at the end.
+	# No host unlocks from a key file: every encrypted member waits for a typed
+	# passphrase (docs/decisions.md § zero's key file is deleted). Refuse a crypttab that
+	# names one rather than carry a key the boot does not use.
 	if [ -f "$hostdir/system/crypttab" ]; then
 		# shellcheck disable=SC2013  # the third field alone, a path, which has no spaces in crypttab
 		for key in $(awk '!/^[[:space:]]*(#|$)/ { print $3 }' "$hostdir/system/crypttab"); do
 			case "$key" in
 			none | -) ;;
-			/etc/keys/data.key)
-				[ -n "$new" ] || [ -s "$key" ] || die "$host's crypttab names $key, and this system has none: without it the array cannot mount"
-				;;
-			*) die "$host's crypttab names $key; make-stick carries only /etc/keys/data.key" ;;
+			*) die "$host's crypttab names $key; no key file is carried, so an encrypted member would stay locked" ;;
 			esac
 		done
 	fi
@@ -345,7 +339,7 @@ if [ -n "$card" ]; then
 		payload=$(kib "$repo/leap/firstboot.sh" "$hostdir/combustion" "$hostdir/system" \
 			/home/gavin/.ssh/authorized_keys /etc/ssh)
 		if [ -z "$new" ]; then
-			for d in /home/gavin/.*-secrets /etc/keys/data.key /var/lib/tailscale/tailscaled.state \
+			for d in /home/gavin/.*-secrets /var/lib/tailscale/tailscaled.state \
 				/root/.ssh/restore /root/.ssh/restore.pub; do
 				[ -e "$d" ] && payload=$((payload + $(kib "$d")))
 			done
@@ -496,8 +490,8 @@ if [ -n "$new" ]; then
 	# The new host's own key, made here and nowhere else. Its fingerprint is printed at the
 	# end, so the first `ssh` to the host can be checked against it, not taken on trust.
 	ssh-keygen -q -t ed25519 -N '' -C "root@$host" -f "$c/ssh/ssh_host_ed25519_key"
-	# The marker the first boot reads: this host has no tunnel credentials or key file to
-	# carry, so its check does not ask for them.
+	# The marker the first boot reads: this host has no tunnel credentials to carry, so
+	# its check does not ask for them.
 	: > "$c/NEW"
 elif [ -z "$bench" ]; then
 	cp -p /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub "$c/ssh/"
@@ -514,14 +508,6 @@ elif [ -z "$bench" ]; then
 		mkdir -p "$c/home"
 		cp -a "$d" "$c/home/"
 	done
-	# The array's key file, already required above when the crypttab names it. 0400 in a
-	# 0700 directory, as it lives on the box.
-	if [ -s /etc/keys/data.key ]; then
-		mkdir -p "$c/keys"
-		chmod 700 "$c/keys"
-		cp /etc/keys/data.key "$c/keys/data.key"
-		chmod 400 "$c/keys/data.key"
-	fi
 	# Tailscale's state, so the new system is the same node at the same tailnet address.
 	if [ -s /var/lib/tailscale/tailscaled.state ]; then
 		mkdir -p "$c/tailscale"
@@ -563,10 +549,6 @@ if [ -n "$new" ]; then
 		echo "    - a new tunnel: server-create-host-tunnel.yml"
 	fi
 	echo "    - the tailnet join: remove the old node in the admin console, give its address to the new one"
-	if [ -f "$hostdir/system/crypttab" ] && awk '!/^[[:space:]]*(#|$)/ { print $3 }' "$hostdir/system/crypttab" | grep -qx /etc/keys/data.key; then
-		echo "    - the array's key file: BEFORE the play, which installs crypttab, open the array with its"
-		echo "      passphrase and add a new key file (cryptsetup luksAddKey)"
-	fi
 	echo "    - each deployment's secrets, from where docs/decisions.md § Secrets wait says"
 fi
 if [ -n "$card" ]; then

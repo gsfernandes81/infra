@@ -26,9 +26,9 @@ All four hosts are in this repo now: `hosts/<host>/` carries each one's deployme
 
 ## 4. Encrypted data volume on `zero`
 
-**Done, and still the policy.** `zero`'s array is LUKS-encrypted, and since 2026-12-17 both crypttab lines are `noauto` with no key file: every boot leaves it locked, and `server-unlock-arrays.yml` opens it from the owner's passphrase (`decisions.md` § *`zero` asks for its passphrase at boot*). `three`'s backup array is encrypted the same way, unlocked by hand.
+**Done, and still the policy.** `zero`'s array is LUKS-encrypted, and since 2026-12-17 both crypttab lines are `noauto` with no key file: every boot leaves it locked, and `server-unlock-arrays.yml` opens it from the owner's passphrase (`decisions.md` § *`zero` asks for its passphrase at boot*). On 2026-12-22 keyslot 0 was killed on both members and the key file deleted (`decisions.md` § *`zero`'s key file is deleted*), so keyslot 1 is the only key. `three`'s backup array is encrypted the same way, unlocked by hand.
 
-What remains is phase 16 in [`management-plane.md`](management-plane.md): `luksKillSlot 0` on both members, delete the key file, destroy any older header backup and take a new one, then settle the Immich start after an unlock. The reasoning, including why LUKS goes above bcache, is in `decisions.md` (§ *`zero`'s encrypted volume* and after).
+What remains is phase 16 in [`management-plane.md`](management-plane.md): destroy any older header backup and take a new one, then settle the Immich start after an unlock. The reasoning, including why LUKS goes above bcache, is in `decisions.md` (§ *`zero`'s encrypted volume* and after).
 
 ### Tang — rejected
 

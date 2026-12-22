@@ -4,7 +4,7 @@
 # It makes gavin with the authorized_keys and password hash of the box make-stick ran on,
 # gives him sudo that asks for that password, enables sshd, and puts the wired port on
 # 192.168.86.100, so the owner can ssh in from the LAN and read the board as root. Nothing
-# else: no host key, root password, tunnel credential, key file, Tailscale state, fstab line
+# else: no host key, root password, tunnel credential, Tailscale state, fstab line
 # or host script, so the only secret on the bench card is gavin's hash, and nothing names a
 # disk. It does not source leap/firstboot.sh, which would bring all of those.
 #

@@ -12,9 +12,7 @@
 # the belt to that brace: a copy dropped into the tree by mistake must not be committable.
 tunnel.json
 
-# Key material of any kind, including LUKS key files and header backups. The old
-# /etc/keys/data.key on `zero` is no longer read at boot, but it stays ignored until
-# phase 16 kills its keyslot and deletes it.
+# Key material of any kind, including LUKS key files and header backups.
 *.key
 *.keyfile
 *.pem

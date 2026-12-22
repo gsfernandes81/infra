@@ -153,16 +153,15 @@ check_carry() {
 	if [ ! -e "$stick/carry/NEW" ] && [ -e "$stick/host/system/cloudflared-config.yml" ]; then
 		[ -s "$stick/carry/cloudflared/$host.json" ] || die "carry/cloudflared/$host.json is missing or empty"
 	fi
-	# A host whose crypttab names a key file must carry it, or its encrypted member stays
-	# shut at boot and the array cannot mount. make-stick carries /etc/keys/data.key only. A
-	# new host has none: the owner adds one to the array before the play installs crypttab.
+	# No host unlocks from a key file: every encrypted member waits for a typed
+	# passphrase (docs/decisions.md § zero's key file is deleted). Refuse a crypttab that
+	# names one before the stick is used.
 	if [ ! -e "$stick/carry/NEW" ] && [ -e "$stick/host/system/crypttab" ]; then
 		# shellcheck disable=SC2013  # the third field alone, a path, which has no spaces in crypttab
 		for key in $(awk '!/^[[:space:]]*(#|$)/ { print $3 }' "$stick/host/system/crypttab"); do
 			case "$key" in
 			none | -) ;;
-			/etc/keys/data.key) [ -s "$stick/carry/keys/data.key" ] || die "crypttab names $key, and carry/keys/data.key is missing or empty" ;;
-			*) die "crypttab names $key; only /etc/keys/data.key is carried" ;;
+			*) die "crypttab names $key; no key file is carried" ;;
 			esac
 		done
 	fi
@@ -237,17 +236,6 @@ append_missing() {
 	while IFS= read -r line || [ -n "$line" ]; do
 		grep -qxF -- "$line" "$dest" 2>/dev/null || printf '%s\n' "$line" >> "$dest"
 	done < "$src"
-}
-
-# The array's key file, at the path the host's crypttab names, which systemd-cryptsetup
-# reads at boot to open the encrypted member with nobody at the console. Called before the
-# fstab entries go in (the play's), so nothing that could mount the array exists without it. /etc is the
-# snapshot's, so the file lives and dies with the snapshot, and the boot's relabel labels
-# it. Root's alone: the directory 0700, the key 0400.
-install_data_key() {
-	[ -e "$stick/carry/keys/data.key" ] || return 0
-	install -d -m 700 -o root -g root /etc/keys
-	install -m 400 -o root -g root "$stick/carry/keys/data.key" /etc/keys/data.key
 }
 
 # Tailscale's state from the old system, so the host is the same node at the same tailnet
