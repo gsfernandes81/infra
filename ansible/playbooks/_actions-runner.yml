@@ -297,11 +297,14 @@
 
 - name: Print why a short-lived token was refused
   ansible.builtin.debug:
-    msg: "{{ item.item | default(item) | to_json }}: {{ item.stderr | default('') }}"
+    msg: "{{ item.item | default({}) | to_json }}: {{ item.stderr | default('') }}"
   changed_when: true
   run_once: true
   when:
-    - runner_token_results.results is defined
+    - not ansible_check_mode
+    - (actions_runner_action | default('install')) != 'status'
+    - (runner_plan.needs_tokens | default([])) | length > 0
+    - not (item.skipped | default(false))
     - item.rc | default(1) != 0
   loop: "{{ runner_token_results.results | default([]) }}"
   loop_control:

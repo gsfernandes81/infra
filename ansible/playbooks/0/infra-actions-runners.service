@@ -1,0 +1,22 @@
+# Installed by both server-actions-runners.yml (one) and
+# client-laptop-actions-runner.yml (g14, WSL) from the literal tracked copy in
+# ansible/playbooks/files/actions-runner/. Not generated from a template.
+#
+# A oneshot supervisor: on boot it reads /var/lib/infra-actions-runners/state.json and
+# launches each enabled registration as a transient systemd unit inside
+# actions-runners.slice; stopping it stops those units and unmounts their loop images.
+# Per-registration units are transient so no boot-path file is templated per repo.
+[Unit]
+Description=Infra GitHub Actions runners
+After=network-online.target local-fs.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/infra-actions-runners/state.json
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/infra-actions-runner system-start
+ExecStop=/usr/local/libexec/infra-actions-runner system-stop
+
+[Install]
+WantedBy=multi-user.target

@@ -136,9 +136,15 @@ for cmd in getent useradd usermod userdel chown mkfs.ext4 mount umount mountpoin
 done
 
 # ── inventory and control-node configuration ───────────────────────────────
-cat > "$repo/ansible/inventory.actions-sim" <<'INV'
+# The host play pulls its checkout from origin; give one its own clean clone seeded
+# with this commit as main, so the simulation never pulls the real checkout.
+one_checkout="$work/one-checkout"
+git init -q --bare "$work/origin.git"
+git -C "$repo" push -q "$work/origin.git" HEAD:refs/heads/main || { echo "could not seed origin" >&2; exit 1; }
+git clone -q -b main "$work/origin.git" "$one_checkout" || { echo "could not clone one checkout" >&2; exit 1; }
+cat > "$repo/ansible/inventory.actions-sim" <<INV
 [fleet]
-one ansible_connection=local
+one ansible_connection=local infra_checkout=$one_checkout
 
 [control]
 localhost ansible_connection=local
@@ -322,7 +328,7 @@ if one; then pass "unchanged re-run exits 0"; else fail "unchanged re-run failed
 
 # ── 3. laptop g14 refusals, check mode, install and re-run ───────────────────
 echo "== g14 refusals"
-if env TERMUX_VERSION=0.118 play_machine g14 playbooks/client-laptop-actions-runner.yml g14-play.log; then
+if (export TERMUX_VERSION=0.118; play_machine g14 playbooks/client-laptop-actions-runner.yml g14-play.log); then
 	fail "client play ran on Termux"
 else
 	says "$work/g14-play.log" "Termux is not a supported runner host" && pass "refused Termux" || fail "Termux not refused by its check"
@@ -339,8 +345,9 @@ else
 fi
 [ "$(token_requests)" = 2 ] && [ "$(reg_writes)" = 2 ] && pass "g14 refusals mutated and registered nothing" || fail "g14 refusals changed remote state"
 echo "== g14 --check, install, re-run"
+tok_g=$(token_requests)
 if g14 --check; then pass "g14 --check exits 0"; else fail "g14 --check failed"; fi
-[ "$(token_requests)" = 2 ] && [ ! -e "$g14_root/state.json" ] && pass "g14 --check requested no token and wrote nothing" || fail "g14 --check mutated"
+[ "$(token_requests)" = "$tok_g" ] && [ ! -e "$g14_root/state.json" ] && pass "g14 --check requested no token and wrote nothing" || fail "g14 --check mutated"
 if g14; then pass "g14 first install exits 0"; else fail "g14 first install failed"; fi
 [ "$(token_requests)" = 4 ] && pass "g14 requested two more registration tokens" || fail "tokens: $(token_requests)"
 [ "$(reg_writes)" = 4 ] && pass "both machines serve both repos concurrently" || fail "reg writes: $(reg_writes)"
@@ -382,9 +389,10 @@ control '{"action":"set_runner","repo":"acme/private-a","name":"compute-g14-101"
 # stale local (valid local config, remote absent)
 control '{"action":"delete_runner","repo":"acme/private-b","name":"compute-one-102"}'
 tok=$(token_requests)
-if one --check; then fail "stale local registration accepted in plan"; else :; fi
+if one --check; then pass "--check exits 0 for a stale local registration"; else fail "--check failed on stale local registration"; fi
 # check mode reports the repair but requests no token
 [ "$(token_requests)" = "$tok" ] && pass "--check reported stale local repair without requesting a token" || fail "--check requested a token"
+says "$work/one-play.log" "stale local registration (remote absent) will be repaired" && pass "--check named the stale-local repair" || fail "--check did not name stale-local repair"
 if one; then pass "install repaired stale local registration"; else fail "stale local repair failed"; fi
 [ "$(token_requests)" = "$((tok + 1))" ] && pass "stale local repair requested exactly one registration token" || fail "repair tokens: $(token_requests)"
 [ "$(repo_runner acme/private-b compute-one-102 | python3 -I -c 'import json,sys; print(bool(json.load(sys.stdin)))')" = True ] \
@@ -429,10 +437,11 @@ else
 fi
 [ ! -e "$one_root/install/2.339.2-aarch64" ] && pass "busy update downloaded nothing" || fail "busy update downloaded release"
 control '{"action":"set_runner","repo":"acme/private-a","name":"compute-one-101","busy":false,"status":"offline"}'
+tok=$(token_requests)
 if one -e actions_runner_action=status; then pass "status exits 0"; else fail "status failed"; fi
 says "$work/one-play.log" "offline/idle" && pass "status reports offline host" || fail "status did not show offline"
 says "$work/one-play.log" "repo id 101" && says "$work/one-play.log" "cache=" && pass "status inspects instances and caches" || fail "status summary incomplete"
-[ "$(token_requests)" = "$((tok + 1))" ] && pass "status requested no token" || fail "status requested a token"
+[ "$(token_requests)" = "$tok" ] && pass "status requested no token" || fail "status requested a token"
 control '{"action":"set_runner","repo":"acme/private-a","name":"compute-one-101","busy":false,"status":"online"}'
 
 # ── 7. update, unchanged update, failed checksum ─────────────────────────────
@@ -454,7 +463,7 @@ if one -e actions_runner_action=update -e actions_runner_version=2.339.2 -e acti
 else
 	fail "unchanged update failed"
 fi
-[ "$(token_requests)" = "$tok2" ] && [ "$(calls "$one_sim" systemd-run '')" = "$(calls "$one_sim" systemd-run '')" ] && true
+[ "$(token_requests)" = "$tok2" ] && pass "unchanged update requested no token" || fail "unchanged update requested token"
 says "$work/one-play.log" "already at the pinned version and image" && pass "unchanged update says nothing to do" || fail "unchanged update did not report converged"
 echo "== failed checksum changes nothing"
 state_before_sha=$(sha256sum "$one_root/state.json" | awk '{print $1}')
