@@ -136,7 +136,7 @@ else
 fi
 show systemctl status cloudflared --no-pager --lines 3
 # Tailscale's packages carry no vendor, so the signing key is what tells them from
-# openSUSE's: Tailscale's is 458CA832957F5868 (leap/README.md).
+# openSUSE's: Tailscale's is 458CA832957F5868.
 check "tailscaled runs, signed by Tailscale's key" sh -c '
 	systemctl is-active tailscaled &&
 	rpm -q --qf "%{VERSION} %{RSAHEADER:pgpsig}\n" tailscale | tee /dev/stderr | grep -qi 458ca832957f5868'
@@ -189,9 +189,9 @@ else
 			[ "$(stat -c %U "$f")" = gavin ] || { echo "not gavin'"'"'s: $f"; exit 1; }
 		done'
 fi
-# By name, from the host's own list: a tar waiting in /root/volumes, or, once the runbook has
-# restored it (leap/README.md), the volume itself. A Compose label alone would also pass a
-# volume Compose made empty, the failure the tar is carried to prevent.
+# By name, from the host's own list: a tar waiting in /root/volumes, or, once restored, the
+# volume itself. A Compose label alone would also pass a volume Compose made empty, the
+# failure the tar is carried to prevent.
 if [ -f "/home/gavin/infra/hosts/$(hostname)/leap/volumes" ]; then
 	check "each carried volume waits in /root/volumes, or is restored" sh -c '
 		n=0

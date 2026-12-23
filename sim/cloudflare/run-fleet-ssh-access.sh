@@ -36,7 +36,7 @@ if [ -e "$fake" ]; then
 	exit 1
 fi
 # three's real config, once committed, is used as it is; until then a stand-in in its shape
-# (hosts/three/leap/README.md § After the first boot, step 3) is written and removed.
+# is written and removed.
 planted_three=
 if [ ! -e "$three_cfg" ]; then
 	planted_three=1

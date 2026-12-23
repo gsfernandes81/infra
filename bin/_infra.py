@@ -1,6 +1,6 @@
 """Shared header parsing for check-system-drift and install-system-file.
 
-One parser, deliberately. The bug this repo just fixed was a README table and a
+One parser, deliberately. The bug this repo just fixed was a documentation table and a
 checker disagreeing about where a file installs; two copies of this logic would
 reproduce that failure in a place nobody thinks to look.
 
@@ -39,9 +39,7 @@ def system_dir(host):
     """hosts/<host>/leap/system for a host that runs Leap, which the repo records with
     hosts/<host>/leap/MOVED; hosts/<host>/system otherwise. The marker is the one fact
     the tools and the plays read, so a host's Alpine copies can stay in the tree as the way
-    back without being mistaken for the live ones.
-    docs/decisions.md § "A host's move to Leap is a file in the repo" says why it is not
-    asked of the box."""
+    back without being mistaken for the live ones. It is not asked of the box."""
     hostdir = REPO / "hosts" / host
     if (hostdir / "leap" / "MOVED").is_file():
         return hostdir / "leap" / "system"

@@ -10,7 +10,7 @@
 # version mapped hosts/<host>/system/<name> to /etc/<name>, so on `zero` it looked for
 # /etc/bcache-register and /etc/cloudflared -- neither of which exists -- and reported
 # three failures out of four tracked files. It passed on `one` only because `one`
-# tracks nothing but fstab. A README table carried the real paths, and nothing checked
+# tracks nothing but fstab. A documentation table carried the real paths, and nothing checked
 # that the table and the tool agreed. They did not. See bin/_infra.py for the header.
 #
 # A searching version of this fix -- try /etc/<name>, then /etc/init.d/<name> -- was

@@ -1,7 +1,7 @@
 #!/bin/bash
 # combustion: network
 #
-# First-boot script for the health-mounts simulation VM only (sim/microos/README.md); not
+# First-boot script for the health-mounts simulation VM only; not
 # a host's. Installs stock health-checker with no plugin of ours, as an openSUSE host
 # would carry it, and makes the data mountpoints the stages use.
 set -euxo pipefail
@@ -13,7 +13,7 @@ set -euxo pipefail
 cat /usr/lib/systemd/system/jeos-firstboot.service > /root/jeos-firstboot.unit 2>&1 || true
 systemctl mask jeos-firstboot.service || true
 
-# A root password, as every openSUSE host will have (docs/decisions.md), so a screen in
+# A root password, as every openSUSE host will have, so a screen in
 # emergency mode shows the login a host would offer. This one guards a throwaway VM.
 echo 'root:sim-root-password-not-a-secret' | chpasswd
 

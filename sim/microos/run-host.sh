@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets a Leap 16.1 Immutable VM up as the routine sets up a Leap Pi (leap/README.md):
+# Sets a Leap 16.1 Immutable VM up as the routine sets up a Leap Pi:
 # boots the host's real first-boot script (hosts/<host>/leap/combustion/script) from a
 # stick laid out as leap/make-stick lays it out but filled with stand-ins, then runs
 # server-setup-leap.yml against it from the runner as the control node. Then it checks the
@@ -25,7 +25,7 @@ cd "$work"
 # shellcheck source=sim/microos/host/one.sh
 . "$here/host/$host.sh"
 # A host with no tunnel config yet is new: its stick is make-stick --new's, which carries
-# no tunnel credentials, .env, secrets directory or volume (leap/README.md).
+# no tunnel credentials, .env, secrets directory or volume.
 new_host=no
 [ -e "$repo/hosts/$host/leap/system/cloudflared-config.yml" ] || new_host=yes
 
@@ -511,8 +511,8 @@ STEP
 			tail -n 5 "pull-$dep.log" | sed 's/^/    /'
 		fi
 	done
-	# Each carried volume restored as leap/README.md § the named volumes says, before any
-	# deploy, then read back through a container. The stand-in tar holds a marker naming it.
+	# Each carried volume restored before any deploy, then read back through a container.
+	# The stand-in tar holds a marker naming it.
 	for vol in "${volumes[@]}"; do
 		if { printf '%s\n' "$password"; cat <<RESTORE; } | ssh_as gavin@127.0.0.1 "sudo -S -p '' bash -s" > "restore-$vol.log" 2>&1; then
 set -e
