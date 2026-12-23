@@ -95,7 +95,7 @@ jobs:
           name: microos-probe
           path: |
             ${{ runner.temp }}/microos/report.txt
-            ${{ runner.temp }}/microos/serial.log
+            ${{ runner.temp }}/microos/serial*.log
           if-no-files-found: warn
 
   late-disks:
@@ -144,7 +144,7 @@ jobs:
           name: microos-late-disks-${{ matrix.variant }}
           path: |
             ${{ runner.temp }}/late/report.txt
-            ${{ runner.temp }}/late/serial.log
+            ${{ runner.temp }}/late/serial*.log
           if-no-files-found: warn
 
   aarch64-packages:
@@ -233,7 +233,7 @@ jobs:
           name: microos-health-mounts
           path: |
             ${{ runner.temp }}/health/report.txt
-            ${{ runner.temp }}/health/serial.log
+            ${{ runner.temp }}/health/serial*.log
             ${{ runner.temp }}/health/screen-*
           if-no-files-found: warn
 

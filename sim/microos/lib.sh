@@ -44,6 +44,10 @@ fetch_image() {
 		echo "the image is $base_size bytes, larger than the 40G overlay; raise it" >&2
 		return 1
 	fi
+	make_overlay
+}
+
+make_overlay() {
 	qemu-img create -q -f qcow2 -F qcow2 -b base.qcow2 disk.qcow2 40G
 }
 
@@ -119,6 +123,33 @@ wait_for_ssh() {
 	echo "no ssh after 10 minutes; serial log follows" >&2
 	tail -n 80 serial.log >&2
 	return 1
+}
+
+# Only for the report jobs' initial boot, before they write to any extra disks. On
+# some runners the same image stops after the early kernel notices below. Try a fresh
+# overlay once; other console output and a second timeout still fail the job.
+boot_report_vm() {
+	boot_vm "$@" || return
+	if wait_for_ssh; then return 0; fi
+	local early_notice='^\[[[:space:]0-9.]+\]\[[[:space:]T0-9]+\] (RETBleed: WARNING: .*|virt/tdx: TDX not supported by the host platform)[[:space:]]*$'
+	if ! grep -Eq "$early_notice" serial.log ||
+		grep -Evq "$early_notice|^[[:space:]]*$" serial.log; then
+		return 1
+	fi
+
+	echo "Retrying initial VM boot once after it stalled at early kernel startup" >&2
+	local pid
+	pid=$(cat qemu.pid) || return
+	kill "$pid" 2>/dev/null || true
+	wait_for_poweroff
+	if kill -0 "$pid" 2>/dev/null; then
+		echo "Cannot retry while the first VM is still running" >&2
+		return 1
+	fi
+	mv serial.log serial-first-attempt.log || return
+	make_overlay || return
+	boot_vm "$@" || return
+	wait_for_ssh
 }
 
 # Reboots the guest and waits until a different boot id answers, so a VM that has not gone
