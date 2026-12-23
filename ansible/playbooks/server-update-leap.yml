@@ -326,7 +326,7 @@
               'Compose ' ~ (upd_was.compose or 'missing') ~ ' -> ' ~ pins.compose_version ~
                 (', the previous kept at ' ~ compose_previous if upd_compose_moves | bool and upd_was.compose != '' else '') ~ '.',
               'openSUSE offers Compose ' ~ (upd_leap_compose.stdout | default('') | trim or 'unknown') ~
-                '; at 5.5.0 or newer the host can go back to the package (decisions.md).',
+                '; at 5.5.0 or newer the host can go back to the package.',
               ('Held back by zypper: ' ~ (upd_held | join(' ')) ~ '.') if upd_held else 'Nothing was held back.',
               ('Every package in leap/packages was already installed.' if not upd_missing else
                ('Would install from leap/packages: ' if ansible_check_mode else 'Installed from leap/packages: ')
