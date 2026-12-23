@@ -120,7 +120,6 @@ The owner's call, 2026-10-25: the shared workspace stays a development container
 | torrents (gluetun + qBittorrent) | `one` | no | `/dev/net/tun`, a shared network namespace |
 | send2ereader, calibre-web, garmin-mcp | `one` | yes | habit |
 | pearl-wallet | `zero` | yes | habit |
-| destiny-director (stopped) | `two` | yes | armv6 images today ([infra#11](https://github.com/gsfernandes81/infra/issues/11)) |
 | ionic-traces (stopped) | none | yes | `decisions.md` § *From the management plane* |
 | Shared dev workspace | `one` | yes | habit |
 

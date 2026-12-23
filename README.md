@@ -7,11 +7,11 @@ deployments it runs.
 | --- | --- |
 | [zero](hosts/zero/) | Immich, Syncthing and Pearl Wallet |
 | [one](hosts/one/) | Torrents, books, Garmin and the development container |
-| [two](hosts/two/) | Destiny Director test bot (stopped) |
+| [two](hosts/two/) | Lifeboat (planned) |
 | [three](hosts/three/) | Encrypted off-site backup of Immich, Syncthing and a local SMB share |
 
 `zero`, `one` and `three` run Docker Compose on openSUSE Leap Immutable.
-`two` runs rootless Podman on Alpine.
+`two` runs Alpine.
 
 ## Where to make a change
 

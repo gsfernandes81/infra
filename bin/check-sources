@@ -14,7 +14,7 @@
 #                          to compare against — the artefact is a published image, and
 #                          which one is running is decided on the host at deploy time,
 #                          so no sha belongs here. Reported as such; does NOT affect the
-#                          exit status. `destiny-director` is the case: read its SOURCE.
+#                          exit status. `immich` is the case: read its SOURCE.
 #
 # The second shape is a design, not a gap, and it is recognised NARROWLY on purpose:
 # exactly one field, and that field must look like a URL. Anything else — two fields

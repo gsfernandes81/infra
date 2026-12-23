@@ -280,7 +280,7 @@ It holds four files. `localhost.yml` carries the two Ansible defaults that are w
 
 **The reason it was described as empty is still true and is the useful part:** per-host values are for when one deployment needs different ones on different hosts, and **no deployment in this repo runs on two hosts.** Syncthing looks like it does and does not: `zero`'s syncs the general share, `one`'s distributes completed torrents from inside the torrents deployment. Two jobs, two definitions.
 
-Packages are not here: every Leap host carries `leap/packages`, and `two`, which stays Alpine and must never get docker back, is built by `hosts/two/setup/README.md`. Unexplained divergence between the hosts is the bug.
+Packages are not here: every Leap host carries `leap/packages`, and `two`, which stays Alpine, is built by `hosts/two/setup/README.md`. Unexplained divergence between the hosts is the bug.
 
 ## Not audited
 
