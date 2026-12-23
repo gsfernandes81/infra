@@ -1,8 +1,8 @@
-# A trial SMB share on three, for a MacBook on three's own LAN (README.md). Temporary: the
+# A trial SMB share on three, for a MacBook on three's own LAN. Temporary: the
 # README's last section takes it down again, firewall and subvolume included.
 #
 # Its data is the subvolume /media/backup/samba on the encrypted array, made by hand before
-# the first deploy (README.md); the deploy's preflight hook refuses to start without it,
+# the first deploy; the deploy's preflight hook refuses to start without it,
 # since Docker would otherwise make a plain directory there as root. Like Syncthing's, it is
 # up only while the array is unlocked (hosts/three/leap/system/docker-backup.conf).
 #
@@ -21,7 +21,7 @@ services:
       - USER=gavin
       - UID=1000
       - GID=1000
-      - PASS=${SMB_PASSWORD:?write SMB_PASSWORD to this directory's .env on three (README.md)}
+      - PASS=${SMB_PASSWORD:?write SMB_PASSWORD to this directory's .env on three}
     volumes:
       - /media/backup/samba:/shared
       # `z` for SELinux, as calibre-web's cloudflared.yml: Leap refuses a container any file

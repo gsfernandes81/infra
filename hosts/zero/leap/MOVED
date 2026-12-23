@@ -2,5 +2,4 @@ zero runs Leap, since its move from Alpine on 2026-12-13.
 
 This file is the record that it does: bin/install-system-file, bin/check-system-drift and
 the plays read hosts/zero/leap/system/ while it exists. The Alpine card and its way-back
-copies were retired on 2026-12-21 (docs/decisions.md § "Alpine card retired"). docs/decisions.md
-§ "A host's move to Leap is a file in the repo".
+copies were retired on 2026-12-21.
