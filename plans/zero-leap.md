@@ -1,7 +1,0 @@
-# `zero` on Leap: what is left
-
-`zero` moved to Leap 16.1 Immutable on 2026-12-13. The design, the owner's calls and what the day showed are in [`docs/decisions.md`](../docs/decisions.md) § *`zero` moves to Leap 16.1 Immutable*. This file holds only what the move left open, and is deleted when these are done. The phase table's open items under *`zero`* carry the same list with the detail.
-
-1. **The relabel.** `zero` keeps `context=` on its array lines for now (the owner, 2026-12-12), so dropping it is its own step on the running Leap `zero`: count the files and time a small subtree first, containers stopped, mount without `context=`, `semanage fcontext` rules for `/media/immich` and `/media/syncthing`, `restorecon -RF`, `restorecon -RnvF` printing nothing, then start. Open: whether the rsync daemon behind the backup pull (`rsync_t`) can read `container_file_t` once `context=` is gone; `zero`'s simulation is where to prove it.
-2. **The fan.** No RP1 PWM driver in Leap's 6.12 kernel (`decisions.md`, same section). Wait for the kernel, or a GPIO-driven stopgap with the owner's word and the two-phase procedure. Watch the SoC temperature under the next scrub, and in summer.
-3. **The simulation's two unbuilt runs:** `zero`'s boot with the `combustion` partition on the boot disk, and its failure boots: one with a backing disk missing and one that leaves the array locked, to record what the box does.
