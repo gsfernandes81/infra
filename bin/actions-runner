@@ -145,6 +145,45 @@ def runner_arch(ctx: dict) -> tuple[str, str, str]:
     raise Fail(f"unknown runner platform {plat!r}; supported: one, g14")
 
 
+def runner_memory_max(ctx: dict, ceiling: str) -> str:
+    limits = ctx["limits"]
+    percent = str(limits.get("memory_percent", ""))
+    per_core = str(limits.get("memory_per_core_mb", ""))
+    if not re.fullmatch(r"[1-9][0-9]?|100", percent):
+        raise Fail("memory_percent must be an integer from 1 to 100")
+    if not re.fullmatch(r"[1-9][0-9]*", per_core):
+        raise Fail("memory_per_core_mb must be a positive integer in MiB")
+
+    meminfo = sys_read(ctx, "/proc/meminfo") or ""
+    total = re.search(r"^MemTotal:\s+([0-9]+) kB$", meminfo, re.MULTILINE)
+    if not total:
+        raise Fail("cannot determine MemTotal from /proc/meminfo")
+    ram_mb = int(total[1]) * int(percent) // (100 * 1024)
+
+    # Linux reports the same sibling list for all hardware threads of a core.
+    cpus = re.findall(r"^cpu([0-9]+)\s", sys_read(ctx, "/proc/stat") or "", re.MULTILINE)
+    cores = set()
+    for cpu in cpus:
+        path = f"/sys/devices/system/cpu/cpu{cpu}/topology/core_cpus_list"
+        siblings = (sys_read(ctx, path) or "").strip()
+        if not siblings:
+            raise Fail(f"cannot determine core topology from {path}")
+        cores.add(siblings)
+    budget_mb = min(ram_mb, len(cores) * int(per_core))
+    if budget_mb < 1:
+        raise Fail("cannot allocate 1 MiB from the detected RAM and online cores")
+
+    if ceiling != "auto":
+        size = re.fullmatch(r"([1-9][0-9]*)([KMGTP]?)", ceiling)
+        if not size:
+            raise Fail("memory_max must be auto or a systemd size such as 256M")
+        exponent = ("", "K", "M", "G", "T", "P").index(size[2])
+        ceiling_bytes = int(size[1]) * 1024**exponent
+        if ceiling_bytes < budget_mb * 1024**2:
+            return ceiling
+    return f"{budget_mb}M"
+
+
 def validate_limits(ctx: dict) -> dict:
     limits = ctx.get("limits") or {}
     memory = str(limits.get("memory_max") or "").strip()
@@ -159,8 +198,7 @@ def validate_limits(ctx: dict) -> dict:
         missing.append("tasks_max")
     if missing:
         raise Fail("isolation limits incomplete: " + ", ".join(missing) + " must be set")
-    if not re.match(r"^[1-9][0-9]*[KMGTP]?$", memory):
-        raise Fail(f"memory_max {memory!r} is not a systemd size such as 256M")
+    memory = runner_memory_max(ctx, memory)
     if not re.match(r"^[1-9][0-9]*%$", cpu):
         raise Fail(f"cpu_quota {cpu!r} must be a percentage such as 150%")
     if not re.match(r"^[1-9][0-9]*$", tasks):

@@ -47,6 +47,8 @@
       download_base: "{{ actions_runner_download_base }}"
       base_image: "{{ actions_runner_base_image }}"
       limits:
+        memory_percent: "{{ actions_runner_memory_percent }}"
+        memory_per_core_mb: "{{ actions_runner_memory_per_core_mb }}"
         memory_max: "{{ actions_runner_memory_max | default('') }}"
         cpu_quota: "{{ actions_runner_cpu_quota | default('') }}"
         tasks_max: "{{ actions_runner_tasks_max | default('') }}"

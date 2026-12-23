@@ -94,11 +94,21 @@ make_sysroot() { # <dir> <os-release-lines> <wsl:yes|no> <systemd:yes|no> <cgrou
 	mkdir -p "$d/etc" "$d/proc/self" "$d/proc/sys/kernel" "$d/proc/sys/user" "$d/sys/fs/cgroup" "$d/run/systemd/system" "$d/etc"
 	printf '%b\n' "$osr" > "$d/etc/os-release"
 	printf '0::/init.scope\n' > "$d/proc/self/cgroup"
+	local cpu siblings
+	for cpu in 0 1 2 3; do
+		printf 'cpu%s 0 0 0 0\n' "$cpu" >> "$d/proc/stat"
+		mkdir -p "$d/sys/devices/system/cpu/cpu$cpu/topology"
+		siblings=$cpu
+		if [ "$wsl" = yes ]; then siblings="$((cpu % 2)),$((cpu % 2 + 2))"; fi
+		printf '%s\n' "$siblings" > "$d/sys/devices/system/cpu/cpu$cpu/topology/core_cpus_list"
+	done
 	if [ "$wsl" = yes ]; then
+		printf 'MemTotal: 8388608 kB\n' > "$d/proc/meminfo"
 		mkdir -p "$d/proc/sys/fs/binfmt_misc"
 		: > "$d/proc/sys/fs/binfmt_misc/WSLInterop"
 		printf 'Linux version 6.6.0-microsoft-standard-WSL2\n' > "$d/proc/version"
 	else
+		printf 'MemTotal: 1048576 kB\n' > "$d/proc/meminfo"
 		printf 'Linux version 6.12.0-generic\n' > "$d/proc/version"
 	fi
 	if [ "$systemd" = no ]; then rm -rf "$d/run/systemd/system"; fi
@@ -123,6 +133,29 @@ make_sysroot "$work/sysroot-g14" "$g14_osr" yes yes yes yes
 make_sysroot "$work/sysroot-nog14wsl" "$g14_osr" no yes yes yes
 make_sysroot "$work/sysroot-nocgroup" "$one_osr" no yes no yes
 make_sysroot "$work/sysroot-nouserns" "$one_osr" no yes yes no
+
+if python3 -I - "$repo/bin/actions-runner" "$work/sysroot-one" <<'PY'
+import runpy
+import sys
+
+runner = runpy.run_path(sys.argv[1])
+def budget(percent, per_core, ceiling="auto"):
+    limits = {"memory_percent": percent, "memory_per_core_mb": per_core}
+    return runner["runner_memory_max"]({"limits": limits, "sysroot": sys.argv[2]}, ceiling)
+
+assert budget("33", 512) == "337M"
+assert budget(50, "64") == "256M"
+assert budget(50, 512, "128M") == "128M"
+assert budget(50, 512, "4G") == "512M"
+for args in [(0, 512), (101, 512), (50, -1), (50, 0.5), (50, 512, "invalid")]:
+    try:
+        budget(*args)
+    except runner["Fail"]:
+        continue
+    raise AssertionError(args)
+PY
+then pass "memory settings bound the shared slice and reject invalid values"
+else fail "memory budget calculation"; fi
 
 # ── fakebin ─────────────────────────────────────────────────────────────────
 fakebin="$work/fakebin"
@@ -179,7 +212,6 @@ common_args=(
 	-e actions_runner_state_size_mb=4
 	-e actions_runner_work_size_mb=16
 	-e actions_runner_log_size_mb=4
-	-e actions_runner_memory_max=256M
 	-e actions_runner_cpu_quota=150%
 	-e actions_runner_tasks_max=256
 	-e actions_runner_stub=true
@@ -571,7 +603,7 @@ labels_one=$(repo_runner acme/private-a compute-one-101 | python3 -I -c 'import 
 [ "$labels_one" = "ARM64,Linux,compute,one,self-hosted" ] && pass "one runner carries default plus compute,one labels" || fail "one labels: $labels_one"
 [ -e "$one_libexec" ] && [ -e "$one_systemd/infra-actions-runners.service" ] && [ -e "$one_systemd/actions-runners.slice" ] \
 	&& pass "tracked support files installed" || fail "support files missing"
-[ "$(var "$one_sim" 'f["properties"]["actions-runners.slice"]["MemoryMax"]')" = 256M ] \
+[ "$(var "$one_sim" 'f["properties"]["actions-runners.slice"]["MemoryMax"]')" = 512M ] \
 	&& [ "$(var "$one_sim" 'f["properties"]["actions-runners.slice"]["CPUQuota"]')" = 150% ] \
 	&& [ "$(var "$one_sim" 'f["properties"]["actions-runners.slice"]["TasksMax"]')" = 256 ] \
 	&& pass "aggregate slice limits applied" || fail "slice limits not applied"
@@ -693,6 +725,8 @@ tok_g=$(token_requests)
 if g14 --check; then pass "g14 --check exits 0"; else fail "g14 --check failed"; fi
 [ "$(token_requests)" = "$tok_g" ] && [ ! -e "$g14_root/state.json" ] && pass "g14 --check requested no token and wrote nothing" || fail "g14 --check mutated"
 if g14; then pass "g14 first install exits 0"; else fail "g14 first install failed"; fi
+[ "$(var "$g14_sim" 'f["properties"]["actions-runners.slice"]["MemoryMax"]')" = 1024M ] \
+	&& pass "two WSL cores with four threads share 1024 MiB" || fail "wrong WSL memory cap"
 [ "$(token_requests)" = 4 ] && pass "g14 requested two more registration tokens" || fail "tokens: $(token_requests)"
 [ "$(reg_writes)" = 4 ] && pass "both machines serve both repos concurrently" || fail "reg writes: $(reg_writes)"
 [ "$(runner_names)" = "['compute-g14-101', 'compute-g14-102', 'compute-one-101', 'compute-one-102']" ] \

@@ -1482,6 +1482,11 @@ labels, cache and safety text are [`github-actions-runners.md`](github-actions-r
   filtered install/update still reconciles every other local instance against the
   complete allowlist, and `start`/`enable` refuse release-pin drift instead of
   recording the requested pin for an older launched release.
+- **Size the shared runner slice for the target.** Half of Linux-visible RAM
+  leaves room for other services; 512 MiB per visible core bounds the pool on
+  machines with more RAM. A 4 GiB cache per repository leaves room for both
+  generations during cache replacement alongside package downloads. A separate
+  4 GiB workspace holds the checkout and its working copies.
 - **The control node owns GitHub authority.** The allowlist (numeric id and
   owner/name of approved private repositories) and the admin token are untracked
   files on the control node; `bin/actions-runner-admin` verifies visibility and id
