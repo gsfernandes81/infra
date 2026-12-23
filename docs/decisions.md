@@ -1450,3 +1450,56 @@ The routine every Leap Pi now takes (`leap/README.md` § The routine), with `zer
 **Done 2026-12-22** (the owner): `cryptsetup luksKillSlot` removed keyslot 0 from both members, and `/etc/keys/data.key` was deleted. Keyslot 1, the owner's passphrase, had been proved on both members on 2026-12-17; every boot still leaves the array closed and `server-unlock-arrays.yml` opens it.
 
 With no host unlocking from a key file, the key-file carry-over is removed from `leap/make-stick` and `leap/firstboot.sh` (`install_data_key`, `carry/keys/`, the README's carry list); a crypttab naming a key file is refused instead. `install-system-file`'s dmcrypt validator goes with dmcrypt, which no tracked host runs since the Alpine card retired.
+
+## Isolated GitHub Actions runners on `one` and the WSL laptop
+
+**Decided 2026-12-22**: repository-scoped GitHub Actions runners live on `one` (ARM64
+openSUSE Leap) and `g14` (x86-64 Arch WSL2), provisioned by
+`server-actions-runners.yml` (limited to `one`) and
+`client-laptop-actions-runner.yml` (local in WSL) through shared
+`_actions-runner.yml` tasks and the target tool `bin/actions-runner`. The contract,
+labels, cache and safety text are [`github-actions-runners.md`](github-actions-runners.md).
+
+- **One dedicated unprivileged user and rootless Podman sandbox per registration.**
+  The official runner release is extracted once root-owned from the pinned,
+  SHA-256-checked tarball and bind-mounted read-only into a rootless container whose
+  rootfs is a digest-pinned minimal Debian image; writable runner state, work, logs
+  and a persistent per-repository cache are loop-image ext4 files bounded by size,
+  with the cache outside the checkout and never shared across repositories, and the
+  runner config/credentials kept in a separate host management directory and copied
+  into the bounded state image before launches. The container drops every capability
+  after applying its nftables egress filter and runs a no-token sandbox self-test
+  before registration. All instances on a host share `actions-runners.slice`, whose
+  `MemoryMax`, `CPUQuota` and `TasksMax` are applied with `systemctl set-property`
+  from configurable defaults. The server play checks `one`'s checkout read-only and
+  never pulls it (including under `--check`). Control-node `start`/`enable` require a
+  current allowlist entry and verified remote registration, and `install` reconciles
+  excluded entries to disabled; offline boot trusts only local state marked enabled
+  and registered. Free-space allocation is planned per missing image/release across
+  the operation, so recovery operations do not require room for new images. A
+  filtered install/update still reconciles every other local instance against the
+  complete allowlist, and `start`/`enable` refuse release-pin drift instead of
+  recording the requested pin for an older launched release.
+- **The control node owns GitHub authority.** The allowlist (numeric id and
+  owner/name of approved private repositories) and the admin token are untracked
+  files on the control node; `bin/actions-runner-admin` verifies visibility and id
+  before any change and obtains short-lived registration/removal tokens only when
+  the plan needs one. Tokens travel to the target on stdin under `no_log`, never in
+  argv, logs, facts, Git or persistent files; `--check` stops after plan and makes
+  no token request or mutation. Public/unlisted/id-mismatched repositories, wrong
+  platform/Termux/non-WSL, missing isolation prerequisites and busy destructive
+  operations are refused before changes.
+- **Stable identities and explicit reconciliation.** Runner names are
+  `compute-<machine>-<repository-id>` with default platform labels plus `compute`
+  and the machine label; stale or partial local state is cleaned and re-registered,
+  while a remote runner with no complete local registration is refused rather than
+  replaced (lost-host recovery is removing it in GitHub settings). Stop, unregister,
+  remove and explicit cache purge are separate actions; the runner's own auto-update
+  is disabled, with updates a reviewed pin change and an `update` run.
+- **Trust boundary is the enrolled private repository.** Workflow code in an
+  enrolled repo can run on its runners and can read its own instance's runner files
+  and cache; it cannot see another registration, the owner's home, Windows drives,
+  engine sockets or private LAN ranges (nftables inside the container's network
+  namespace). The stub simulation in `sim/actions-runners/` proves the flow on both
+  architectures and two example private repos; live isolation, limits, WSL lifecycle
+  and the smoke workflow remain owner-run checks in the doc.

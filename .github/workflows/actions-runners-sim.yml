@@ -1,0 +1,59 @@
+name: actions-runners-sim
+
+# Stub simulation for the isolated GitHub Actions runner plays: both architectures
+# (one aarch64 Leap, g14 x86-64 Arch WSL), two example private repos, fake Podman/
+# systemd/user/mount commands, a mock repository runner API and fake release
+# tarballs. No root, no real GitHub, no fleet host. Every check prints PASS or FAIL;
+# any FAIL fails the job. The real host checks (isolation, cgroup limits, WSL
+# lifecycle, smoke workflow) are the owner checklist in docs/github-actions-runners.md.
+
+on:
+  push:
+    paths:
+      - 'bin/actions-runner'
+      - 'bin/actions-runner-admin'
+      - 'ansible/playbooks/_actions-runner.yml'
+      - 'ansible/playbooks/server-actions-runners.yml'
+      - 'ansible/playbooks/client-laptop-actions-runner.yml'
+      - 'ansible/playbooks/files/actions-runner/**'
+      - 'ansible/group_vars/all.yml'
+      - 'sim/actions-runners/**'
+      - '.github/workflows/actions-runners-sim.yml'
+  pull_request:
+    paths:
+      - 'bin/actions-runner'
+      - 'bin/actions-runner-admin'
+      - 'ansible/playbooks/_actions-runner.yml'
+      - 'ansible/playbooks/server-actions-runners.yml'
+      - 'ansible/playbooks/client-laptop-actions-runner.yml'
+      - 'ansible/playbooks/files/actions-runner/**'
+      - 'ansible/group_vars/all.yml'
+      - 'sim/actions-runners/**'
+      - '.github/workflows/actions-runners-sim.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: actions-runners-sim-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sim:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Whole history: the fixture seeds one's host checkout from this commit.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install ansible-core
+        run: |
+          pipx install ansible-core
+          ansible --version
+
+      - name: Run the runner stub simulation
+        run: sim/actions-runners/run-sim.sh

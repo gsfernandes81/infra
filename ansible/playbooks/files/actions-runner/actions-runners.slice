@@ -1,0 +1,12 @@
+# Shared aggregate resource slice for every runner on this machine. The numeric
+# limits are applied persistently by bin/actions-runner with systemctl set-property,
+# from group_vars/all.yml defaults (configurable per run), so this tracked file stays
+# literal and only declares accounting.
+[Unit]
+Description=Infra GitHub Actions runners resource slice
+
+[Slice]
+CPUAccounting=yes
+MemoryAccounting=yes
+TasksAccounting=yes
+IOAccounting=yes

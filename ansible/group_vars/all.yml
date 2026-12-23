@@ -115,3 +115,56 @@ cf_access_emails_howto: |
 # This repo's checkout on the control node: the one being reviewed, and the source of the
 # files plays compare against the host's (`infra_checkout`, group_vars/fleet.yml).
 control_checkout: "{{ (playbook_dir ~ '/../..') | realpath }}"
+
+# ── isolated GitHub Actions runners (server-actions-runners.yml, client-laptop-actions-runner.yml) ──
+# The runner administration token and the repository allowlist live ONLY on the control
+# node, outside Git. The token is a fine-grained PAT scoped to the approved private
+# repositories with Administration: Read and write (Metadata: Read is automatic); it is
+# never accepted on the command line or passed to a target host. The allowlist is an
+# untracked JSON file written by the owner; absent or [] means no runner is enrolled.
+actions_runner_repos_file: "{{ lookup('env', 'HOME') }}/.config/github/actions-runners.json"
+actions_runner_admin_token_file: "{{ lookup('env', 'HOME') }}/.config/github/actions-runner-admin-token"
+actions_runner_config_howto: |
+  NO GITHUB ACTIONS RUNNER CONFIGURATION at {{ actions_runner_repos_file }}.
+
+  In fish on the control node, create a directory you alone can read and write:
+    mkdir -p ~/.config/github; chmod 700 ~/.config/github
+
+  Read and store the admin token without echo or history:
+    umask 077; read -s -P 'Paste fine-grained admin token, then Enter: ' tok; printf '%s\n' $tok > ~/.config/github/actions-runner-admin-token; set -e tok
+    chmod 600 ~/.config/github/actions-runner-admin-token
+
+  Write an allowlist naming ONLY approved private repositories, by numeric id and
+  owner/name (IDs are shown by the repository's API URL or `gh api user/repos --jq
+  '.[] | [.id, .full_name, .private]'` if you already have gh; this play never
+  enumerates repositories). Example shape:
+    {"repositories": [{"id": 123456789, "full_name": "owner/private-repo"}]}
+  Re-run the play; nothing is enrolled until the allowlist names a repository.
+
+# Pinned official actions/runner release. The SHA-256 values are of GitHub's official
+# tarballs for that tag (checked when this pin was written); the play verifies the
+# downloaded tarball before extracting anything, and never enables the runner's own
+# auto-update. Moving the pin is a reviewed commit and an `update` run.
+actions_runner_version: "2.339.1"
+actions_runner_sha256_arm64: e281e58381a03c67a5f4387b0323ac57c879e24872a46e14570b1ef0690f49d0
+actions_runner_sha256_x64: 54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
+actions_runner_download_base: https://github.com/actions/runner/releases/download
+
+# Minimal Linux userspace for the rootless sandbox, pinned by manifest-list digest.
+actions_runner_base_image: "docker.io/library/debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c"
+
+# Host layout and aggregate budgets. The slice limits are applied to every runner on
+# the machine together (MemoryMax, CPUQuota, TasksMax); loop-image sizes bound work,
+# per-job logs and the persistent per-repository cache. Defaults are deliberately
+# conservative for `one` (1 GiB host with existing services); raise per run for g14.
+actions_runner_root: /var/lib/infra-actions-runners
+actions_runner_runtime_root: /run/infra-actions-runners
+actions_runner_libexec: /usr/local/libexec/infra-actions-runner
+actions_runner_systemd_dir: /etc/systemd/system
+actions_runner_memory_max: "256M"
+actions_runner_cpu_quota: "150%"
+actions_runner_tasks_max: 256
+actions_runner_state_size_mb: 64
+actions_runner_cache_size_mb: 512
+actions_runner_work_size_mb: 2048
+actions_runner_log_size_mb: 128

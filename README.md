@@ -134,6 +134,7 @@ None are in git. `.gitignore` covers `.env`, `*.key`, `qBittorrent.conf`, `*.sql
 | `docs/handoff/` | Session handoff notes, `YYYY-MM-DD-<topic>.md`. Deleted once their open items close; **the directory is empty today**. |
 | [dev/README.md](dev/README.md) | Shared workspace, SSH client and first login. |
 | [ansible/README.md](ansible/README.md) | Running the management plane. |
+| [github-actions-runners.md](docs/github-actions-runners.md) | Isolated CI runners on `one` and the WSL laptop: contract, operations, safety, owner checklist. |
 
 ## Three rules
 

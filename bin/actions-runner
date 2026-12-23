@@ -1,0 +1,2317 @@
+#!/usr/bin/env python3
+"""Target-side lifecycle for the isolated GitHub Actions runners.
+
+Run by ansible/playbooks/_actions-runner.yml on `one` and on the WSL laptop (`g14`),
+always through Ansible. The play sends one JSON context on stdin to `preflight`,
+`plan` and `apply`; no token or private repository name is ever placed in argv.
+`instance-run`, `system-start` and `system-stop` are the small commands the tracked
+systemd units execute on the host.
+
+Isolation is one dedicated unprivileged system user per registration, one rootless
+Podman container per registration with a read-only minimal rootfs, no host socket,
+no host network namespace, an nftables egress filter blocking private/local ranges
+except the rootless DNS resolver, and loop-image ext4 files bounding work, logs and
+the persistent per-repository cache. All registrations run inside one shared
+`actions-runners.slice`, whose limits are applied with systemctl set-property.
+
+Check mode is handled by the play calling `plan` only: plan never writes files,
+state, token requests or remote mutations.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+DEFAULT_ROOT = "/var/lib/infra-actions-runners"
+DEFAULT_RUNTIME_ROOT = "/run/infra-actions-runners"
+DEFAULT_LIBEXEC = "/usr/local/libexec/infra-actions-runner"
+DEFAULT_SYSTEMD_DIR = "/etc/systemd/system"
+DEFAULT_DOWNLOAD_BASE = "https://github.com/actions/runner/releases/download"
+DEFAULT_API = "https://api.github.com"
+
+SERVICE = "infra-actions-runners.service"
+SLICE = "actions-runners.slice"
+
+SECRETS: set[str] = set()
+
+
+class Fail(Exception):
+    pass
+
+
+def clean(text: str) -> str:
+    out = text or ""
+    for secret in SECRETS:
+        if secret:
+            out = out.replace(secret, "[REDACTED]")
+    return out
+
+
+def add_secret(value: str | None) -> None:
+    if value:
+        SECRETS.add(value.strip())
+
+
+class Host:
+    """Command runner. Every privileged effect goes through an argv list here."""
+
+    def __init__(self, ctx: dict):
+        self.stub = bool(ctx.get("stub", False))
+        self.env_extra = ctx.get("env") or {}
+
+    def run(self, argv, input_data=None, check=True, env=None, timeout=300):
+        full_env = os.environ.copy()
+        full_env.update(self.env_extra)
+        if env:
+            full_env.update(env)
+        try:
+            proc = subprocess.run(
+                [str(a) for a in argv],
+                input=input_data,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=full_env,
+                timeout=timeout,
+            )
+        except FileNotFoundError as exc:
+            raise Fail(f"required command not found: {argv[0]}") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise Fail(f"{argv[0]} timed out after {timeout}s") from exc
+        if check and proc.returncode != 0:
+            detail = clean((proc.stderr or proc.stdout or "").strip())
+            raise Fail(f"{argv[0]} failed ({proc.returncode}): {detail}")
+        return proc
+
+    def which(self, name: str) -> str | None:
+        return shutil.which(name)
+
+
+def sys_read(ctx: dict, rel: str) -> str | None:
+    path = Path(ctx.get("sysroot") or "/") / rel.lstrip("/")
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def sys_exists(ctx: dict, rel: str) -> bool:
+    return (Path(ctx.get("sysroot") or "/") / rel.lstrip("/")).exists()
+
+
+def parse_os_release(text: str) -> dict:
+    vals: dict[str, str] = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        val = val.strip().strip('"').strip("'")
+        vals[key.strip()] = val
+    return vals
+
+
+def runner_arch(ctx: dict) -> tuple[str, str, str]:
+    """Return (machine, release_arch, default_label)."""
+    machine = (ctx.get("arch_override") or platform.machine()).strip()
+    plat = ctx.get("platform")
+    if plat == "one":
+        if machine not in ("aarch64", "arm64"):
+            raise Fail(
+                f"one is ARM64; this machine reports {machine}. Refusing the wrong platform."
+            )
+        return machine, "arm64", "ARM64"
+    if plat == "g14":
+        if machine not in ("x86_64", "amd64"):
+            raise Fail(
+                f"g14 is x86-64; this machine reports {machine}. Refusing the wrong platform."
+            )
+        return machine, "x64", "X64"
+    raise Fail(f"unknown runner platform {plat!r}; supported: one, g14")
+
+
+def validate_limits(ctx: dict) -> dict:
+    limits = ctx.get("limits") or {}
+    memory = str(limits.get("memory_max") or "").strip()
+    cpu = str(limits.get("cpu_quota") or "").strip()
+    tasks = str(limits.get("tasks_max") or "").strip()
+    missing = []
+    if not memory:
+        missing.append("memory_max")
+    if not cpu:
+        missing.append("cpu_quota")
+    if not tasks:
+        missing.append("tasks_max")
+    if missing:
+        raise Fail("isolation limits incomplete: " + ", ".join(missing) + " must be set")
+    if not re.match(r"^[1-9][0-9]*[KMGTP]?$", memory):
+        raise Fail(f"memory_max {memory!r} is not a systemd size such as 256M")
+    if not re.match(r"^[1-9][0-9]*%$", cpu):
+        raise Fail(f"cpu_quota {cpu!r} must be a percentage such as 150%")
+    if not re.match(r"^[1-9][0-9]*$", tasks):
+        raise Fail(f"tasks_max {tasks!r} must be a positive integer")
+    sizes = {}
+    for key in ("cache_size_mb", "state_size_mb", "work_size_mb", "log_size_mb"):
+        raw = ctx.get(key)
+        if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
+            raise Fail(f"{key} must be a positive whole number of MiB")
+        sizes[key] = raw
+    return {
+        "memory_max": memory,
+        "cpu_quota": cpu,
+        "tasks_max": int(tasks),
+        **sizes,
+    }
+
+
+def network_mode(ctx: dict, host: Host) -> str:
+    if ctx.get("network_mode"):
+        return str(ctx["network_mode"])
+    if host.which("slirp4netns"):
+        return "slirp4netns:allow_host_loopback=false,enable_ipv6=false"
+    if host.which("pasta"):
+        return "pasta:--no-map-gw"
+    raise Fail("no rootless network helper (slirp4netns or pasta) found")
+
+
+def preflight(ctx: dict, host: Host) -> dict:
+    if os.environ.get("TERMUX_VERSION") or Path("/data/data/com.termux").exists():
+        raise Fail("Termux is not a supported runner host. Refusing.")
+    plat = ctx.get("platform")
+    if plat not in ("one", "g14"):
+        raise Fail("platform must be one or g14")
+    machine, rarch, arch_label = runner_arch(ctx)
+
+    if not host.stub and os.geteuid() != 0:
+        raise Fail("actions-runner must run as root (use -K with the play)")
+    if not sys_exists(ctx, "/etc/os-release"):
+        raise Fail(f"cannot read /etc/os-release under sysroot {ctx.get('sysroot') or '/'}")
+    osr = parse_os_release(sys_read(ctx, "/etc/os-release") or "")
+    os_id = osr.get("ID", "")
+    if plat == "one":
+        if os_id != "opensuse-leap":
+            raise Fail(
+                f"one runs openSUSE Leap; this host is {os_id or 'unknown'}. Refusing unsupported platform."
+            )
+    else:
+        if os_id not in ("arch", "archlinux"):
+            raise Fail(
+                f"g14 is the Arch Linux WSL laptop; this host is {os_id or 'unknown'}. Refusing unsupported platform."
+            )
+        wsl = sys_exists(ctx, "/proc/sys/fs/binfmt_misc/WSLInterop")
+        pver = (sys_read(ctx, "/proc/version") or "").lower()
+        if not wsl and "microsoft" not in pver and "wsl" not in pver:
+            raise Fail("g14 must be WSL (WSLInterop or WSL kernel not found). Refusing.")
+    if not sys_exists(ctx, "/run/systemd/system"):
+        raise Fail("systemd is not running on this host (systemd must be PID 1 for WSL). Refusing.")
+    cgroup = sys_read(ctx, "/proc/self/cgroup") or ""
+    if not re.search(r"(^|\n)0::", cgroup):
+        raise Fail("cgroup v2 unified hierarchy not found; isolation limits cannot be enforced.")
+    controllers = (sys_read(ctx, "/sys/fs/cgroup/cgroup.controllers") or "").split()
+    missing_cg = [c for c in ("cpu", "memory", "pids") if c not in controllers]
+    if missing_cg:
+        raise Fail(
+            "cgroup v2 controllers missing: "
+            + ", ".join(missing_cg)
+            + ". Cannot enforce aggregate CPU/memory/process limits."
+        )
+    userns = sys_read(ctx, "/proc/sys/kernel/unprivileged_userns_clone")
+    if userns is not None and userns.strip() == "0":
+        raise Fail("unprivileged user namespaces are disabled; rootless sandbox isolation impossible.")
+    apparmor = sys_read(ctx, "/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+    if apparmor is not None and apparmor.strip() == "1":
+        raise Fail(
+            "kernel.apparmor_restrict_unprivileged_userns=1 blocks unprivileged user namespaces; "
+            "isolation cannot be enforced. Refusing."
+        )
+    max_ns = sys_read(ctx, "/proc/sys/user/max_user_namespaces")
+    if max_ns is not None:
+        try:
+            if int(max_ns.strip()) <= 0:
+                raise Fail("max_user_namespaces is 0; rootless sandbox isolation impossible.")
+        except ValueError:
+            pass
+
+    required = [
+        "systemctl",
+        "systemd-run",
+        "useradd",
+        "usermod",
+        "userdel",
+        "getent",
+        "runuser",
+        "podman",
+        "mkfs.ext4",
+        "mount",
+        "umount",
+        "mountpoint",
+        "chown",
+    ]
+    missing = [c for c in required if not host.which(c)]
+    if not host.which("slirp4netns") and not host.which("pasta"):
+        missing.append("slirp4netns or pasta")
+    if missing:
+        raise Fail(
+            "missing sandbox prerequisites: "
+            + ", ".join(missing)
+            + ". Install them before registering any runner; nothing was registered."
+        )
+
+    limits = validate_limits(ctx)
+    assets = Path(ctx.get("assets_dir") or "")
+    for name in ("Containerfile", "entrypoint.sh", SERVICE, SLICE):
+        if not (assets / name).is_file():
+            raise Fail(f"tracked runner asset missing: {assets / name}")
+
+    root = Path(ctx.get("root") or DEFAULT_ROOT)
+    ancestor = root
+    while not ancestor.exists():
+        if ancestor.parent == ancestor:
+            break
+        ancestor = ancestor.parent
+    if not ancestor.exists() or not os.access(ancestor, os.W_OK):
+        raise Fail(f"runner root {root} is not writable")
+
+    version = str(ctx.get("runner_version") or "").strip()
+    if not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+$", version):
+        raise Fail("runner_version must be a pinned release such as 2.339.1")
+    sha = str(ctx.get(f"runner_sha256_{rarch}") or "").strip()
+    if not re.match(r"^[0-9a-f]{64}$", sha):
+        raise Fail(f"no pinned SHA-256 for runner release {version} ({rarch})")
+    if not str(ctx.get("base_image") or "").startswith("docker.io/"):
+        raise Fail("base_image must be a pinned docker.io image reference")
+    if "@sha256:" not in str(ctx.get("base_image")):
+        raise Fail("base_image must be pinned by digest (name@sha256:...)")
+    return {
+        "platform": plat,
+        "machine": machine,
+        "runner_arch": rarch,
+        "arch_label": arch_label,
+        "os": os_id,
+        "limits": limits,
+        "runner_version": version,
+        "runner_sha256": sha,
+        "network_mode": network_mode(ctx, host),
+    }
+
+
+def state_path(root: Path) -> Path:
+    return root / "state.json"
+
+
+def load_state(root: Path) -> dict:
+    path = state_path(root)
+    if not path.exists():
+        return {"version": 1, "instances": {}, "caches": {}, "applied_limits": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise Fail(f"cannot read runner state {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise Fail(f"runner state {path} is not a JSON object")
+    data.setdefault("version", 1)
+    data.setdefault("instances", {})
+    data.setdefault("caches", {})
+    data.setdefault("applied_limits", {})
+    return data
+
+
+def save_state(root: Path, state: dict) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    path = state_path(root)
+    tmp = root / f".state.json.tmp.{os.getpid()}"
+    data = json.dumps(state, indent=2, sort_keys=True) + "\n"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(data)
+    os.replace(tmp, path)
+    os.chmod(path, 0o600)
+
+
+def desired_instance(ctx: dict, facts: dict, repo_id: str, repo: dict) -> dict:
+    host_label = ctx["platform"]
+    return {
+        "repo_id": repo_id,
+        "runner_name": f"compute-{host_label}-{repo_id}",
+        "labels": ["compute", host_label],
+        "user": f"ghr{repo_id}",
+        "enabled": True,
+        "registered": False,
+        "runner_version": facts["runner_version"],
+        "runner_arch": facts["runner_arch"],
+        "arch_label": facts["arch_label"],
+        "cache_size_mb": facts["limits"]["cache_size_mb"],
+        "state_size_mb": facts["limits"]["state_size_mb"],
+        "work_size_mb": facts["limits"]["work_size_mb"],
+        "log_size_mb": facts["limits"]["log_size_mb"],
+    }
+
+
+def instance_paths(ctx: dict, facts: dict, repo_id: str, inst: dict) -> dict:
+    root = Path(ctx.get("root") or DEFAULT_ROOT)
+    runtime_root = Path(ctx.get("runtime_root") or DEFAULT_RUNTIME_ROOT)
+    user = inst["user"]
+    inst_dir = root / "instances" / repo_id
+    return {
+        "root": root,
+        "runtime_root": runtime_root,
+        "user": user,
+        "inst_dir": inst_dir,
+        "config_dir": inst_dir / "config",
+        "state_img": inst_dir / "state.img",
+        "state_mp": inst_dir / "runner",
+        "home_dir": inst_dir / "home",
+        "work_img": inst_dir / "work.img",
+        "log_img": inst_dir / "logs.img",
+        "work_mp": inst_dir / "work",
+        "log_mp": inst_dir / "logs",
+        "cache_img": root / "caches" / f"{repo_id}.img",
+        "cache_mp": root / "caches" / repo_id,
+        "runtime_dir": runtime_root / repo_id,
+        "install_dir": root
+        / "install"
+        / f"{inst.get('runner_version', '')}-{inst.get('runner_arch') or facts.get('runner_arch', '')}",
+    }
+
+
+CONFIG_FILES = (
+    ".runner",
+    ".credentials",
+    ".credentials_rsaparams",
+    ".runner_migrated",
+    ".credentials_migrated",
+    ".service",
+    ".setup_info",
+)
+
+
+def local_registration(paths: dict, expected_name: str) -> tuple[str, str]:
+    config_dir = paths["config_dir"]
+    runner_file = config_dir / ".runner"
+    cred_file = config_dir / ".credentials"
+    known = [config_dir / name for name in CONFIG_FILES]
+    present = any(p.exists() for p in known)
+    if runner_file.exists() and cred_file.exists():
+        try:
+            data = json.loads(runner_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return "partial", "invalid .runner"
+        if not isinstance(data, dict):
+            return "partial", "invalid .runner"
+        name = data.get("agentName") or data.get("runnerName")
+        if name != expected_name:
+            return "mismatch", f"local registration names {name!r}, expected {expected_name!r}"
+        return "registered", ""
+    if present:
+        return "partial", "incomplete local runner configuration"
+    return "absent", ""
+
+
+def runner_image_tag(ctx: dict) -> str:
+    assets = Path(ctx["assets_dir"])
+    h = hashlib.sha256()
+    h.update(str(ctx["base_image"]).encode())
+    for name in ("Containerfile", "entrypoint.sh"):
+        h.update(name.encode())
+        h.update((assets / name).read_bytes())
+    return "infra-actions-runner-base:" + h.hexdigest()[:16]
+
+
+def runner_install_marker(facts: dict) -> str:
+    return json.dumps(
+        {
+            "version": facts["runner_version"],
+            "arch": facts["runner_arch"],
+            "sha256": facts["runner_sha256"],
+        },
+        sort_keys=True,
+    )
+
+
+def runner_install_ok(ctx: dict, facts: dict) -> bool:
+    root = Path(ctx.get("root") or DEFAULT_ROOT)
+    install_dir = root / "install" / f"{facts['runner_version']}-{facts['runner_arch']}"
+    marker = install_dir / ".infra-runner-release"
+    if not marker.is_file():
+        return False
+    try:
+        if marker.read_text(encoding="utf-8").strip() != runner_install_marker(facts):
+            return False
+    except OSError:
+        return False
+    for rel in ("bin/Runner.Listener", "externals", "config.sh", "env.sh", "run.sh", "run-helper.sh.template"):
+        if not (install_dir / rel).exists():
+            return False
+    return True
+
+
+def file_differs(src: Path, dest: Path, mode: int) -> bool:
+    try:
+        if not dest.is_file():
+            return True
+        if stat.S_IMODE(dest.stat().st_mode) != mode:
+            return True
+        return src.read_bytes() != dest.read_bytes()
+    except OSError:
+        return True
+
+
+def support_files(ctx: dict) -> list[dict]:
+    assets = Path(ctx["assets_dir"])
+    self_path = Path(os.path.realpath(__file__))
+    return [
+        {"src": str(self_path), "dest": ctx.get("libexec") or DEFAULT_LIBEXEC, "mode": 0o755},
+        {
+            "src": str(assets / SERVICE),
+            "dest": str(Path(ctx.get("systemd_dir") or DEFAULT_SYSTEMD_DIR) / SERVICE),
+            "mode": 0o644,
+        },
+        {
+            "src": str(assets / SLICE),
+            "dest": str(Path(ctx.get("systemd_dir") or DEFAULT_SYSTEMD_DIR) / SLICE),
+            "mode": 0o644,
+        },
+    ]
+
+
+def support_diff(ctx: dict) -> list[str]:
+    changed = []
+    for item in support_files(ctx):
+        if file_differs(Path(item["src"]), Path(item["dest"]), item["mode"]):
+            changed.append(item["dest"])
+    return changed
+
+
+def unit_active(host: Host, unit: str) -> bool:
+    r = host.run(["systemctl", "is-active", unit], check=False)
+    return r.returncode == 0 and r.stdout.strip() == "active"
+
+
+def service_enabled(host: Host, unit: str) -> bool:
+    r = host.run(["systemctl", "is-enabled", unit], check=False)
+    return r.returncode == 0 and r.stdout.strip() in ("enabled", "enabled-runtime")
+
+
+def is_mounted(host: Host, path: Path) -> bool:
+    r = host.run(["mountpoint", "-q", str(path)], check=False)
+    return r.returncode == 0
+
+
+def user_info(host: Host, user: str) -> tuple[bool, str, str]:
+    r = host.run(["getent", "passwd", user], check=False)
+    if r.returncode != 0 or not r.stdout.strip():
+        return False, "", ""
+    fields = r.stdout.strip().split(":")
+    home = fields[5] if len(fields) > 5 else ""
+    return True, fields[2] if len(fields) > 2 else "", home
+
+
+def subuid_has(ctx: dict, user: str, start: int, count: int) -> tuple[bool, bool]:
+    def has(path: str) -> bool:
+        text = sys_read(ctx, path) or ""
+        for line in text.splitlines():
+            parts = line.strip().split(":")
+            if len(parts) == 3 and parts[0] == user:
+                try:
+                    if int(parts[1]) == start and int(parts[2]) == count:
+                        return True
+                except ValueError:
+                    pass
+        return False
+
+    return has("/etc/subuid"), has("/etc/subgid")
+
+
+def image_exists_as(host: Host, ctx: dict, inst: dict, paths: dict, tag: str) -> bool:
+    exists, _, _ = user_info(host, inst["user"])
+    if not exists:
+        return False
+    env = {
+        "HOME": str(paths["home_dir"]),
+        "XDG_RUNTIME_DIR": str(paths["runtime_dir"]),
+        "XDG_DATA_HOME": str(paths["home_dir"] / ".local/share"),
+        "XDG_CONFIG_HOME": str(paths["home_dir"] / ".config"),
+        "XDG_CACHE_HOME": str(paths["home_dir"] / ".cache"),
+    }
+    if not paths["runtime_dir"].exists() and not host.stub:
+        return False
+    r = host.run(
+        [
+            "runuser",
+            "-u",
+            inst["user"],
+            "--",
+            "env",
+            *[f"{k}={v}" for k, v in env.items()],
+            "podman",
+            "image",
+            "exists",
+            tag,
+        ],
+        check=False,
+    )
+    return r.returncode == 0
+
+
+def remote_map(ctx: dict) -> dict[str, list[dict]]:
+    remote = ctx.get("remote") or {}
+    if isinstance(remote, dict) and "repositories" in remote:
+        repos = remote.get("repositories") or []
+    elif isinstance(remote, list):
+        repos = remote
+    else:
+        repos = []
+    out: dict[str, list[dict]] = {}
+    for entry in repos:
+        if not isinstance(entry, dict):
+            continue
+        out[str(entry.get("id"))] = entry.get("runners") or []
+    return out
+
+
+def expected_label_set(facts: dict, ctx: dict) -> set[str]:
+    return {
+        "self-hosted",
+        "linux",
+        facts["arch_label"].lower(),
+        "compute",
+        ctx["platform"],
+    }
+
+
+def check_remote(ctx: dict, facts: dict, repo_id: str, remote_list: list[dict]) -> dict | None:
+    if len(remote_list) > 1:
+        raise Fail(
+            f"repository id {repo_id} has {len(remote_list)} remote runners with the expected "
+            "name; ambiguous existing registration. Refusing; never replace a live runner blindly."
+        )
+    if not remote_list:
+        return None
+    r = remote_list[0]
+    got = {str(x).lower() for x in r.get("labels", [])}
+    want = expected_label_set(facts, ctx)
+    if not want.issubset(got):
+        raise Fail(
+            f"remote runner {r.get('name')} for repository id {repo_id} has labels "
+            f"{sorted(got)}, expected at least {sorted(want)}. Refusing to replace it blindly."
+        )
+    return r
+
+
+def busy_names(ctx: dict, state: dict) -> list[str]:
+    rmap = remote_map(ctx)
+    busy = []
+    for rid, inst in state.get("instances", {}).items():
+        if not inst.get("enabled", True) or not inst.get("registered", False):
+            continue
+        if rid not in rmap:
+            raise Fail(
+                f"repository id {rid} has local state but is not in the allowlist's remote state; "
+                "keep it in the allowlist and re-run so busy state can be checked."
+            )
+        r = check_remote(ctx, {"arch_label": inst.get("arch_label", "X64")}, rid, rmap[rid])
+        if r and r.get("busy"):
+            busy.append(r.get("name") or inst.get("runner_name") or rid)
+    return busy
+
+
+def token_for(ctx: dict, repo_id: str, kind: str) -> str:
+    tokens = ctx.get("tokens") or {}
+    entry = tokens.get(repo_id) or {}
+    tok = entry.get(kind)
+    if not tok:
+        raise Fail(
+            f"the plan requires a short-lived {kind} token for repository id {repo_id}, but "
+            "none was supplied to apply"
+        )
+    add_secret(tok)
+    return tok
+
+
+def plan_support_removal(ctx: dict) -> list[dict]:
+    steps = []
+    for item in support_files(ctx):
+        if Path(item["dest"]).exists():
+            steps.append({"type": "remove_file", "path": item["dest"]})
+    if steps:
+        steps.append({"type": "daemon_reload"})
+    return steps
+
+
+BASE_IMAGE_STORAGE_MB = 512
+RELEASE_STORAGE_MB = 160
+
+
+class Planner:
+    def __init__(self, ctx: dict, host: Host, facts: dict):
+        self.ctx = ctx
+        self.host = host
+        self.facts = facts
+        self.operation = ctx.get("operation") or "install"
+        allowed = {
+            "install", "update", "self-test", "status", "start", "stop",
+            "enable", "disable", "unregister", "remove", "purge-cache",
+        }
+        if self.operation not in allowed:
+            raise Fail(f"unknown operation {self.operation!r}")
+        self.root = Path(ctx.get("root") or DEFAULT_ROOT)
+        self.state = load_state(self.root)
+        self.new_state = copy.deepcopy(self.state)
+        self.rmap = remote_map(ctx)
+        self.filter_id = str(ctx["repo_id"]) if ctx.get("repo_id") not in (None, "") else None
+        self.repos = ctx.get("repos") or []
+        self.repos_by_id = {str(r["id"]): r for r in self.repos}
+        self.tag = runner_image_tag(ctx)
+        self.steps: list[dict] = []
+        self.summary: list[str] = []
+        self.needs_tokens: list[dict] = []
+        self.desired_instances: dict[str, dict] = {}
+        self.allocation_mb = 0
+
+    def add_token(self, rid: str, kind: str) -> None:
+        item = {"repo_id": rid, "kind": kind}
+        if item not in self.needs_tokens:
+            self.needs_tokens.append(item)
+
+    def remote_for(self, rid: str, required: bool = True) -> list[dict]:
+        if rid not in self.rmap:
+            if required:
+                raise Fail(f"remote state missing for repository id {rid}")
+            return []
+        return self.rmap[rid]
+
+    def allocate(self, mb: int) -> None:
+        if mb > 0:
+            self.allocation_mb += int(mb)
+
+    def check_allocation(self) -> None:
+        if self.allocation_mb <= 0:
+            return
+        ancestor = self.root
+        while not ancestor.exists() and ancestor.parent != ancestor:
+            ancestor = ancestor.parent
+        free = shutil.disk_usage(ancestor).free
+        need = self.allocation_mb * 1024 * 1024
+        if free < need:
+            raise Fail(
+                f"insufficient free storage under {self.root}: need {self.allocation_mb} MiB "
+                f"for new sandbox/release images, free {free // (1024 * 1024)} MiB; nothing was changed"
+            )
+
+    def public(self) -> dict:
+        return {
+            "changed": bool(self.steps) or self.new_state != self.state,
+            "operation": self.operation,
+            "platform": self.facts["platform"],
+            "summary": self.summary,
+            "steps": self.steps,
+            "needs_tokens": self.needs_tokens,
+            "state_changed": self.new_state != self.state,
+        }
+
+    def internal(self) -> dict:
+        return {"old_state": self.state, "desired_instances": self.desired_instances}
+
+    def add_mount_step_if_needed(self, rid: str, paths: dict) -> None:
+        if any(not is_mounted(self.host, mp) for mp in instance_mounts(paths)):
+            self.steps.append({"type": "mount_images", "repo_id": rid})
+
+    def check_storage_sizes(self, rid: str, paths: dict) -> None:
+        limits = self.facts["limits"]
+        for key, img_key, label in (
+            ("state_size_mb", "state_img", "state"),
+            ("work_size_mb", "work_img", "work"),
+            ("log_size_mb", "log_img", "log"),
+        ):
+            img = paths[img_key]
+            if img.exists():
+                actual_mb = img.stat().st_size // (1024 * 1024)
+                if actual_mb != limits[key]:
+                    raise Fail(
+                        f"{label} image for repository id {rid} is {actual_mb} MiB, config says "
+                        f"{limits[key]} MiB; remove the instance to resize"
+                    )
+        entry = self.new_state["caches"].get(rid)
+        if entry is not None and int(entry.get("size_mb", 0)) != limits["cache_size_mb"]:
+            raise Fail(
+                f"cache size for repository id {rid} differs from its existing image; "
+                "run purge-cache (after stopping the runner), then install again"
+            )
+        if paths["cache_img"].exists() and entry is None:
+            actual_mb = paths["cache_img"].stat().st_size // (1024 * 1024)
+            if actual_mb != limits["cache_size_mb"]:
+                raise Fail(
+                    f"cache image for repository id {rid} is {actual_mb} MiB, config says "
+                    f"{limits['cache_size_mb']} MiB; remove the instance to resize"
+                )
+
+    def add_preparation(
+        self, rid: str, inst: dict, paths: dict, *, active: bool, changed_flags: bool,
+        image_ok: bool, repair: bool,
+    ) -> dict:
+        limits = self.facts["limits"]
+        dirs_missing = not all(
+            paths[k].exists()
+            for k in ("inst_dir", "config_dir", "home_dir", "state_mp", "work_mp", "log_mp")
+        )
+        if dirs_missing:
+            self.steps.append({"type": "ensure_dirs", "repo_id": rid})
+        if active and changed_flags:
+            self.steps.append({"type": "stop_unit", "repo_id": rid})
+        if not image_ok:
+            self.steps.append({"type": "build_base_image", "repo_id": rid, "tag": self.tag})
+            self.allocate(BASE_IMAGE_STORAGE_MB)
+            self.summary.append(f"build sandbox base image {self.tag} for {inst['user']}")
+        missing_mb = 0
+        storage_needed = False
+        for key, img_key in (
+            ("state_size_mb", "state_img"),
+            ("work_size_mb", "work_img"),
+            ("log_size_mb", "log_img"),
+        ):
+            if not paths[img_key].exists():
+                storage_needed = True
+                missing_mb += limits[key]
+        cache_entry = self.new_state["caches"].get(rid)
+        if cache_entry is None:
+            storage_needed = True
+            cache = {
+                "image": str(paths["cache_img"]),
+                "mountpoint": str(paths["cache_mp"]),
+                "size_mb": limits["cache_size_mb"],
+            }
+            self.new_state["caches"][rid] = cache
+            if not paths["cache_img"].exists():
+                missing_mb += limits["cache_size_mb"]
+            cache_entry = cache
+        elif not paths["cache_img"].exists():
+            storage_needed = True
+            missing_mb += limits["cache_size_mb"]
+        if storage_needed:
+            self.steps.append({"type": "prepare_storage", "repo_id": rid})
+            self.allocate(missing_mb)
+            self.summary.append(f"create bounded state/work/log/cache loop images for repository id {rid}")
+        if repair:
+            self.steps.append({"type": "cleanup_local_config", "repo_id": rid})
+        return {"dirs_missing": dirs_missing, "storage_needed": storage_needed}
+
+    def ensure_user_steps(self, rid: str, inst: dict, paths: dict) -> None:
+        host = self.host
+        exists, uid, home = user_info(host, inst["user"])
+        if exists and home != str(paths["home_dir"]):
+            raise Fail(
+                f"user {inst['user']} exists with home {home}, expected {paths['home_dir']}; "
+                "refusing to reuse an ambiguous identity"
+            )
+        if not exists:
+            self.steps.append({"type": "ensure_user", "repo_id": rid})
+            self.summary.append(f"create unprivileged runner user {inst['user']}")
+        else:
+            try:
+                int_uid = int(uid)
+            except ValueError:
+                int_uid = 0
+            start = 100000 + (int_uid % 1000) * 65536
+            u_ok, g_ok = subuid_has(self.ctx, inst["user"], start, 65536)
+            if not (u_ok and g_ok):
+                self.steps.append({"type": "ensure_subids", "repo_id": rid})
+                self.summary.append(f"add subordinate uid/gid ranges for {inst['user']}")
+
+    def plan_status(self) -> None:
+        host = self.host
+        facts = self.facts
+        lines = [
+            f"platform: {facts['platform']} ({facts['machine']}, runner arch {facts['runner_arch']})",
+            f"root: {self.root}",
+            f"service {SERVICE}: active={unit_active(host, SERVICE)} enabled={service_enabled(host, SERVICE)}",
+            f"slice limits: MemoryMax={facts['limits']['memory_max']} CPUQuota={facts['limits']['cpu_quota']} "
+            f"TasksMax={facts['limits']['tasks_max']} (applied={self.state.get('applied_limits', {})})",
+            f"support files: {'differ' if support_diff(self.ctx) else 'current'}; "
+            f"runner {facts['runner_version']} ({facts['runner_arch']}) installed={runner_install_ok(self.ctx, facts)}",
+        ]
+        all_ids = sorted(set(self.state.get("instances", {})) | set(self.repos_by_id))
+        for rid in all_ids:
+            if self.filter_id and rid != self.filter_id:
+                continue
+            repo = self.repos_by_id.get(rid)
+            inst = self.state["instances"].get(rid)
+            if inst is None and repo is not None:
+                inst = desired_instance(self.ctx, facts, rid, repo)
+            if inst is None:
+                continue
+            paths = instance_paths(self.ctx, facts, rid, inst)
+            local, note = local_registration(paths, inst["runner_name"])
+            rem = self.rmap.get(rid)
+            if rem is None:
+                remote_desc = "unknown (not in allowlist state)"
+            elif not rem:
+                remote_desc = "absent"
+            elif len(rem) > 1:
+                remote_desc = f"duplicate ({len(rem)})"
+            else:
+                r = rem[0]
+                remote_desc = (
+                    f"{r.get('status', '?')}/{ 'busy' if r.get('busy') else 'idle' }"
+                    f" labels={','.join(r.get('labels', []))}"
+                )
+            mounts_state = ",".join(
+                label + "=" + ("yes" if is_mounted(host, paths[p]) else "no")
+                for label, p in (("state", "state_mp"), ("work", "work_mp"),
+                                 ("log", "log_mp"), ("cache", "cache_mp"))
+            )
+            lines.append(
+                f"repo id {rid}: runner={inst['runner_name']} local={local}"
+                + (f" ({note})" if note else "")
+                + f" remote={remote_desc} unit_active={unit_active(host, f'infra-actions-runner-{rid}.service')}"
+                + f" enabled={inst.get('enabled', False)} version={inst.get('runner_version', '?')}"
+                + f" mounts={mounts_state}"
+            )
+            if local == "registered" and not remote_desc.startswith(("online", "offline")):
+                lines.append(f"  repo id {rid}: stale local registration (remote absent)")
+            if local in ("absent", "partial") and rem:
+                lines.append(f"  repo id {rid}: remote runner exists with no complete local registration")
+        for rid, cache in sorted(self.state.get("caches", {}).items()):
+            if self.filter_id and rid != self.filter_id:
+                continue
+            lines.append(
+                f"cache repo id {rid}: image={cache.get('image')} quota={cache.get('size_mb')} MiB "
+                f"mounted={is_mounted(host, Path(cache.get('mountpoint', '')))}"
+            )
+        if not all_ids and not self.state.get("caches"):
+            lines.append("no repositories configured (allowlist empty); no runners installed")
+        self.summary.extend(lines)
+
+    def plan_purge_cache(self) -> None:
+        cache_ids = sorted(self.state.get("caches", {}))
+        if self.filter_id:
+            cache_ids = [r for r in cache_ids if r == self.filter_id]
+        if not cache_ids:
+            self.summary.append("no cache images registered for purge")
+            return
+        if unit_active(self.host, SERVICE):
+            raise Fail("stop or disable the runner service before purging a cache")
+        for rid in cache_ids:
+            if unit_active(self.host, f"infra-actions-runner-{rid}.service"):
+                raise Fail(f"stop runner instance for repository id {rid} before purging its cache")
+            rem = self.rmap.get(rid)
+            if rem:
+                r = check_remote(self.ctx, {"arch_label": self.state["instances"].get(rid, {}).get("arch_label", "X64")}, rid, rem)
+                if r and r.get("busy"):
+                    raise Fail(f"runner {r.get('name')} is busy; refusing to purge cache for repository id {rid}")
+            cache = self.state["caches"][rid]
+            mp = Path(cache.get("mountpoint") or (self.root / "caches" / rid))
+            img = Path(cache.get("image") or (self.root / "caches" / f"{rid}.img"))
+            if is_mounted(self.host, mp):
+                self.steps.append({"type": "umount", "path": str(mp)})
+            if img.exists() or mp.exists():
+                self.steps.append({"type": "delete_cache", "repo_id": rid, "image": str(img), "mountpoint": str(mp)})
+            self.new_state["caches"].pop(rid, None)
+            self.summary.append(f"purge cache for repo id {rid}: {img} ({cache.get('size_mb')} MiB)")
+
+    def plan_self_test(self) -> None:
+        st_ids = sorted(self.repos_by_id, key=lambda x: int(x))
+        if self.filter_id:
+            if self.filter_id not in st_ids:
+                raise Fail(f"repository id {self.filter_id} is not in the allowlist")
+            st_ids = [self.filter_id]
+        if not st_ids:
+            raise Fail("self-test needs at least one repository in the allowlist")
+        if unit_active(self.host, SERVICE):
+            raise Fail("refusing self-test while the runner service is active; stop/disable it first")
+        for rid in st_ids:
+            if unit_active(self.host, f"infra-actions-runner-{rid}.service"):
+                raise Fail(f"refusing self-test while runner instance for repository id {rid} is active")
+        if not runner_install_ok(self.ctx, self.facts):
+            self.steps.append({"type": "install_runner"})
+            self.allocate(RELEASE_STORAGE_MB)
+            self.summary.append(f"install runner release {self.facts['runner_version']} ({self.facts['runner_arch']})")
+        for rid in st_ids:
+            desired = desired_instance(self.ctx, self.facts, rid, self.repos_by_id[rid])
+            self.desired_instances[rid] = desired
+            paths = instance_paths(self.ctx, self.facts, rid, desired)
+            self.check_storage_sizes(rid, paths)
+            if rid not in self.state["instances"]:
+                # Record a new self-test fixture before its user or any sandbox resource
+                # exists, so a failure is cleanable through remove/purge-cache. Preserve
+                # an existing installation record untouched.
+                final = copy.deepcopy(desired)
+                final.update({
+                    "registered": False, "enabled": False,
+                    "runner_version": self.facts["runner_version"],
+                    "runner_arch": self.facts["runner_arch"],
+                    "arch_label": self.facts["arch_label"],
+                    "image_tag": self.tag,
+                })
+                self.steps.append({"type": "record_instance", "repo_id": rid, "instance": final})
+                self.new_state["instances"][rid] = copy.deepcopy(final)
+            self.ensure_user_steps(rid, desired, paths)
+            image_ok = image_exists_as(self.host, self.ctx, desired, paths, self.tag)
+            self.add_preparation(
+                rid, desired, paths, active=False, changed_flags=False,
+                image_ok=image_ok, repair=False,
+            )
+            self.add_mount_step_if_needed(rid, paths)
+            self.steps.append({"type": "sandbox_self_test", "repo_id": rid})
+            self.summary.append(f"run the no-token sandbox self-test for repository id {rid}")
+        self.check_allocation()
+
+    def plan_service(self) -> None:
+        if self.filter_id:
+            raise Fail(f"repo_id is not supported for {self.operation}; this action is host-level")
+        instance_ids = sorted(self.state.get("instances", {}))
+        if self.operation in ("stop", "disable"):
+            if not instance_ids and not unit_active(self.host, SERVICE):
+                self.summary.append(f"{SERVICE} is already stopped")
+            else:
+                busy = busy_names(self.ctx, self.state)
+                if busy:
+                    raise Fail("refusing to stop/disable while runner(s) busy: " + ", ".join(busy) + "; defer and retry")
+            active_any = unit_active(self.host, SERVICE) or any(
+                unit_active(self.host, f"infra-actions-runner-{rid}.service") for rid in instance_ids
+            )
+            mounted_any = any(
+                is_mounted(self.host, mp)
+                for rid in instance_ids
+                for mp in instance_mounts(instance_paths(self.ctx, self.facts, rid, self.state["instances"][rid]))
+            )
+            if active_any or mounted_any:
+                self.steps.append({"type": "stop_service"})
+                self.summary.append("stop the runner supervisor and instances, and unmount images")
+            if self.operation == "disable" and service_enabled(self.host, SERVICE):
+                self.steps.append({"type": "disable_service"})
+                self.summary.append(f"disable {SERVICE} at boot")
+            if not self.steps:
+                self.summary.append(f"{SERVICE} already " + ("disabled" if self.operation == "disable" else "stopped"))
+            return
+
+        # start / enable: only currently approved, verified registrations may run.
+        approved = set(self.repos_by_id)
+        runnable = []
+        for rid in instance_ids:
+            inst = self.state["instances"][rid]
+            if not inst.get("enabled", True):
+                continue
+            if rid not in approved:
+                raise Fail(
+                    f"repository id {rid} is enabled in local state but not in the current allowlist; "
+                    "run install to reconcile/disable it before start/enable"
+                )
+            rem = self.remote_for(rid, required=True)
+            r = check_remote(self.ctx, self.facts, rid, rem)
+            if r is None:
+                raise Fail(f"repository id {rid} has no verified remote registration; run install first")
+            paths = instance_paths(self.ctx, self.facts, rid, inst)
+            local, _ = local_registration(paths, inst["runner_name"])
+            if local != "registered":
+                raise Fail(f"repository id {rid} is not registered locally; run install or unregister/remove it")
+            if (
+                inst.get("runner_version") not in (None, self.facts["runner_version"])
+                or inst.get("runner_arch") not in (None, self.facts["runner_arch"])
+                or inst.get("image_tag") not in (None, self.tag)
+            ):
+                raise Fail(
+                    f"repository id {rid} installed runner release {inst.get('runner_version', '?')} "
+                    f"differs from requested pin {self.facts['runner_version']}; run update before start/enable"
+                )
+            runnable.append((rid, inst, paths))
+        if not runnable:
+            raise Fail("no approved, verified, registered runners to start; run install first")
+        need_service = not unit_active(self.host, SERVICE)
+        for rid, inst, paths in runnable:
+            unit = f"infra-actions-runner-{rid}.service"
+            if unit_active(self.host, unit):
+                continue
+            need_service = True
+            self.add_mount_step_if_needed(rid, paths)
+            self.steps.append({"type": "sync_config", "repo_id": rid})
+            self.steps.append({"type": "launch_unit", "repo_id": rid, "tag": inst.get("image_tag") or self.tag})
+        if self.operation == "enable" and not service_enabled(self.host, SERVICE):
+            self.steps.append({"type": "enable_service"})
+            self.summary.append(f"enable {SERVICE} at boot")
+        if need_service:
+            self.steps.append({"type": "start_main"})
+            self.summary.append("start every approved enabled registration")
+        if not self.steps:
+            self.summary.append(f"{SERVICE} already running")
+
+    def plan_unregister(self) -> None:
+        if unit_active(self.host, SERVICE):
+            raise Fail("stop/disable the runner service first (action=stop or disable)")
+        target_ids = sorted(self.state.get("instances", {}))
+        if self.filter_id:
+            target_ids = [rid for rid in target_ids if rid == self.filter_id]
+            if not target_ids:
+                raise Fail(f"repository id {self.filter_id} has no installed instance")
+        if not target_ids:
+            self.summary.append("no installed runner instances")
+            return
+        for rid in target_ids:
+            if unit_active(self.host, f"infra-actions-runner-{rid}.service"):
+                raise Fail(f"runner instance for repository id {rid} is still active; stop it first")
+            inst = self.state["instances"][rid]
+            paths = instance_paths(self.ctx, self.facts, rid, inst)
+            local, note = local_registration(paths, inst["runner_name"])
+            rem = self.remote_for(rid, required=True)
+            r = check_remote(self.ctx, self.facts, rid, rem)
+            if r and r.get("busy"):
+                raise Fail(f"runner {r.get('name')} is busy; refusing to unregister; defer and retry")
+            if local == "mismatch":
+                raise Fail(f"repository id {rid}: {note}")
+            if local == "absent" and rem:
+                raise Fail(
+                    f"remote runner {inst['runner_name']} exists but there is no local "
+                    "registration; remove it in the repository's GitHub settings (lost host recovery)"
+                )
+            if local in ("registered", "partial"):
+                if rem:
+                    self.add_token(rid, "remove")
+                    self.add_mount_step_if_needed(rid, paths)
+                    self.steps.append({"type": "sync_config", "repo_id": rid})
+                    self.steps.append({"type": "unregister", "repo_id": rid})
+                    self.summary.append(f"unregister {inst['runner_name']} from repository id {rid}")
+                else:
+                    self.summary.append(f"remote runner for repository id {rid} already absent")
+                self.steps.append({"type": "cleanup_local_config", "repo_id": rid})
+                self.summary.append(f"remove local credentials/configuration for repository id {rid}")
+            elif local == "absent" and not rem:
+                self.summary.append(f"repository id {rid} is already unregistered")
+            self.steps.append({"type": "mark_unregistered", "repo_id": rid})
+            self.new_state["instances"][rid]["registered"] = False
+            self.new_state["instances"][rid]["enabled"] = False
+
+    def plan_remove(self) -> None:
+        if unit_active(self.host, SERVICE):
+            raise Fail("stop/disable the runner service first (action=stop or disable)")
+        target_ids = sorted(self.state.get("instances", {}))
+        if self.filter_id:
+            target_ids = [rid for rid in target_ids if rid == self.filter_id]
+            if not target_ids:
+                raise Fail(f"repository id {self.filter_id} has no installed instance")
+        if not target_ids:
+            self.summary.append("no installed runner instances")
+            return
+        for rid in target_ids:
+            if unit_active(self.host, f"infra-actions-runner-{rid}.service"):
+                raise Fail(f"runner instance for repository id {rid} is still active; stop it first")
+            inst = self.state["instances"][rid]
+            paths = instance_paths(self.ctx, self.facts, rid, inst)
+            local, note = local_registration(paths, inst["runner_name"])
+            rem = self.remote_for(rid, required=True)
+            r = check_remote(self.ctx, self.facts, rid, rem)
+            if local == "mismatch":
+                raise Fail(f"repository id {rid}: {note}")
+            if r or local == "registered":
+                raise Fail(
+                    f"repository id {rid} is still registered; run unregister first "
+                    "(stopping, unregistering and deleting data are separate actions)"
+                )
+            for mp in instance_mounts(paths):
+                if is_mounted(self.host, mp):
+                    self.steps.append({"type": "umount", "path": str(mp)})
+            self.steps.append({"type": "remove_instance", "repo_id": rid})
+            self.new_state["instances"].pop(rid, None)
+            self.summary.append(f"remove local instance data and user for repository id {rid}; cache retained")
+        if not self.new_state.get("instances"):
+            if service_enabled(self.host, SERVICE):
+                self.steps.append({"type": "disable_service"})
+                self.summary.append(f"disable {SERVICE}")
+            removal = plan_support_removal(self.ctx)
+            if removal:
+                self.steps.extend(removal)
+                self.summary.append("remove tracked runner service files")
+
+    def plan_install_update(self) -> None:
+        if not self.repos:
+            for rid in sorted(self.state.get("instances", {})):
+                inst = self.state["instances"][rid]
+                if not inst.get("enabled", True):
+                    continue
+                if unit_active(self.host, f"infra-actions-runner-{rid}.service"):
+                    raise Fail(
+                        f"repository id {rid} is running but removed from the allowlist; "
+                        "stop/disable it while it is still configured, then re-run install"
+                    )
+                self.steps.append({"type": "mark_disabled", "repo_id": rid})
+                self.new_state["instances"][rid]["enabled"] = False
+                self.summary.append(f"repository id {rid} is no longer in the allowlist: stopped, not unregistered")
+            if not self.steps:
+                self.summary.append("allowlist is empty; no repositories configured, nothing to install")
+            return
+
+        approved_ids = set(self.repos_by_id)
+        target_ids = sorted(self.repos_by_id, key=lambda x: int(x))
+        if self.filter_id:
+            if self.filter_id not in target_ids:
+                raise Fail(f"repository id {self.filter_id} is not in the allowlist")
+            target_ids = [self.filter_id]
+        if self.operation == "update":
+            for rid in target_ids:
+                if rid not in self.state.get("instances", {}):
+                    raise Fail(f"repository id {rid} is not installed; run install first, not update")
+        if self.filter_id and not unit_active(self.host, SERVICE):
+            for rid in sorted(approved_ids - set(target_ids)):
+                inst = self.state.get("instances", {}).get(rid)
+                if not inst or not inst.get("enabled", True) or not inst.get("registered", False):
+                    continue
+                paths = instance_paths(self.ctx, self.facts, rid, inst)
+                local, _ = local_registration(paths, inst["runner_name"])
+                if local != "registered":
+                    continue
+                if unit_active(self.host, f"infra-actions-runner-{rid}.service"):
+                    continue
+                raise Fail(
+                    f"filtered {self.operation} would start approved non-target repository id {rid} "
+                    "when starting the inactive supervisor; start the whole service explicitly first "
+                    "(action=start or enable), or run an unfiltered "
+                    f"{self.operation}"
+                )
+
+        install_needed = not runner_install_ok(self.ctx, self.facts)
+        support_changed = support_diff(self.ctx)
+        limits = self.facts["limits"]
+        if install_needed:
+            self.steps.append({"type": "install_runner"})
+            self.allocate(RELEASE_STORAGE_MB)
+            self.summary.append(f"install runner release {self.facts['runner_version']} ({self.facts['runner_arch']})")
+        if support_changed or not Path(self.ctx.get("libexec") or DEFAULT_LIBEXEC).exists():
+            self.steps.append({"type": "install_support"})
+            self.steps.append({"type": "daemon_reload"})
+            self.summary.append("install/update runner script and systemd unit files")
+        if self.state.get("applied_limits") != limits:
+            self.steps.append({"type": "set_limits"})
+            self.summary.append(
+                f"apply aggregate slice limits MemoryMax={limits['memory_max']} "
+                f"CPUQuota={limits['cpu_quota']} TasksMax={limits['tasks_max']}"
+            )
+
+        for rid in sorted(self.state.get("instances", {})):
+            if rid in approved_ids:
+                continue
+            inst = self.state["instances"][rid]
+            if not inst.get("enabled", True):
+                continue
+            if unit_active(self.host, f"infra-actions-runner-{rid}.service"):
+                raise Fail(
+                    f"repository id {rid} is running but removed from the allowlist; "
+                    "stop/disable it while it is still configured, then re-run install"
+                )
+            self.steps.append({"type": "mark_disabled", "repo_id": rid})
+            self.new_state["instances"][rid]["enabled"] = False
+            self.summary.append(f"repository id {rid} no longer in allowlist: stopped; unregister/remove explicitly")
+
+        instance_plans: list[dict] = []
+        for rid in target_ids:
+            repo = self.repos_by_id[rid]
+            old_state = self.state.get("instances", {}).get(rid, {})
+            desired = desired_instance(self.ctx, self.facts, rid, repo)
+            self.desired_instances[rid] = desired
+            paths = instance_paths(self.ctx, self.facts, rid, desired)
+            local, note = local_registration(paths, desired["runner_name"])
+            rem = self.remote_for(rid, required=True)
+            remote = check_remote(self.ctx, self.facts, rid, rem)
+            if local == "mismatch":
+                raise Fail(f"repository id {rid}: {note}")
+            needs_register = False
+            repair = False
+            if local == "registered" and not rem:
+                repair = True
+                needs_register = True
+                self.summary.append(f"repository id {rid}: stale local registration (remote absent) will be repaired")
+            elif local == "partial" and rem:
+                raise Fail(
+                    f"repository id {rid}: partial local registration and a remote runner of this "
+                    "name exist; interrupted registration with ambiguous remote state. Remove the "
+                    "remote runner in GitHub settings first, or clean local state explicitly."
+                )
+            elif local == "partial" and not rem:
+                repair = True
+                needs_register = True
+                self.summary.append(f"repository id {rid}: partial local registration will be cleaned and registered")
+            elif local == "absent" and rem:
+                raise Fail(
+                    f"repository id {rid}: remote runner {desired['runner_name']} exists but this host has "
+                    "no local registration. Refusing to replace a live runner or stale remote blindly; "
+                    "remove the stale runner in GitHub settings if the host was lost."
+                )
+            elif local == "absent" and not rem:
+                if self.operation == "update":
+                    raise Fail(f"repository id {rid} is not installed; run install instead of update")
+                needs_register = True
+            unit = f"infra-actions-runner-{rid}.service"
+            active = unit_active(self.host, unit)
+            image_ok = image_exists_as(self.host, self.ctx, desired, paths, self.tag)
+            runner_version_changed = (
+                old_state.get("runner_version") not in (None, self.facts["runner_version"])
+                or old_state.get("runner_arch") not in (None, self.facts["runner_arch"])
+            )
+            support_restart = bool(support_changed) or install_needed
+            image_changed = (not image_ok) or (old_state.get("image_tag") not in (None, self.tag))
+            changed_flags = repair or runner_version_changed or support_restart or image_changed
+            if active and changed_flags and remote and remote.get("busy"):
+                raise Fail(f"runner {remote.get('name')} is busy; refusing to stop/update it; defer and retry")
+            if active and not changed_flags:
+                missing = [mp for mp in instance_mounts(paths) if not is_mounted(self.host, mp)]
+                if missing:
+                    raise Fail(
+                        f"repository id {rid} is running but not all backing mounts are active "
+                        f"({', '.join(str(m) for m in missing)}); stop it first to repair"
+                    )
+            self.check_storage_sizes(rid, paths)
+            instance_plans.append({
+                "rid": rid, "desired": desired, "paths": paths, "old_state": old_state,
+                "active": active, "image_ok": image_ok, "changed_flags": changed_flags,
+                "repair": repair, "needs_register": needs_register,
+            })
+            final = copy.deepcopy(old_state) if old_state else copy.deepcopy(desired)
+            for key in (
+                "repo_id", "runner_name", "labels", "user", "runner_version", "runner_arch",
+                "arch_label", "cache_size_mb", "state_size_mb", "work_size_mb", "log_size_mb",
+            ):
+                final[key] = desired[key]
+            final.update({
+                "enabled": True, "registered": True,
+                "runner_version": self.facts["runner_version"],
+                "runner_arch": self.facts["runner_arch"],
+                "arch_label": self.facts["arch_label"],
+                "image_tag": self.tag,
+            })
+            self.new_state["instances"][rid] = final
+
+        for ip in instance_plans:
+            self.ensure_user_steps(ip["rid"], ip["desired"], ip["paths"])
+
+        for ip in instance_plans:
+            rid = ip["rid"]
+            inst = ip["desired"]
+            paths = ip["paths"]
+            active = ip["active"]
+            changed = ip["changed_flags"]
+            self.add_preparation(
+                rid, inst, paths, active=active, changed_flags=changed,
+                image_ok=ip["image_ok"], repair=ip["repair"],
+            )
+            need_start = (not active) or (active and changed)
+            if ip["needs_register"] or need_start:
+                if (active and changed) or any(not is_mounted(self.host, mp) for mp in instance_mounts(paths)):
+                    self.steps.append({"type": "mount_images", "repo_id": rid})
+                self.steps.append({"type": "sync_config", "repo_id": rid})
+            if ip["needs_register"]:
+                self.add_token(rid, "registration")
+                self.steps.append({"type": "sandbox_self_test", "repo_id": rid})
+                self.steps.append({"type": "register", "repo_id": rid})
+                self.summary.append(f"sandbox self-test then register {inst['runner_name']} for repository id {rid}")
+            if need_start:
+                self.steps.append({"type": "launch_unit", "repo_id": rid, "tag": self.tag})
+                if active and changed:
+                    self.summary.append(f"restart runner instance for repository id {rid}")
+                else:
+                    self.summary.append(f"start runner instance for repository id {rid}")
+
+        self.new_state["applied_limits"] = limits
+        self.new_state["platform"] = self.facts["platform"]
+        if not service_enabled(self.host, SERVICE):
+            self.steps.append({"type": "enable_service"})
+            self.summary.append(f"enable {SERVICE} at boot")
+        if not unit_active(self.host, SERVICE):
+            self.steps.append({"type": "start_main"})
+            self.summary.append(f"start {SERVICE}")
+        if self.operation == "update" and not self.steps:
+            self.summary.append("runners already at the pinned version and image")
+        self.check_allocation()
+
+    def run(self) -> tuple[dict, dict]:
+        dispatch = {
+            "status": self.plan_status,
+            "purge-cache": self.plan_purge_cache,
+            "self-test": self.plan_self_test,
+            "start": self.plan_service,
+            "stop": self.plan_service,
+            "enable": self.plan_service,
+            "disable": self.plan_service,
+            "unregister": self.plan_unregister,
+            "remove": self.plan_remove,
+            "install": self.plan_install_update,
+            "update": self.plan_install_update,
+        }
+        dispatch[self.operation]()
+        return self.public(), self.internal()
+
+
+def make_plan(ctx: dict, host: Host, facts: dict, for_apply: bool) -> tuple[dict, dict]:
+    return Planner(ctx, host, facts).run()
+
+def safe_rmtree(path: Path, root: Path) -> None:
+    rp = path.resolve()
+    rr = root.resolve()
+    if rp == rr or rr not in rp.parents:
+        raise Fail(f"refusing to delete path outside runner root: {path}")
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.exists():
+        shutil.rmtree(path)
+
+
+def download_runner(ctx: dict, host: Host, facts: dict) -> Path:
+    root = Path(ctx.get("root") or DEFAULT_ROOT)
+    downloads = root / "downloads"
+    downloads.mkdir(parents=True, exist_ok=True)
+    dest = downloads / f"actions-runner-linux-{facts['runner_arch']}-{facts['runner_version']}.tar.gz"
+    sha = facts["runner_sha256"]
+
+    def digest(path: Path) -> str:
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    if dest.is_file():
+        if digest(dest) == sha:
+            return dest
+        dest.unlink()
+    base = str(ctx.get("download_base") or DEFAULT_DOWNLOAD_BASE).rstrip("/")
+    url = f"{base}/v{facts['runner_version']}/actions-runner-linux-{facts['runner_arch']}-{facts['runner_version']}.tar.gz"
+    tmp = dest.with_suffix(dest.suffix + f".part.{os.getpid()}")
+    h = hashlib.sha256()
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "infra-actions-runner"})
+        with urllib.request.urlopen(req, timeout=120) as resp, open(tmp, "wb") as out:
+            for chunk in iter(lambda: resp.read(1024 * 1024), b""):
+                h.update(chunk)
+                out.write(chunk)
+    except (urllib.error.URLError, OSError) as exc:
+        if tmp.exists():
+            tmp.unlink()
+        raise Fail(f"could not download runner release {url}: {exc}") from exc
+    got = h.hexdigest()
+    if got != sha:
+        tmp.unlink()
+        raise Fail(
+            f"runner release checksum mismatch for {url}: expected {sha}, got {got}. "
+            "Refusing; nothing was installed from it."
+        )
+    os.replace(tmp, dest)
+    os.chmod(dest, 0o644)
+    return dest
+
+
+def install_runner_release(ctx: dict, host: Host, facts: dict) -> None:
+    root = Path(ctx.get("root") or DEFAULT_ROOT)
+    install_dir = root / "install" / f"{facts['runner_version']}-{facts['runner_arch']}"
+    if runner_install_ok(ctx, facts):
+        return
+    tgz = download_runner(ctx, host, facts)
+    install_root = root / "install"
+    install_root.mkdir(parents=True, exist_ok=True)
+    tmp = install_root / f".{facts['runner_version']}-{facts['runner_arch']}.tmp.{os.getpid()}"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    tmp.mkdir(mode=0o755)
+    try:
+        with tarfile.open(tgz, "r:gz") as tf:
+            members = tf.getmembers()
+            for member in members:
+                name = member.name.lstrip("./")
+                parts = Path(name).parts
+                if member.name.startswith("/") or ".." in parts or not name:
+                    raise Fail(f"unsafe path in runner archive: {member.name}")
+                if member.isdev() or member.isfifo():
+                    raise Fail(f"unsupported special file in runner archive: {member.name}")
+                if member.issym() or member.islnk():
+                    link = member.linkname
+                    if link.startswith("/") or ".." in Path(link).parts:
+                        raise Fail(f"unsafe link in runner archive: {member.name} -> {link}")
+            tf.extractall(tmp)
+        for dirpath, dirnames, filenames in os.walk(tmp):
+            os.chmod(dirpath, 0o755)
+            for fn in filenames:
+                p = Path(dirpath) / fn
+                mode = stat.S_IMODE(p.stat().st_mode)
+                os.chmod(p, 0o755 if mode & 0o111 else 0o644)
+        for rel in ("bin/Runner.Listener", "externals", "config.sh", "env.sh", "run.sh", "run-helper.sh.template"):
+            if not (tmp / rel).exists():
+                raise Fail(f"runner archive lacks expected path {rel}")
+        (tmp / ".infra-runner-release").write_text(runner_install_marker(facts) + "\n", encoding="utf-8")
+        if install_dir.exists():
+            safe_rmtree(install_dir, root)
+        os.replace(tmp, install_dir)
+    finally:
+        if tmp.exists():
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+def ensure_user(ctx: dict, host: Host, inst: dict, paths: dict) -> None:
+    exists, _, _ = user_info(host, inst["user"])
+    if not exists:
+        nologin = "/usr/sbin/nologin"
+        if not Path(nologin).exists():
+            nologin = "/sbin/nologin" if Path("/sbin/nologin").exists() else "/bin/false"
+        host.run(
+            [
+                "useradd",
+                "--system",
+                "--no-create-home",
+                "--user-group",
+                "--home-dir",
+                str(paths["home_dir"]),
+                "--shell",
+                nologin,
+                inst["user"],
+            ]
+        )
+    ensure_subids(ctx, host, inst, paths)
+
+
+def ensure_subids(ctx: dict, host: Host, inst: dict, paths: dict) -> None:
+    exists, uid, _ = user_info(host, inst["user"])
+    if not exists:
+        raise Fail(f"runner user {inst['user']} missing")
+    try:
+        int_uid = int(uid)
+    except ValueError:
+        int_uid = 0
+    start = 100000 + (int_uid % 1000) * 65536
+    u_ok, g_ok = subuid_has(ctx, inst["user"], start, 65536)
+    if not (u_ok and g_ok):
+        host.run(
+            [
+                "usermod",
+                "--add-subuids",
+                f"{start}-{start + 65535}",
+                "--add-subgids",
+                f"{start}-{start + 65535}",
+                inst["user"],
+            ]
+        )
+
+
+def ensure_runtime_dir(ctx: dict, host: Host, inst: dict, paths: dict) -> None:
+    """Create the runtime tree, which /run clears at every boot and WSL shutdown."""
+    paths["runtime_root"].mkdir(parents=True, exist_ok=True)
+    if not host.stub:
+        os.chmod(paths["runtime_root"], 0o755)
+    paths["runtime_dir"].mkdir(parents=True, exist_ok=True)
+    os.chmod(paths["runtime_dir"], 0o700)
+    host.run(["chown", f"{inst['user']}:{inst['user']}", str(paths["runtime_dir"])])
+
+
+def prepare_cache(ctx: dict, host: Host, rid: str, paths: dict, state: dict, size_mb: int) -> None:
+    cache_entry = state["caches"].get(rid)
+    if cache_entry is None:
+        paths["root"].joinpath("caches").mkdir(parents=True, exist_ok=True)
+        cache_entry = {
+            "image": str(paths["cache_img"]),
+            "mountpoint": str(paths["cache_mp"]),
+            "size_mb": int(size_mb),
+        }
+        state["caches"][rid] = cache_entry
+    paths["cache_img"].parent.mkdir(parents=True, exist_ok=True)
+    ensure_loop_image(host, paths["cache_img"], int(cache_entry["size_mb"]))
+    paths["cache_mp"].mkdir(parents=True, exist_ok=True)
+
+
+def ensure_loop_image(host: Host, img: Path, size_mb: int) -> None:
+    img.parent.mkdir(parents=True, exist_ok=True)
+    if img.exists():
+        return
+    with open(img, "wb") as fh:
+        fh.truncate(size_mb * 1024 * 1024)
+    os.chmod(img, 0o600)
+    host.run(["mkfs.ext4", "-q", "-F", "-m", "0", str(img)], timeout=120)
+
+
+def prepare_storage(ctx: dict, host: Host, rid: str, inst: dict, paths: dict, state: dict) -> None:
+    paths["inst_dir"].mkdir(parents=True, exist_ok=True)
+    paths["config_dir"].mkdir(parents=True, exist_ok=True)
+    paths["home_dir"].mkdir(parents=True, exist_ok=True)
+    for mp in (paths["state_mp"], paths["work_mp"], paths["log_mp"], paths["cache_mp"]):
+        mp.mkdir(parents=True, exist_ok=True)
+    ensure_loop_image(host, paths["state_img"], int(inst["state_size_mb"]))
+    ensure_loop_image(host, paths["work_img"], int(inst["work_size_mb"]))
+    ensure_loop_image(host, paths["log_img"], int(inst["log_size_mb"]))
+    prepare_cache(ctx, host, rid, paths, state, int(inst["cache_size_mb"]))
+
+
+def ensure_dirs(ctx: dict, host: Host, inst: dict, paths: dict) -> None:
+    paths["inst_dir"].mkdir(parents=True, exist_ok=True)
+    paths["config_dir"].mkdir(parents=True, exist_ok=True)
+    paths["home_dir"].mkdir(parents=True, exist_ok=True)
+    ensure_runtime_dir(ctx, host, inst, paths)
+    for mp in (paths["state_mp"], paths["work_mp"], paths["log_mp"], paths["cache_mp"]):
+        mp.mkdir(parents=True, exist_ok=True)
+    for rel in (".local/share", ".config", ".cache"):
+        (paths["home_dir"] / rel).mkdir(parents=True, exist_ok=True)
+    for p in (paths["inst_dir"], paths["config_dir"], paths["home_dir"]):
+        os.chmod(p, 0o700)
+    for p in (
+        paths["inst_dir"],
+        paths["config_dir"],
+        paths["home_dir"],
+        paths["home_dir"] / ".local",
+        paths["home_dir"] / ".local" / "share",
+        paths["home_dir"] / ".config",
+        paths["home_dir"] / ".cache",
+        paths["runtime_dir"],
+    ):
+        host.run(["chown", f"{inst['user']}:{inst['user']}", str(p)])
+
+
+def mount_image(host: Host, img: Path, mp: Path, owner: str) -> None:
+    if not img.exists():
+        raise Fail(f"backing image {img} is missing")
+    mp.mkdir(parents=True, exist_ok=True)
+    if not is_mounted(host, mp):
+        host.run(["mount", "-o", "loop,nodev,nosuid,noatime", str(img), str(mp)], timeout=60)
+    if not is_mounted(host, mp):
+        raise Fail(f"mount {img} -> {mp} did not appear")
+    host.run(["chown", f"{owner}:{owner}", str(mp)])
+
+
+def umount_if_mounted(host: Host, mp: Path) -> None:
+    if is_mounted(host, mp):
+        host.run(["umount", str(mp)], timeout=60)
+
+
+def require_instance_mounts(host: Host, paths: dict) -> None:
+    missing = [str(p) for p in instance_mounts(paths) if not is_mounted(host, p)]
+    if missing:
+        raise Fail(
+            "refusing to launch or tear down a runner with missing backing mounts: "
+            + ", ".join(missing)
+        )
+
+
+def instance_mounts(paths: dict) -> tuple[Path, Path, Path, Path]:
+    return paths["state_mp"], paths["work_mp"], paths["log_mp"], paths["cache_mp"]
+
+
+def ensure_state_skeleton(host: Host, inst: dict, paths: dict) -> None:
+    if not is_mounted(host, paths["state_mp"]):
+        raise Fail(f"runner state image is not mounted at {paths['state_mp']}")
+    for rel in ("bin", "externals", "_work", "_diag"):
+        d = paths["state_mp"] / rel
+        d.mkdir(parents=True, exist_ok=True)
+        host.run(["chown", f"{inst['user']}:{inst['user']}", str(d)])
+    for name in ("config.sh", "env.sh", "run.sh", "run-helper.sh.template"):
+        (paths["state_mp"] / name).touch(exist_ok=True)
+
+
+def sync_config_to_state(host: Host, inst: dict, paths: dict) -> None:
+    if not is_mounted(host, paths["state_mp"]):
+        raise Fail(f"cannot sync config: state image is not mounted at {paths['state_mp']}")
+    for name in CONFIG_FILES:
+        dst = paths["state_mp"] / name
+        src = paths["config_dir"] / name
+        if dst.exists() or dst.is_symlink():
+            dst.unlink()
+        if src.exists():
+            dst.write_bytes(src.read_bytes())
+            os.chmod(dst, 0o600)
+            host.run(["chown", f"{inst['user']}:{inst['user']}", str(dst)])
+
+
+def sync_state_to_config(host: Host, inst: dict, paths: dict) -> None:
+    paths["config_dir"].mkdir(parents=True, exist_ok=True)
+    os.chmod(paths["config_dir"], 0o700)
+    host.run(["chown", f"{inst['user']}:{inst['user']}", str(paths["config_dir"])])
+    for name in CONFIG_FILES:
+        src = paths["state_mp"] / name
+        dst = paths["config_dir"] / name
+        if dst.exists() or dst.is_symlink():
+            dst.unlink()
+        if src.exists():
+            dst.write_bytes(src.read_bytes())
+            os.chmod(dst, 0o600)
+            host.run(["chown", f"{inst['user']}:{inst['user']}", str(dst)])
+
+
+def mount_instance_images(ctx: dict, host: Host, rid: str, inst: dict, paths: dict) -> None:
+    ensure_runtime_dir(ctx, host, inst, paths)
+    mount_image(host, paths["state_img"], paths["state_mp"], inst["user"])
+    mount_image(host, paths["work_img"], paths["work_mp"], inst["user"])
+    mount_image(host, paths["log_img"], paths["log_mp"], inst["user"])
+    mount_image(host, paths["cache_img"], paths["cache_mp"], inst["user"])
+    require_instance_mounts(host, paths)
+    ensure_state_skeleton(host, inst, paths)
+
+
+def build_base_image(ctx: dict, host: Host, inst: dict, paths: dict, tag: str) -> None:
+    assets = Path(ctx["assets_dir"])
+    build_dir = paths["root"] / f".build-{inst['user']}-{os.getpid()}"
+    if build_dir.exists():
+        shutil.rmtree(build_dir)
+    build_dir.mkdir(parents=True, mode=0o755)
+    try:
+        for name in ("Containerfile", "entrypoint.sh"):
+            shutil.copyfile(assets / name, build_dir / name)
+            os.chmod(build_dir / name, 0o644)
+        os.chmod(build_dir, 0o755)
+        env = {
+            "HOME": str(paths["home_dir"]),
+            "XDG_RUNTIME_DIR": str(paths["runtime_dir"]),
+            "XDG_DATA_HOME": str(paths["home_dir"] / ".local/share"),
+            "XDG_CONFIG_HOME": str(paths["home_dir"] / ".config"),
+            "XDG_CACHE_HOME": str(paths["home_dir"] / ".cache"),
+        }
+        host.run(
+            [
+                "runuser", "-u", inst["user"], "--",
+                "env", *[f"{k}={v}" for k, v in env.items()],
+                "podman", "build", "--tag", tag,
+                "--build-arg", f"BASE_IMAGE={ctx['base_image']}",
+                "--file", str(build_dir / "Containerfile"), str(build_dir),
+            ],
+            timeout=1800,
+        )
+    finally:
+        if build_dir.exists():
+            shutil.rmtree(build_dir, ignore_errors=True)
+
+
+def build_launch_argv(
+    *, rid: str, state_mp: Path, work_mp: Path, log_mp: Path, cache_mp: Path,
+    install_dir: Path, tag: str, network_mode: str, command: list[str],
+    interactive: bool = False,
+) -> list[str]:
+    argv = ["podman", "run"]
+    if interactive:
+        argv.append("-i")
+    argv += [
+        "--rm",
+        "--name", f"infra-actions-runner-{rid}",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--cap-add=NET_ADMIN",
+        "--cap-add=SETPCAP",
+        "--security-opt", "no-new-privileges",
+        "--tmpfs", "/tmp:rw,nodev,nosuid,mode=1777,size=256m",
+        "--tmpfs", "/run:rw,nodev,nosuid,mode=755,size=16m",
+        "--network", network_mode,
+        "--env", "RUNNER_CACHE_DIR=/runner-cache",
+        "--env", "RUNNER_ALLOW_RUNASROOT=1",
+        "--env", "RUNNER_MANUALLY_TRAP_SIG=1",
+        "--mount", f"type=bind,source={state_mp},destination=/runner",
+        "--mount", f"type=bind,source={install_dir / 'bin'},destination=/runner/bin,ro",
+        "--mount", f"type=bind,source={install_dir / 'externals'},destination=/runner/externals,ro",
+    ]
+    for name in ("config.sh", "env.sh", "run.sh", "run-helper.sh.template"):
+        argv += ["--mount", f"type=bind,source={install_dir / name},destination=/runner/{name},ro"]
+    argv += [
+        "--mount", f"type=bind,source={work_mp},destination=/runner/_work",
+        "--mount", f"type=bind,source={log_mp},destination=/runner/_diag",
+        "--mount", f"type=bind,source={cache_mp},destination=/runner-cache",
+        "--workdir", "/runner", tag, *command,
+    ]
+    return argv
+
+
+def launch_command(ctx: dict, facts: dict, inst: dict, paths: dict, tag: str, command: list[str], interactive: bool = False) -> list[str]:
+    network_mode = facts.get("network_mode") or ctx.get("network_mode") or "slirp4netns:allow_host_loopback=false,enable_ipv6=false"
+    return build_launch_argv(
+        rid=inst["repo_id"], state_mp=paths["state_mp"], work_mp=paths["work_mp"],
+        log_mp=paths["log_mp"], cache_mp=paths["cache_mp"], install_dir=paths["install_dir"],
+        tag=tag, network_mode=network_mode, command=command, interactive=interactive,
+    )
+
+
+def podman_as_user(ctx: dict, host: Host, inst: dict, paths: dict, args: list[str], input_data=None, timeout=300):
+    env = {
+        "HOME": str(paths["home_dir"]),
+        "XDG_RUNTIME_DIR": str(paths["runtime_dir"]),
+        "XDG_DATA_HOME": str(paths["home_dir"] / ".local/share"),
+        "XDG_CONFIG_HOME": str(paths["home_dir"] / ".config"),
+        "XDG_CACHE_HOME": str(paths["home_dir"] / ".cache"),
+    }
+    return host.run(
+        ["runuser", "-u", inst["user"], "--", "env", *[f"{k}={v}" for k, v in env.items()], *args],
+        input_data=input_data, check=False, timeout=timeout,
+    )
+
+
+def repo_url_for(ctx: dict, rid: str) -> str:
+    for repo in ctx.get("repos") or []:
+        if str(repo.get("id")) == str(rid):
+            return f"https://github.com/{repo['full_name']}"
+    raise Fail(f"repository id {rid} is not in the allowlist context")
+
+
+def register_instance(ctx: dict, host: Host, facts: dict, inst: dict, paths: dict, tag: str) -> None:
+    require_instance_mounts(host, paths)
+    token = token_for(ctx, inst["repo_id"], "registration")
+    repo_url = repo_url_for(ctx, inst["repo_id"])
+    args = launch_command(ctx, facts, inst, paths, tag, [
+        "config", "--url", repo_url, "--name", inst["runner_name"],
+        "--labels", ",".join(inst["labels"]), "--work", "/runner/_work", "--disableupdate",
+    ], interactive=True)
+    r = podman_as_user(ctx, host, inst, paths, args, input_data=token + "\n", timeout=300)
+    if r.returncode != 0:
+        detail = clean((r.stderr or r.stdout or "").strip())
+        raise Fail(f"runner configuration failed for repository id {inst['repo_id']}: {detail}")
+    sync_state_to_config(host, inst, paths)
+    local, note = local_registration(paths, inst["runner_name"])
+    if local != "registered":
+        raise Fail(f"runner configuration did not leave a complete registration ({note or local})")
+
+
+def unregister_instance(ctx: dict, host: Host, facts: dict, inst: dict, paths: dict, tag: str) -> None:
+    require_instance_mounts(host, paths)
+    token = token_for(ctx, inst["repo_id"], "remove")
+    args = launch_command(ctx, facts, inst, paths, tag, ["remove"], interactive=True)
+    r = podman_as_user(ctx, host, inst, paths, args, input_data=token + "\n", timeout=300)
+    if r.returncode != 0:
+        detail = clean((r.stderr or r.stdout or "").strip())
+        raise Fail(f"runner removal failed for repository id {inst['repo_id']}: {detail}")
+
+
+def cleanup_local_config(host: Host, inst: dict, paths: dict) -> None:
+    for base in (paths["config_dir"], paths["state_mp"]):
+        for name in CONFIG_FILES:
+            p = base / name
+            if p.exists() or p.is_symlink():
+                p.unlink()
+    paths["config_dir"].mkdir(parents=True, exist_ok=True)
+    host.run(["chown", f"{inst['user']}:{inst['user']}", str(paths["config_dir"])])
+
+
+def sandbox_self_test(ctx: dict, host: Host, facts: dict, inst: dict, paths: dict, tag: str) -> None:
+    require_instance_mounts(host, paths)
+    args = launch_command(ctx, facts, inst, paths, tag, ["selftest"])
+    r = podman_as_user(ctx, host, inst, paths, args, timeout=120)
+    if r.returncode != 0:
+        detail = clean((r.stderr or r.stdout or "").strip())
+        raise Fail(f"runner sandbox self-test failed for repository id {inst['repo_id']}: {detail}")
+    if "runner-sandbox-selftest-ok" not in (r.stdout or ""):
+        raise Fail(f"runner sandbox self-test produced no success marker for repository id {inst['repo_id']}")
+
+
+def wait_unit_active(host: Host, unit: str, attempts: int = 15) -> bool:
+    for _ in range(attempts):
+        if unit_active(host, unit):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def launch_unit(ctx: dict, host: Host, rid: str, inst: dict, paths: dict, tag: str) -> bool:
+    unit = f"infra-actions-runner-{rid}.service"
+    if unit_active(host, unit):
+        return False
+    ensure_runtime_dir(ctx, host, inst, paths)
+    home = paths["home_dir"]
+    env = {
+        "HOME": str(home),
+        "XDG_RUNTIME_DIR": str(paths["runtime_dir"]),
+        "XDG_DATA_HOME": str(home / ".local/share"),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_CACHE_HOME": str(home / ".cache"),
+        "ACTIONS_RUNNER_NETWORK_MODE": ctx.get("network_mode")
+        or "slirp4netns:allow_host_loopback=false,enable_ipv6=false",
+    }
+    libexec = ctx.get("libexec") or DEFAULT_LIBEXEC
+    host.run([
+        "systemd-run", f"--unit={unit}", f"--slice={SLICE}", "--collect", "--quiet",
+        f"--property=User={inst['user']}", f"--property=Group={inst['user']}",
+        f"--property=WorkingDirectory={paths['inst_dir']}",
+        *[f"--setenv={k}={v}" for k, v in env.items()],
+        "--property=Restart=on-failure", "--property=RestartSec=10",
+        "--property=TimeoutStopSec=120",
+        libexec, "instance-run", "--root", str(paths["root"]), "--repo-id", rid,
+        "--user", inst["user"], "--paths-json", json.dumps({
+            "inst_dir": str(paths["inst_dir"]),
+            "config_dir": str(paths["config_dir"]),
+            "state_mp": str(paths["state_mp"]),
+            "home_dir": str(paths["home_dir"]),
+            "runtime_dir": str(paths["runtime_dir"]),
+            "work_mp": str(paths["work_mp"]),
+            "log_mp": str(paths["log_mp"]),
+            "cache_mp": str(paths["cache_mp"]),
+            "install_dir": str(paths["install_dir"]),
+            "image_tag": tag,
+        }),
+    ], timeout=60)
+    if not wait_unit_active(host, unit):
+        raise Fail(f"runner instance {unit} did not become active after systemd-run")
+    return True
+
+
+def start_instance(ctx: dict, host: Host, rid: str, inst: dict, paths: dict, tag: str) -> None:
+    unit = f"infra-actions-runner-{rid}.service"
+    if unit_active(host, unit):
+        return
+    ensure_runtime_dir(ctx, host, inst, paths)
+    mount_instance_images(ctx, host, rid, inst, paths)
+    sync_config_to_state(host, inst, paths)
+    launch_unit(ctx, host, rid, inst, paths, tag)
+
+
+def unit_state(host: Host, unit: str) -> tuple[str, str]:
+    load = host.run(["systemctl", "show", "--property=LoadState", "--value", unit], check=False)
+    active = host.run(["systemctl", "show", "--property=ActiveState", "--value", unit], check=False)
+    load_s = load.stdout.strip() if load.returncode == 0 else ""
+    active_s = active.stdout.strip() if active.returncode == 0 else ""
+    if load_s not in ("loaded", "not-found", "masked", "error") or active_s not in ("active", "activating", "deactivating", "inactive", "failed"):
+        return "unknown", "unknown"
+    return load_s, active_s
+
+
+def verify_unit_inactive_or_absent(host: Host, unit: str) -> None:
+    load, active = unit_state(host, unit)
+    if active == "inactive" and load in ("loaded", "not-found"):
+        return
+    raise Fail(f"refusing teardown: {unit} state is load={load} active={active}")
+
+
+def stop_units_checked(host: Host, units: list[str]) -> None:
+    for unit in units:
+        load, active = unit_state(host, unit)
+        if load == "unknown" or active == "unknown":
+            raise Fail(f"refusing teardown: unknown state for {unit}")
+        if load == "not-found" and active == "inactive":
+            continue
+        if active == "inactive":
+            continue
+        r = host.run(["systemctl", "stop", unit], check=False)
+        if r.returncode != 0:
+            detail = clean((r.stderr or r.stdout or "").strip())
+            raise Fail(f"refusing teardown: systemctl stop {unit} failed: {detail}")
+    for unit in units:
+        verify_unit_inactive_or_absent(host, unit)
+
+
+def stop_unit(ctx: dict, host: Host, rid: str, inst: dict, paths: dict) -> None:
+    unit = f"infra-actions-runner-{rid}.service"
+    stop_units_checked(host, [unit])
+    for mp in instance_mounts(paths):
+        umount_if_mounted(host, mp)
+
+
+def stop_service(ctx: dict, host: Host, state: dict, facts: dict) -> None:
+    units = [f"infra-actions-runner-{rid}.service" for rid in sorted(state.get("instances", {}))]
+    if unit_active(host, SERVICE):
+        r = host.run(["systemctl", "stop", SERVICE], check=False)
+        if r.returncode != 0:
+            detail = clean((r.stderr or r.stdout or "").strip())
+            raise Fail(f"refusing teardown: systemctl stop {SERVICE} failed: {detail}")
+        verify_unit_inactive_or_absent(host, SERVICE)
+        for unit in units:
+            verify_unit_inactive_or_absent(host, unit)
+    else:
+        stop_units_checked(host, units)
+    for rid, inst in state.get("instances", {}).items():
+        paths = instance_paths(ctx, facts, rid, inst)
+        for mp in instance_mounts(paths):
+            umount_if_mounted(host, mp)
+
+
+
+def execute_steps(ctx: dict, host: Host, facts: dict, plan: dict, internal: dict) -> None:
+    old_state = internal.get("old_state") or {"instances": {}, "caches": {}, "applied_limits": {}}
+    state = copy.deepcopy(old_state)
+    state.setdefault("version", 1)
+    state.setdefault("instances", {})
+    state.setdefault("caches", {})
+    state.setdefault("applied_limits", {})
+    desired_instances = internal.get("desired_instances") or {}
+    tokens = ctx.get("tokens") or {}
+    for entry in tokens.values():
+        if isinstance(entry, dict):
+            for value in entry.values():
+                if isinstance(value, str):
+                    add_secret(value)
+    tag = runner_image_tag(ctx)
+    ctx = dict(ctx)
+    ctx.setdefault("network_mode", facts.get("network_mode"))
+    root = Path(ctx.get("root") or DEFAULT_ROOT)
+    last_saved = copy.deepcopy(state)
+
+    def persist_if_changed():
+        nonlocal last_saved
+        if state != last_saved:
+            save_state(root, state)
+            last_saved = copy.deepcopy(state)
+
+    def inst_for(rid: str) -> dict:
+        if rid in desired_instances:
+            return desired_instances[rid]
+        if rid in state["instances"]:
+            return state["instances"][rid]
+        old = old_state.get("instances", {}).get(rid)
+        if old:
+            return old
+        raise Fail(f"no instance definition for repository id {rid}")
+
+    def paths_for(rid: str) -> tuple[dict, dict]:
+        inst = inst_for(rid)
+        return inst, instance_paths(ctx, facts, rid, inst)
+
+    def ensure_state_instance(rid: str, inst: dict):
+        entry = state["instances"].setdefault(rid, {})
+        for key in (
+            "repo_id",
+            "runner_name",
+            "labels",
+            "user",
+            "runner_arch",
+            "arch_label",
+            "cache_size_mb",
+            "state_size_mb",
+            "work_size_mb",
+            "log_size_mb",
+        ):
+            entry[key] = inst.get(key, entry.get(key))
+        entry.setdefault("registered", False)
+        entry.setdefault("enabled", False)
+        return entry
+
+    for step in plan["steps"]:
+        typ = step["type"]
+        if typ == "install_runner":
+            install_runner_release(ctx, host, facts)
+        elif typ == "install_support":
+            for item in support_files(ctx):
+                dest = Path(item["dest"])
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                tmp = dest.parent / f".{dest.name}.tmp.{os.getpid()}"
+                shutil.copyfile(item["src"], tmp)
+                os.chmod(tmp, item["mode"])
+                os.replace(tmp, dest)
+        elif typ == "remove_file":
+            p = Path(step["path"])
+            if p.exists() or p.is_symlink():
+                p.unlink()
+        elif typ == "daemon_reload":
+            host.run(["systemctl", "daemon-reload"])
+        elif typ == "set_limits":
+            lim = facts["limits"]
+            host.run([
+                "systemctl", "set-property", SLICE,
+                f"MemoryMax={lim['memory_max']}", f"CPUQuota={lim['cpu_quota']}",
+                f"TasksMax={lim['tasks_max']}",
+            ])
+            state["applied_limits"] = dict(lim)
+            state["platform"] = facts["platform"]
+        elif typ == "ensure_user":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            ensure_user(ctx, host, inst, paths)
+        elif typ == "ensure_subids":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            ensure_subids(ctx, host, inst, paths)
+        elif typ == "ensure_dirs":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            ensure_dirs(ctx, host, inst, paths)
+        elif typ == "build_base_image":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            build_base_image(ctx, host, inst, paths, step["tag"])
+        elif typ == "prepare_storage":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            prepare_storage(ctx, host, rid, inst, paths, state)
+        elif typ == "record_instance":
+            rid = step["repo_id"]
+            state["instances"][rid] = copy.deepcopy(step["instance"])
+        elif typ == "cleanup_local_config":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            cleanup_local_config(host, inst, paths)
+            if rid in state["instances"]:
+                state["instances"][rid]["registered"] = False
+                state["instances"][rid]["enabled"] = False
+        elif typ == "mount_images":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            mount_instance_images(ctx, host, rid, inst, paths)
+        elif typ == "sync_config":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            sync_config_to_state(host, inst, paths)
+        elif typ == "sandbox_self_test":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            sandbox_self_test(ctx, host, facts, inst, paths, tag)
+        elif typ == "register":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            register_instance(ctx, host, facts, inst, paths, tag)
+            entry = ensure_state_instance(rid, inst)
+            entry["registered"] = True
+        elif typ == "unregister":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            unregister_instance(ctx, host, facts, inst, paths, tag)
+            if rid in state["instances"]:
+                state["instances"][rid]["registered"] = False
+                state["instances"][rid]["enabled"] = False
+        elif typ == "mark_unregistered":
+            rid = step["repo_id"]
+            if rid in state["instances"]:
+                state["instances"][rid]["registered"] = False
+                state["instances"][rid]["enabled"] = False
+        elif typ == "mark_disabled":
+            rid = step["repo_id"]
+            if rid in state["instances"]:
+                state["instances"][rid]["enabled"] = False
+        elif typ == "stop_unit":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            stop_unit(ctx, host, rid, inst, paths)
+        elif typ == "launch_unit":
+            rid = step["repo_id"]
+            inst, paths = paths_for(rid)
+            tag_now = step.get("tag") or inst.get("image_tag") or tag
+            if launch_unit(ctx, host, rid, inst, paths, tag_now):
+                entry = ensure_state_instance(rid, inst)
+                entry["runner_version"] = inst.get("runner_version") or facts["runner_version"]
+                entry["runner_arch"] = inst.get("runner_arch") or facts["runner_arch"]
+                entry["arch_label"] = inst.get("arch_label") or facts["arch_label"]
+                entry["image_tag"] = tag_now
+                entry["registered"] = True
+                entry["enabled"] = True
+        elif typ == "enable_service":
+            host.run(["systemctl", "enable", SERVICE])
+        elif typ == "disable_service":
+            host.run(["systemctl", "disable", SERVICE])
+        elif typ == "start_main":
+            r = host.run(["systemctl", "start", SERVICE], check=False)
+            if r.returncode != 0:
+                raise Fail(f"systemctl start {SERVICE} failed: {clean((r.stderr or r.stdout).strip())}")
+        elif typ == "stop_service":
+            stop_service(ctx, host, state, facts)
+        elif typ == "umount":
+            umount_if_mounted(host, Path(step["path"]))
+        elif typ == "delete_cache":
+            rid = step["repo_id"]
+            img = Path(step["image"])
+            mp = Path(step["mountpoint"])
+            if is_mounted(host, mp):
+                raise Fail(f"cache mountpoint {mp} is still mounted; refusing to delete it")
+            if img.exists():
+                img.unlink()
+            if mp.exists():
+                safe_rmtree(mp, root)
+            state["caches"].pop(rid, None)
+        elif typ == "remove_instance":
+            rid = step["repo_id"]
+            inst = old_state.get("instances", {}).get(rid) or state["instances"].get(rid)
+            if inst:
+                paths = instance_paths(ctx, facts, rid, inst)
+                for mp in instance_mounts(paths):
+                    umount_if_mounted(host, mp)
+                if paths["inst_dir"].exists():
+                    safe_rmtree(paths["inst_dir"], root)
+                if paths["runtime_dir"].exists():
+                    shutil.rmtree(paths["runtime_dir"], ignore_errors=True)
+                exists, _, _ = user_info(host, inst["user"])
+                if exists:
+                    r = host.run(["userdel", inst["user"]], check=False)
+                    if r.returncode != 0:
+                        raise Fail(f"userdel {inst['user']} failed: {clean((r.stderr or r.stdout).strip())}")
+            state["instances"].pop(rid, None)
+        else:
+            raise Fail(f"unknown plan step {typ}")
+        persist_if_changed()
+    persist_if_changed()
+
+def context_from_stdin() -> dict:
+    try:
+        data = json.load(sys.stdin)
+    except ValueError as exc:
+        raise Fail(f"invalid JSON context on stdin: {exc}") from exc
+    if not isinstance(data, dict):
+        raise Fail("context on stdin must be a JSON object")
+    tokens = data.get("tokens") or {}
+    if isinstance(tokens, dict):
+        for entry in tokens.values():
+            if isinstance(entry, dict):
+                for value in entry.values():
+                    if isinstance(value, str):
+                        add_secret(value)
+    for repo in data.get("repos") or []:
+        if isinstance(repo, dict) and isinstance(repo.get("full_name"), str):
+            add_secret(repo["full_name"])
+    return data
+
+
+def command_preflight() -> int:
+    ctx = context_from_stdin()
+    host = Host(ctx)
+    facts = preflight(ctx, host)
+    print(json.dumps({"ok": True, **facts}, sort_keys=True))
+    return 0
+
+
+def command_plan() -> int:
+    ctx = context_from_stdin()
+    host = Host(ctx)
+    facts = preflight(ctx, host)
+    public, _ = make_plan(ctx, host, facts, for_apply=False)
+    print(json.dumps(public, indent=2, sort_keys=True))
+    return 0
+
+
+def command_apply() -> int:
+    ctx = context_from_stdin()
+    host = Host(ctx)
+    facts = preflight(ctx, host)
+    public, internal = make_plan(ctx, host, facts, for_apply=True)
+    missing = [
+        f"{t['kind']} token for repo id {t['repo_id']}"
+        for t in public.get("needs_tokens", [])
+        if not (ctx.get("tokens") or {}).get(str(t["repo_id"]), {}).get(t["kind"])
+    ]
+    if missing:
+        raise Fail("missing short-lived token(s): " + ", ".join(missing))
+    if public.get("operation") not in ("status",) and public.get("steps"):
+        execute_steps(ctx, host, facts, public, internal)
+    result = dict(public)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0
+
+
+def command_system_start(argv: list[str]) -> int:
+    root = Path(DEFAULT_ROOT)
+    runtime_root = Path(DEFAULT_RUNTIME_ROOT)
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--root" and i + 1 < len(argv):
+            root = Path(argv[i + 1]); i += 2
+        elif argv[i] == "--runtime-root" and i + 1 < len(argv):
+            runtime_root = Path(argv[i + 1]); i += 2
+        else:
+            raise Fail(f"unexpected argument {argv[i]}")
+    state = load_state(root)
+    ctx = {
+        "platform": state.get("platform", "one"),
+        "root": str(root),
+        "runtime_root": str(runtime_root),
+        "network_mode": os.environ.get("ACTIONS_RUNNER_NETWORK_MODE")
+        or "slirp4netns:allow_host_loopback=false,enable_ipv6=false",
+    }
+    host = Host(ctx)
+    facts = {"platform": state.get("platform", "one")}
+    for rid, inst in sorted(state.get("instances", {}).items()):
+        if not inst.get("enabled", True) or not inst.get("registered", True):
+            continue
+        paths = instance_paths(ctx, facts, rid, inst)
+        local, _ = local_registration(paths, inst["runner_name"])
+        if local != "registered":
+            continue
+        try:
+            ensure_runtime_dir(ctx, host, inst, paths)
+            start_instance(ctx, host, rid, inst, paths, inst.get("image_tag") or "")
+        except Fail as exc:
+            print(f"actions-runner system-start: repo id {rid}: {exc}", file=sys.stderr)
+            return 1
+    return 0
+
+
+def command_system_stop(argv: list[str]) -> int:
+    root = Path(DEFAULT_ROOT)
+    runtime_root = Path(DEFAULT_RUNTIME_ROOT)
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--root" and i + 1 < len(argv):
+            root = Path(argv[i + 1]); i += 2
+        elif argv[i] == "--runtime-root" and i + 1 < len(argv):
+            runtime_root = Path(argv[i + 1]); i += 2
+        else:
+            raise Fail(f"unexpected argument {argv[i]}")
+    state = load_state(root)
+    ctx = {"platform": state.get("platform", "one"), "root": str(root), "runtime_root": str(runtime_root)}
+    host = Host(ctx)
+    facts = {"platform": state.get("platform", "one")}
+    units = [f"infra-actions-runner-{rid}.service" for rid in sorted(state.get("instances", {}))]
+    stop_units_checked(host, units)
+    for rid, inst in state.get("instances", {}).items():
+        paths = instance_paths(ctx, facts, rid, inst)
+        for mp in instance_mounts(paths):
+            umount_if_mounted(host, mp)
+    return 0
+
+
+def command_instance_run(argv: list[str]) -> int:
+    parser = {}
+    i = 0
+    while i < len(argv):
+        if argv[i].startswith("--"):
+            key = argv[i].lstrip("-").replace("-", "_")
+            if i + 1 >= len(argv):
+                raise Fail(f"argument {argv[i]} has no value")
+            parser[key] = argv[i + 1]
+            i += 2
+        else:
+            raise Fail(f"unexpected argument {argv[i]}")
+    root = Path(parser.get("root") or DEFAULT_ROOT)
+    rid = parser["repo_id"]
+    paths_data = json.loads(parser["paths_json"])
+    required_mounts = ["state_mp", "work_mp", "log_mp", "cache_mp"]
+    for key in required_mounts:
+        mp = paths_data.get(key)
+        if not mp:
+            raise Fail(f"paths-json is missing backing mount {key}")
+        r = subprocess.run(["mountpoint", "-q", mp], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if r.returncode != 0:
+            raise Fail(f"refusing to launch runner: backing mount {mp} is not mounted")
+    args = build_launch_argv(
+        rid=rid,
+        state_mp=Path(paths_data["state_mp"]),
+        work_mp=Path(paths_data["work_mp"]),
+        log_mp=Path(paths_data["log_mp"]),
+        cache_mp=Path(paths_data["cache_mp"]),
+        install_dir=Path(paths_data["install_dir"]),
+        tag=paths_data["image_tag"],
+        network_mode=os.environ.get("ACTIONS_RUNNER_NETWORK_MODE") or "slirp4netns:allow_host_loopback=false,enable_ipv6=false",
+        command=["run"],
+    )
+    os.execvp("podman", args)
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if not argv:
+        print(
+            "usage: actions-runner preflight|plan|apply|system-start|system-stop|instance-run ...",
+            file=sys.stderr,
+        )
+        return 2
+    cmd = argv[0]
+    try:
+        if cmd == "preflight":
+            return command_preflight()
+        if cmd == "plan":
+            return command_plan()
+        if cmd == "apply":
+            return command_apply()
+        if cmd == "system-start":
+            return command_system_start(argv[1:])
+        if cmd == "system-stop":
+            return command_system_stop(argv[1:])
+        if cmd == "instance-run":
+            return command_instance_run(argv[1:])
+        raise Fail(f"unknown command {cmd}")
+    except Fail as exc:
+        print(f"actions-runner: {clean(str(exc))}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        return 130
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
