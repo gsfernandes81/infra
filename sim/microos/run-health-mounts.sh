@@ -93,8 +93,7 @@ make_config_drive "$here/health-mounts"
 qemu-img create -q -f qcow2 data.qcow2 2G
 
 stage "first boot, the data disk attached: three fstab shapes"
-boot_vm "${disk[@]}"
-wait_for_ssh
+boot_report_vm "${disk[@]}"
 ssh_vm 'systemctl is-system-running --wait' || true
 ssh_vm 'rpm -q health-checker; systemctl cat health-checker.service | grep -E "^(After|Before|Wants|Requires)=" || true' \
 	| tee -a report.txt

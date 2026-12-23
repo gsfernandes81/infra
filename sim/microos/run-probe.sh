@@ -19,10 +19,8 @@ cd "$work"
 
 fetch_image
 make_config_drive "$here/probe"
-# shellcheck disable=SC2119  # boot_vm takes extra qemu arguments, none here
-boot_vm
-
-wait_for_ssh
+# shellcheck disable=SC2119  # this guest has no extra disks
+boot_report_vm
 ssh_vm 'systemctl is-system-running --wait' || true
 {
 	echo "##### first boot"

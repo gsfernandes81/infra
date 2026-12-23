@@ -81,25 +81,31 @@ sim_unlock() {
 	else
 		echo "FAIL the README's command did not unlock the array:"
 		tail -n 15 unlock.log | sed 's/^/    /'
+		return 1
 	fi
-	# The mount starts Docker, and the first run saw the next new ssh connection fail as it
-	# did (exit 255). So the first attempt's own words are kept, ssh is waited for and how
-	# long it was away reported, and if it never returns the console shows the firewall and
-	# Docker's start.
-	echo "the first ssh after the unlock: $(ssh -i key -p "$(cat port)" -o StrictHostKeyChecking=no \
-		-o UserKnownHostsFile=known -o BatchMode=yes -o ConnectTimeout=5 gavin@127.0.0.1 true 2>&1 &&
-		echo answered || true)"
-	if ! wait_gavin static; then
-		echo "the console's view of the firewall and Docker after the unlock:"
-		python3 -I "$here/serial-login.py" serial.sock "$root_password" "$(cat <<'DIAG'
+	wait_after_backup_mount
+}
+
+wait_after_backup_mount() {
+	# SSH can answer before the mount's Docker start job changes the firewall. Probe
+	# Docker over a new SSH connection so both have to be ready before the checks run.
+	local attempt
+	for ((attempt = 1; attempt <= 30; attempt++)); do
+		if ssh_as gavin@127.0.0.1 'systemctl is-active --quiet docker.service' < /dev/null; then
+			echo "SSH and Docker ready after mounting the backup array (probe $attempt)"
+			return 0
+		fi
+		sleep 2
+	done
+	echo "FAIL SSH or Docker did not become ready after mounting the backup array; the console says:"
+	python3 -I "$here/serial-login.py" serial.sock "$root_password" "$(cat <<'DIAG'
 firewall-cmd --state; firewall-cmd --get-active-zones; firewall-cmd --list-all
 nft list ruleset | head -n 120
 journalctl -b --no-pager -u docker -u firewalld | tail -n 60
 ss -tlnp | head -n 20; systemctl --no-pager status sshd | head -n 12
 DIAG
 )" || tail -n 60 serial.log
-		return 1
-	fi
+	return 1
 }
 
 sim_after_setup() {
@@ -189,8 +195,10 @@ unlock_run() {
 	grep -vE '^prompted: ' "unlock-$label.log" | grep -E '^ +(three|three-b|sim-gone)( \S+)?: |Error|FAIL' | sed 's/^/    | /'
 	unlock_prompts=$(sed -n 's/^prompted: //p' "unlock-$label.log" | paste -sd, -)
 	echo "    exit $unlock_rc; asked for: ${unlock_prompts:-nothing}"
-	# The mount starts Docker, which can turn a new ssh connection away for a moment.
-	wait_gavin static
+	case "$label" in
+	first|again) wait_after_backup_mount ;;
+	*) wait_gavin static ;;
+	esac
 }
 # A line of the play's summary: <label> <line> <what it proves>.
 unlock_says() {

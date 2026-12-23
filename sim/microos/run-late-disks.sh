@@ -76,8 +76,7 @@ wait_for_mount() {
 echo "variant: $variant" | tee -a report.txt
 
 stage "first boot, disks attached: building the array"
-boot_vm "${disk_args[@]}"
-wait_for_ssh
+boot_report_vm "${disk_args[@]}"
 ssh_vm 'systemctl is-system-running --wait' || true
 ssh_vm "VARIANT=$variant bash -s" < "$here/late-disks/setup.sh" 2>&1 | tee -a report.txt
 ssh_vm 'systemctl poweroff' || true
