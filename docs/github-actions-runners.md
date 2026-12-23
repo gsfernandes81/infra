@@ -67,12 +67,26 @@ untouched. No application repository is edited or deployed by this work.
   `actions-runners.slice`. `MemoryMax`, `CPUQuota` and `TasksMax` are aggregate
   across every instance and are applied with `systemctl set-property`; the writable
   `/runner` state, work, logs and cache are each separate `nodev,nosuid` loop images
-  whose file sizes are the quotas. Conservative defaults for `one` are in
-  `ansible/group_vars/all.yml` (`256M`, `150%`, `256` tasks; 64 MiB state, 512 MiB
-  cache, 2 GiB work, 128 MiB logs) and every value is overridable per run
-  (`-e actions_runner_memory_max=…`). Multiple registrations can accept jobs
-  simultaneously within that aggregate budget; v1 has no custom scheduler.
-  Contention between repositories is expected and is bounded by the slice.
+  whose file sizes are the quotas. Each repository gets 4 GiB cache, 4 GiB work,
+  64 MiB state and 128 MiB logs per machine. Existing images are never resized
+  automatically. To retain smaller images, supply their original sizes on each
+  install/update or self-test (`actions_runner_cache_size_mb` and
+  `actions_runner_work_size_mb`, in MiB).
+- **Shared RAM budget.** `install` and `update` set `MemoryMax` to the lower of
+  `actions_runner_memory_percent` (50% of Linux `MemTotal`) and
+  `actions_runner_memory_per_core_mb` (512 MiB per online core), rounded down
+  to whole MiB. Linux threads sharing a core count once. WSL uses the RAM and
+  topology visible inside its VM. `actions_runner_memory_max` defaults to `auto`;
+  a size such as `1G` can lower the result. Check the calculated and recorded
+  limits with `status`. Reapply `update` after changing VM resources; offline
+  boot uses the last applied limit.
+- **Shared CPU budget.** `actions_runner_cpu_percent` defaults to 50% of all
+  online logical CPUs, including SMT threads. systemd counts 100% as one CPU,
+  so four CPUs give `CPUQuota=200%` and sixteen give `CPUQuota=800%`. Jobs can
+  use any CPU within that time budget. `actions_runner_cpu_quota` defaults to
+  `auto`; a fixed value such as `150%` can lower the result. Reapply `update`
+  after changing the VM's CPU count. Concurrent jobs share the CPU and RAM
+  budgets and 256 tasks across all registrations on that machine.
 
 ## Safety: only approved private repositories
 
@@ -257,7 +271,7 @@ filtered install/update refuses before any mutation with guidance to start the w
 service explicitly first (`action=start` or `enable`) or run the unfiltered operation;
 start/enable/supervisor rules above still apply. Extra variables
 override limits/sizes/version for that run, e.g.
-`-e actions_runner_action=status`, `-e actions_runner_memory_max=4G -e actions_runner_cpu_quota=400%`.
+`-e actions_runner_action=status`, `-e actions_runner_memory_percent=40 -e actions_runner_cpu_percent=50`.
 
 ### Allowlist boundary: control-node reconciliation vs offline boot
 

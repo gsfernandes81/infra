@@ -155,16 +155,18 @@ actions_runner_base_image: "docker.io/library/debian:bookworm-slim@sha256:8fc231
 
 # Host layout and aggregate budgets. The slice limits are applied to every runner on
 # the machine together (MemoryMax, CPUQuota, TasksMax); loop-image sizes bound work,
-# per-job logs and the persistent per-repository cache. Defaults are deliberately
-# conservative for `one` (1 GiB host with existing services); raise per run for g14.
+# per-job logs and the persistent per-repository cache.
 actions_runner_root: /var/lib/infra-actions-runners
 actions_runner_runtime_root: /run/infra-actions-runners
 actions_runner_libexec: /usr/local/libexec/infra-actions-runner
 actions_runner_systemd_dir: /etc/systemd/system
-actions_runner_memory_max: "256M"
-actions_runner_cpu_quota: "150%"
+actions_runner_memory_percent: 50
+actions_runner_memory_per_core_mb: 512
+actions_runner_memory_max: auto
+actions_runner_cpu_percent: 50
+actions_runner_cpu_quota: auto
 actions_runner_tasks_max: 256
 actions_runner_state_size_mb: 64
-actions_runner_cache_size_mb: 512
-actions_runner_work_size_mb: 2048
+actions_runner_cache_size_mb: 4096
+actions_runner_work_size_mb: 4096
 actions_runner_log_size_mb: 128
