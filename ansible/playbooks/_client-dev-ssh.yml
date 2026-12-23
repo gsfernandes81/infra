@@ -23,7 +23,7 @@
 # the wrapper are rendered to a paste file for reference. The TOKEN cannot be: it is
 # minted per client, so the laptop's is minted by running this play IN WSL, which writes
 # both of the laptop's sides. A secret in a paste file would be a secret in scrollback,
-# which this repo's root AGENTS.md forbids anyway.
+# which this repo forbids anyway.
 #
 # WINDOWS NEEDS A WRAPPER BECAUSE IT HAS NO `sh`. Every POSIX client loads the token in
 # one ssh_config line, `ProxyCommand sh -c '. token; exec cloudflared …'`. Win32-OpenSSH
@@ -50,7 +50,7 @@
 # client notices. The only credential this needs is the Cloudflare API token at
 # {{ cf_api_token_file }} (group_vars/all.yml); without it the play prints how to mint
 # one and stops. Until 2026-10-04 the edge play minted ONE token per container and its
-# secret was typed into every client; docs/decisions.md has the row.
+# secret was typed into every client.
 #
 # `client` is the name this machine's tokens carry: -e client=laptop, else `phone` on
 # Termux (whose hostname is `localhost`), else `uname -n`. It matters once, at minting;
@@ -60,10 +60,8 @@
 # (server-create-dev-container.yml). Its token is skipped with a message and its ssh
 # block is written anyway: the ProxyCommand names this play when the token is missing.
 #
-# THE REASONING BEHIND THE ALIASES THIS WRITES IS docs/ssh-clients.md. It moved there on
-# 2026-08-28: it had been inline in the templates, which meant a client's ssh config
-# carried the dev-container explanation once PER CONTAINER — 484 lines to say 130 lines
-# of configuration. The blocks now keep what you need mid-rescue; the doc keeps the rest.
+# THE BLOCKS KEEP ONLY WHAT YOU NEED MID-RESCUE. Background belongs in comments here,
+# not repeated once per container in the generated ssh config.
 # NO NEW COLLECTIONS: ansible.builtin throughout.
 
 - name: Check the inventory is loaded
@@ -167,8 +165,7 @@
           ansible/templates/{{ item }} has a character outside printable ASCII. Everything
           it renders reaches the laptop's Windows side, where the console codepage turns
           an em dash or a box-drawing rule into several characters of something else —
-          and in the .cmd wrapper, into a command. Use -, --, or a row of - instead
-          (docs/ssh-clients.md).
+          and in the .cmd wrapper, into a command. Use -, --, or a row of - instead.
         quiet: true
       loop:
         - ssh-dev-block.j2
@@ -204,8 +201,7 @@
       # Before anything is written, so a client without the binary is not left holding a
       # token file and an ssh block that cannot work. Not installed by this play on
       # purpose: on the phone it is 35.7 MiB of METERED data, which is a spend the owner
-      # approves rather than a side effect of running a playbook. or3's
-      # docs/data-ledger.md carries the figure.
+      # approves rather than a side effect of running a playbook.
       #
       # IN WSL THIS IS THE ONE THAT CATCHES YOU. The laptop's cloudflared is a Windows
       # binary, and WSL's interop will not resolve it as `cloudflared` — only as
@@ -385,7 +381,7 @@
           - (cf_zone_q.json.result | default([])) | length > 0
         fail_msg: >-
           The API token could not read zone {{ dev_zone }}: it is wrong, or missing
-          Zone:Read on that zone. ansible/README.md § "The Cloudflare API token".
+          Zone:Read on that zone.
         success_msg: "zone {{ dev_zone }} is visible to this token"
       when: minting | bool
 
@@ -501,8 +497,8 @@
       # off only this client's previous copy — nobody else holds a token of this name.
       # Create and rotate return the same shape, so one task and one write below.
       #
-      # failed_when: false + print the body + assert, the pattern AGENTS.md records for a
-      # no_log call that can be refused: no_log is for the Authorization header in the
+      # failed_when: false + print the body + assert, the pattern for a no_log call that can
+      # be refused: no_log is for the Authorization header in the
       # invocation and the secret in the response, and it would censor the reason too.
       ansible.builtin.uri:
         url: >-
@@ -535,8 +531,7 @@
         that: cf_st_w.status | default(0) in [200, 201]
         fail_msg: >-
           No service token for "{{ st_name }}"; nothing written. A 403 means the API token
-          lacks Account : Access: Service Tokens : Edit — ansible/README.md § "The
-          Cloudflare API token".
+          lacks Account : Access: Service Tokens : Edit.
         success_msg: "{{ st_name }} {{ 'rotated' if cf_st_existing else 'minted' }}"
       when: cf_st_w is not skipped
 
@@ -650,8 +645,7 @@
       #     environment of EVERY process this account starts, for the sake of one command
       #     that runs when you ssh.
       #   - not in the ProxyCommand: a secret on a command line is a secret in ps output
-      #     and in shell history. This repo has a rule about that — AGENTS.md, secrets
-      #     never in command_args — and it does not stop applying on the client side.
+      #     and in shell history. That rule applies on the client side too.
       #   - not in ~/.ssh/config: that file is routinely pasted, diffed and shared when
       #     something is wrong with it.
       #
@@ -1042,8 +1036,7 @@
       #
       # THE TOKEN IS NOT IN HERE, and cannot be: it is minted per client, and the laptop's
       # is minted by running this play in WSL. A secret in a file the owner will open, read
-      # and copy out of would be a secret in scrollback anyway, which is the one place
-      # AGENTS.md says it must never be.
+      # and copy out of would be a secret in scrollback anyway, which must never happen.
       ansible.builtin.copy:
         dest: "{{ windows_out }}"
         mode: "0600"

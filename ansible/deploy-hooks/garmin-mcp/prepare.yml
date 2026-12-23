@@ -9,8 +9,7 @@
 
 - name: Write the consent secret into .env
   # From the file on this control node, every run, so deleting that file rotates it. A
-  # rotation alone changes nothing the plan can see, which is why the README rotates with
-  # -e recreate=true.
+  # rotation alone changes nothing the plan can see, so rotate with -e recreate=true.
   ansible.builtin.lineinfile:
     path: "{{ dep_dir }}/.env"
     regexp: '^MCP_CONSENT_SECRET='

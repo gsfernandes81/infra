@@ -10,8 +10,7 @@
 #
 # NO --limit / -l: the host is read from the deployment's symlink, as in
 # server-create-deployment-tunnel.yml, and `-l` would skip the play that finds it.
-# -K because docker needs root and gavin is not in the docker group (AGENTS.md § Privileged
-# commands).
+# -K because docker needs root and gavin is not in the docker group.
 #
 # WHAT ONE DEPLOYMENT GOES THROUGH, in order, and a refusal at any step touches nothing:
 #   1. The host's checkout is pulled fast-forward only and must be clean under the
@@ -30,7 +29,7 @@
 #   4. DO. `up`, which pulls a pinned digest only if the host lacks it and builds a built
 #      image only if its tag is absent, each service's pull_policy honoured.
 #      Then the container ids are compared with the ids from before, so what was recreated
-#      is read, not assumed (AGENTS.md § Verifying changes), and the play waits for
+#      is read, not assumed, and the play waits for
 #      healthchecks and fails naming any container that is not up. A ONE-SHOT, a service
 #      another waits on with `condition: service_completed_successfully`,
 #      is up when it reads `Exited (0)`, and its restart on every `up` is not a change the
@@ -46,7 +45,7 @@
 # `-e recreate=true` recreates every container of ONE named deployment even when nothing in
 # it changed, so the plan has something to ask about and the probe hook runs. It is how a
 # probe is exercised without a change, and how garmin-mcp is restarted after its Garmin
-# login lapses (its README). Refused with `all`, for the same reason as assume_yes.
+# login lapses. Refused with `all`, for the same reason as assume_yes.
 #
 # WHAT IT WILL NOT TOUCH, and says so rather than silently skipping:
 #   ionic-traces              `up` would start it if it is stopped. Since 2026-10-25 it is

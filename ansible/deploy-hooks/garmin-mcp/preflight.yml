@@ -35,8 +35,8 @@
     garmin_source: >-
       {{ (lookup('file', control_checkout ~ '/deployments/garmin-mcp/SOURCE').splitlines()
           | reject('match', '^\s*(#|$)') | first).split() }}
-    # edge.yml has no subdomain:, so the name is the deployment's (AGENTS.md § Repo
-    # invariants: the zone is appended, never written beside it).
+    # edge.yml has no subdomain:, so the name is the deployment's; dns_zone is always
+    # appended here, never written beside it.
     garmin_url: >-
       https://{{ (lookup('file', control_checkout ~ '/deployments/garmin-mcp/edge.yml') | from_yaml).subdomain
                  | default('garmin-mcp') }}.{{ dns_zone }}
@@ -68,8 +68,8 @@
       {{ garmin_env_names.stdout_lines | select('match', '^GARMIN_(EMAIL|PASSWORD)$') | list }}.
       Delete those lines. Upstream's README says to put them there; this deployment does not
       want them: the server would silently log in with the password whenever its tokens
-      failed and write a base64 copy of the tokens beside them. The one-time login in
-      deployments/garmin-mcp/README.md prompts for both instead. Nothing was changed.
+      failed and write a base64 copy of the tokens beside them. The one-time Garmin login
+      prompts for both instead. Nothing was changed.
     success_msg: "no Garmin credentials in .env"
 
 - name: Check the image tag in compose.yaml matches SOURCE
@@ -84,8 +84,8 @@
     fail_msg: >-
       compose.yaml builds
       {{ (lookup('file', control_checkout ~ '/deployments/garmin-mcp/compose.yaml') | from_yaml).services['garmin-mcp'].image }},
-      and SOURCE pins {{ garmin_source[1][:7] }}. Bump both in one commit; the README's
-      "Bumping upstream" says how. Nothing was changed.
+      and SOURCE pins {{ garmin_source[1][:7] }}. Bump both in one commit.
+      Nothing was changed.
     success_msg: "image tag matches SOURCE ({{ garmin_source[1][:7] }})"
 
 # ── 2  what a first bring-up lacks ───────────────────────────────────────────
@@ -112,7 +112,7 @@
 
 - name: "If no bearer token: write a token into .env"
   # Generated here once, seen by nobody but the OAuth shim and claude.ai. Rotation is
-  # deleting this line (the README).
+  # deleting this line and redeploying with -e recreate=true.
   ansible.builtin.lineinfile:
     path: "{{ dep_dir }}/.env"
     regexp: '^MCP_BEARER_TOKEN='

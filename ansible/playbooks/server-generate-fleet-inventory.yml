@@ -6,12 +6,12 @@
 # This CHANGES NOTHING on any host. Every task is a read, every one is
 # `changed_when: false`, and there is no handler, no template and no copy aimed at a
 # target. The only file written is the report, on the control node. A full run then
-# commits it there and asks before pushing (the vars below, and decisions.md).
+# commits it there and asks before pushing (the vars below).
 #
 # WHY -K IS NEEDED, and why that is the design rather than a wart:
-#   `gavin` is not in the `docker` group — decisions.md, because it is root-equivalent —
-#   and NOPASSWD sudo is in roadmap.md's "Not doing". So reading the docker socket costs
-#   one password prompt per run. That is fine for a human-run inventory and it is exactly
+#   `gavin` is not in the `docker` group — it is root-equivalent — and NOPASSWD sudo is
+#   refused here. So reading the docker socket costs one password prompt per run. That is
+#   fine for a human-run inventory and it is exactly
 #   why a scheduled run of it was never simple: it would need passwordless sudo on zero
 #   and one, which this repo refuses. The scheduled read-only run from `two` (Phase 8) was
 #   dropped on 2026-10-25, no control node inside the fleet; if scheduled reports come back,
@@ -130,12 +130,11 @@
       #
       # ss(8) is iproute2, which not every host has — BusyBox provides netstat but not ss,
       # so this read can come back UNREADABLE without the fallback.
-      # netstat is the right fallback rather than a second-best one: docs/recovery.md
-      # already greps `netstat -tln` to check the ports after a reboot, so it is the tool
-      # this fleet reaches for anyway.
+      # netstat is the right fallback rather than a second-best one: it is what this fleet
+      # reaches for after a reboot.
       #
-      # Spelled as an explicit if/else, not `command -v ss && ss || netstat`: AGENTS.md
-      # records that `a && b || c` tests b's status, so a present-but-failing ss would
+      # Spelled as an explicit if/else, not `command -v ss && ss || netstat`: `a && b || c`
+      # tests b's status, so a present-but-failing ss would
       # silently fall through and the output would not say which tool answered.
       ansible.builtin.shell: |
         if command -v ss >/dev/null 2>&1; then
@@ -163,8 +162,8 @@
       # with `env_file:`, so that container's Config.Env holds a live MySQL root
       # password — and this task's output is rendered into
       # docs/fleet-inventory.md, which is COMMITTED. A dump-everything format would put
-      # those secrets in git history, where AGENTS.md's two-way scan would find them only
-      # after the fact. `{{json .}}` is the obvious simplification and it is the bug.
+      # those secrets in git history only after the fact. `{{json .}}` is the obvious
+      # simplification and it is the bug.
       #
       # Naming one more field is not the same act as widening, and .HostConfig.NetworkMode
       # is here because WITHOUT IT THE REPORT WAS WRONG. NetworkSettings.Ports is empty for
@@ -177,8 +176,8 @@
       #
       # `.Id` is last and is NOT rendered. It exists so the template can turn NetworkMode's
       # `container:<64 hex>` back into the peer's name. A container id changes on every
-      # recreate, and recreating gluetun is a routine, expected act here (port-forwarding.md
-      # — it is how you get a new forwarded port), so rendering the raw id would put a
+      # recreate, and recreating gluetun is a routine, expected act here (it is how you get
+      # a new forwarded port), so rendering the raw id would put a
       # meaningless one-line diff in a COMMITTED file every time. A generated file whose
       # diffs are usually noise stops being read, which costs more than the id ever bought.
       ansible.builtin.shell: >-
@@ -198,7 +197,7 @@
     - name: "If containerized: read the named volumes"
       # Here because a dev container's volume IS its login and its history — 22 MB of
       # transcripts in or3-dev's case — so a volume nobody has listed is a thing nobody
-      # knows they would lose. See docs/management-plane.md.
+      # knows they would lose.
       ansible.builtin.command: >-
         {{ container_cli }} volume ls --format
         '{% raw %}{{.Name}}{% endraw %}'
@@ -330,7 +329,7 @@
       when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length == 0
 
     - name: "If it changed: check the report for secret names"
-      # AGENTS.md's name-based scan, on the one file being committed. The play extracts named
+      # The name-based secret scan, on the one file being committed. The play extracts named
       # container fields and never Config.Env, so a hit means something new leaked in.
       ansible.builtin.command:
         cmd: grep -nEI 'PRIVATE_KEY|DISCORD_TOKEN|OPENVPN_PASSWORD|ROOT_PASSWORD|PBKDF2|eyJhIjoi' {{ inventory_path }}

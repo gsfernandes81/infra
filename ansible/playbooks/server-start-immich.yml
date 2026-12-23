@@ -6,7 +6,7 @@
 #     ansible-playbook playbooks/server-start-immich.yml -K
 #
 # TEMPORARY. Delete it with the Podman move, when Quadlets give Immich's containers their
-# own dependencies (docs/decisions.md § zero asks for its passphrase at boot).
+# own dependencies.
 #
 # WHY: zero boots with its array closed, so Immich's database and server start on the bare
 # mountpoints and exit, and they do not restart by themselves once the array mounts
