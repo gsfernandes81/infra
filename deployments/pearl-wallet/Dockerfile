@@ -29,5 +29,5 @@ COPY --from=fetch /out/oyster /out/prlctl /usr/local/bin/
 COPY --from=fetch --chown=65532:65532 /out/dot-oyster /home/nonroot/.oyster
 
 # The config is a read-only mount (compose.yaml), outside the volume, so the volume holds
-# only what oyster writes. `run … --create` appends to this entrypoint (README, step 1).
+# only what oyster writes. `run … --create` appends to this entrypoint.
 ENTRYPOINT ["/usr/local/bin/oyster", "--configfile=/etc/oyster/oyster.conf"]
