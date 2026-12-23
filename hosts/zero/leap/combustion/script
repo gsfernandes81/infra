@@ -1,12 +1,12 @@
 #!/bin/bash
 #
 # zero's first-boot script for Leap 16.1 Immutable, run once by Combustion from the stick
-# or card leap/make-stick builds (leap/README.md, docs/decisions.md). Reviewed like any
+# or card leap/make-stick builds. Reviewed like any
 # boot-path file; it carries no secret, and reads the carry-over from the stick. The steps
 # it shares with every Leap host are in leap/firstboot.sh; what follows is zero's own.
 #
 # No `# combustion:` line on purpose: Combustion brings up no network, so everything here
-# is offline work, and the rest is the play's (leap/README.md). That also means the Pi
+# is offline work, and the rest is the play's. That also means the Pi
 # 5's initrd, which has no driver for the chip its Ethernet sits behind, costs nothing.
 # The wired port is on DHCP until the play installs zero's static profile.
 set -euo pipefail
@@ -14,7 +14,7 @@ set -euo pipefail
 host=zero
 # gavin's uid and gid from zero's old Alpine system, kept so his files on the array stay his.
 # Syncthing's data is 1000's, an old Alpine account; no account is made for 1000 here, and
-# the container needs none (docs/decisions.md § What zero has).
+# the container needs none.
 gavin_uid=1001
 gavin_gid=1001
 
@@ -26,7 +26,7 @@ record_baseline
 # zero's own carry-over besides the common one: the Tailscale state and root's restore
 # key, so zero is the same tailnet node at the address three pulls from, and three's
 # restore line still accepts its key. No key file is carried: the array opens from a typed
-# passphrase (docs/decisions.md § zero's key file is deleted). A new host after a card's
+# passphrase. A new host after a card's
 # death (carry/NEW) has none of them, and remakes each after the play.
 if [ -e "$stick/carry/NEW" ]; then
 	check_carry "$host"
@@ -72,7 +72,7 @@ say "done; $host boots into its configured snapshot next"
 #   makes them, and while nothing is mounted there the read-only root refuses every write.
 #   Then fstab.append's entries, each appended only if that exact line is missing.
 # - snapper-immich.timer, zero's own, which takes the hourly snapshot with snapper
-#   --no-dbus, as three's snapshots are taken (docs/decisions.md § The files, snapper). Never
+#   --no-dbus, as three's snapshots are taken. Never
 #   `snapper create-config`: .snapshots is already on the array, and its numbering
 #   continues.
 # - Syncthing's sync and discovery ports in firewalld, for devices on the LAN; its GUI

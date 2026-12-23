@@ -25,13 +25,13 @@
 # The database is read by both the server and the play. The server migrates the schema on
 # its first start on a new version and the PG upgrade keeps no clean PG14 fallback (it has
 # dropped the extensions), so the redeploy play dumps the database off the array after you
-# answer y and before `up` (ansible/deploy-hooks/immich/prepare.yml, docs/recovery.md).
+# answer y and before `up` (ansible/deploy-hooks/immich/prepare.yml).
 # Keep the pre-upgrade dump copied off `zero`; the way back is a restore, not an image
 # revert.
 #
 # THE SERVER CACHE is a named volume, not upstream's `./cache:/cache` bind. That bind
 # would land in the checkout on `zero`'s SD card and inside the git tree; a named volume
-# lives in `/var/lib/docker` on the SSD on `sda2` (docs/decisions.md), is labeled by
+# lives in `/var/lib/docker` on the SSD on `sda2`, is labeled by
 # Docker, and is not in snapper's snapshots. Compose merges volumes by container path, so
 # the `/cache` entry here replaces upstream's bind while `/data` and `/etc/localtime:ro`
 # stay unmodified (tested with Compose 5.6.1).
@@ -58,7 +58,7 @@ services:
   immich-machine-learning:
     image: ghcr.io/immich-app/immich-machine-learning:v4.0.0@sha256:bf48002b2d1a0e0a63fd4c9d9f43e554fc92c3f488bcf11952f3efe33fb5ca87
     # Its re-exported models are the default from v4.0.0; the explicit v2 pin was removed
-    # once v4 was proven. docs/decisions.md has the measurements.
+    # once v4 was proven.
     deploy:
       resources:
         limits:

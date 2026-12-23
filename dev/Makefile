@@ -21,7 +21,7 @@ check-names:
 	@names=$$($(DOCKER) ps -a --filter label=com.docker.compose.project=dev --format '{{.Names}}') || exit 1; \
 	for name in $$names; do \
 	  case $$name in dev|dev-cloudflared|dev-github) ;; \
-	    *) echo "Old dev project container $$name still exists. See dev/README.md before cutover." >&2; exit 1 ;; \
+	    *) echo "Old dev project container $$name still exists. Resolve the conflict before cutover." >&2; exit 1 ;; \
 	  esac; \
 	done
 

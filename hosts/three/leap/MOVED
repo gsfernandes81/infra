@@ -2,4 +2,4 @@ three runs Leap, from its first boot on 2026-11-18, and has no Alpine copies.
 
 This file is the record that it does: bin/install-system-file, bin/check-system-drift and
 the plays read hosts/three/leap/system/ while it exists. It has no Alpine card or copies to
-go back to. docs/decisions.md § "A host's move to Leap is a file in the repo".
+go back to.

@@ -9,12 +9,12 @@
 #
 # ORDER IS BEHAVIOUR: first rule wins. A name, not 127.0.0.1, for the origin: on the
 # project network the service name is the stable address, and Docker's DNS answers it with
-# IPv4 — the `localhost` → ::1 trap in AGENTS.md is about the loopback name, not this.
+# IPv4.
 
 credentials-file: /etc/cloudflared/creds.json
 
 # The same port the host tunnels pin, inside this container's own network namespace, so
-# it collides with nothing and the healthcheck and recovery.md's probe read the same way.
+# it collides with nothing.
 metrics: 127.0.0.1:20241
 
 ingress:
