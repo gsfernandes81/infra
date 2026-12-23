@@ -8,10 +8,8 @@
   fact below used to live in prose in three places and had drifted in all three. Anything
   here that surprises you is a real difference between the repo and the fleet.
 
-  THIS FILE IS COMMITTED. Whatever the audit collects lands in git history. That is why
-  the playbook extracts eight named container fields rather than dumping inspect output:
-  Config.Env on the bot containers holds live tokens. If you widen what is gathered,
-  widen it knowing this file is the destination.
+  This report is public. Collect only the required fields from container inspection.
+  Config.Env can contain credentials.
 
   The playbook commits FULL runs itself and asks before pushing. A --limit run says
   PARTIAL RUN at the top, is never committed by it, and must not be committed over a
