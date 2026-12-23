@@ -4,15 +4,13 @@ All four hosts are in this repo now: `hosts/<host>/` carries each one's deployme
 
 ## 1. Onboard `zero` into this repo — done
 
-`hosts/zero/` carries `immich` and `syncthing` and its tracked `/etc` copies; `two` followed, with `destiny-director` and [its whole build](../hosts/two/setup/README.md). The entry stays rather than being deleted so the numbering below keeps the anchors that `README.md`, `host-setup.md`, `decisions.md` and both host READMEs link to.
+`hosts/zero/` carries `immich` and `syncthing` and its tracked `/etc` copies; `two` followed, with [its build](../hosts/two/setup/README.md), its tracked `/etc` copies and no deployment. The entry stays rather than being deleted so the numbering below keeps the anchors that `README.md`, `host-setup.md`, `decisions.md` and both host READMEs link to.
 
 ## 2. Podman on `one`
 
 **Deferred to Leap, 2026-10-25** — the owner's call; `management-plane.md` phase 13 now that `one` runs Leap. It is the Quadlet conversion in §3, with memory limits that rootless podman on OpenRC cannot enforce ([`management-plane.md`](management-plane.md) § *What rootless podman costs on OpenRC*), rather than a podman-compose conversion now and a second one at the migration. The rest of this section still holds for whenever it happens.
 
 `one` is the right guinea pig — non-critical and fully described here.
-
-**`two` got there first**, by accident of needing it: it runs rootless podman + podman-compose as `gavin`, with docker and containerd removed, for the `destiny-director` test deployment (stopped since 2026-10-25; the packaging stands). It is a much smaller sample than the torrents deployment — one bot and a Postgres, no VPN namespace sharing — but the packaging is real and verified for Alpine 3.24 `armhf` in [`hosts/two/setup/README.md`](../hosts/two/setup/README.md) step 1, including the `iptables`/netavark trap. Read that before doing this on `one`.
 
 [`recovery.md`](recovery.md)'s bring-back commands are stock `docker compose`, and this conversion rewrites them for podman.
 
@@ -56,11 +54,11 @@ The recurring problem here isn't compute, it's **being months away from a critic
   Corollary: after an *unexplained* reboot none of this can be trusted, because a landed payload lies about its own hashes. That is the point at which the honest answer is to leave the volume locked until you are physically there.
 - **Independent access path** — Tailscale or WireGuard, separate from cloudflared. Throughput will be poor (no crypto extensions, NIC shares a USB 2.0 bus) and that is irrelevant for a management shell.
 
-**Stay on Alpine.** Diskless — running from RAM with the SD card read-only, committing only via `lbu commit` — would make the box whose entire purpose is surviving others' failures immune to SD-card corruption, and that matters more than package choice on the box everything else falls back to. (This sentence used to say "hardware whose card has had a decade to wear out". The *board* is that old; the card is not — see [decisions.md](decisions.md). The case for diskless is corruption-immunity on the lifeboat, which stands on its own; it is not a race against a worn-out card.) It is **planned, not done**: `two` is a `sys` install today, and it now holds a Postgres data directory that an unsynced diskless system would lose on power loss. See [decisions.md](decisions.md); the two are not obviously compatible and that is unresolved. Only switch to Raspberry Pi OS if tang becomes its job, since Alpine cannot provide it (decisions.md § *`zero`'s encrypted volume*).
+**Stay on Alpine.** Diskless — running from RAM with the SD card read-only, committing only via `lbu commit` — would make the box whose entire purpose is surviving others' failures immune to SD-card corruption, and that matters more than package choice on the box everything else falls back to. (This sentence used to say "hardware whose card has had a decade to wear out". The *board* is that old; the card is not — see [decisions.md](decisions.md). The case for diskless is corruption-immunity on the lifeboat, which stands on its own; it is not a race against a worn-out card.) It is **planned, not done**: `two` is a `sys` install today. See [decisions.md](decisions.md). Only switch to Raspberry Pi OS if tang becomes its job, since Alpine cannot provide it (decisions.md § *`zero`'s encrypted volume*).
 
 **Do not put on it:** DNS/Pi-hole (household-critical on the oldest hardware and the most worn card, while you are unreachable), backups, a log sink (SD wear), or anything Node.js-shaped.
 
-**None of the five jobs above exists yet.** What `two` actually runs today is `cloudflared`, `crond` and `sshd`. The `destiny-director` **test** bot and its Postgres are **stopped since 2026-10-25**, files kept ([#11](https://github.com/gsfernandes81/infra/issues/11)). While it ran it was on none of the lists above and broke no letter of them, but it was not lifeboat duty either, and it cost RAM and continuous SD writes. If these jobs get built they take precedence and the bot moves — settled in [decisions.md](decisions.md) so it is not re-argued under pressure.
+**None of the five jobs above exists yet.** What `two` actually runs today is `cloudflared`, `crond` and `sshd`; it has no deployment.
 
 `zero`, `one` and `two` sit in one stack, so the console and power-cycle roles are viable for `zero` and `one` — a short UART run and one smart plug. `three` is off-site in Singapore, out of those two roles' reach; its independent way in is Tailscale and its own tunnel. (That same colocation is what breaks the tang plan; see decisions.md § *`zero`'s encrypted volume*.)
 

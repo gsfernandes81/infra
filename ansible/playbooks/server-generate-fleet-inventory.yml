@@ -159,9 +159,9 @@
       # `.Name` as an Ansible variable and the task dies before docker ever sees it.
       #
       # NEVER WIDEN THIS FORMAT STRING TO `{{json .}}`, AND NEVER ADD `.Config.Env`.
-      # Eight named fields are extracted on purpose. `ionic-traces` and `destiny-director`
-      # pass their secrets with `env_file:`, so those containers' Config.Env holds a live
-      # Discord token and a MySQL root password — and this task's output is rendered into
+      # Eight named fields are extracted on purpose. `ionic-traces` passes its secrets
+      # with `env_file:`, so that container's Config.Env holds a live MySQL root
+      # password — and this task's output is rendered into
       # docs/fleet-inventory.md, which is COMMITTED. A dump-everything format would put
       # those secrets in git history, where AGENTS.md's two-way scan would find them only
       # after the fact. `{{json .}}` is the obvious simplification and it is the bug.

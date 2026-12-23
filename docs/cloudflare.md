@@ -35,7 +35,6 @@ Snapshot; `hosts/two/system/cloudflared-config.yml` is the source of truth. Rege
 | Hostname | Origin | |
 |---|---|---|
 | `ssh-two.gsrpi.uk` | `ssh://127.0.0.1:22` | the lifeboat's own door; **behind Access**, per-client service tokens |
-| ~~`anchor-two.gsrpi.uk`~~ | ~~`http://127.0.0.1:8080`~~ | **removed 2026-08-29.** It served destiny-director's anchor bot while that was trialled on `two`; the experiment ended and nothing has listened on 8080 since. It was **502 always**, not "502 when the bot is down" — `deployments/destiny-director/compose.yaml` has its `ports:` block commented out. Its CNAME was deleted in 2i, 2026-10-25 |
 
 ## Zero's hostnames
 

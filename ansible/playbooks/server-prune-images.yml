@@ -11,7 +11,7 @@
 #
 # AN IMAGE IS KEPT, and the plan says which rule kept it, when:
 #   in use       a container was made from it, running OR stopped. A stopped container is
-#                still a deployment (ionic-traces on one, dd-mysql on zero) or a dev
+#                still a deployment (ionic-traces on one) or a dev
 #                container between sessions, and its image is its root filesystem.
 #   compose      a tracked compose file on this host names it: `docker compose config
 #                --images` for every hosts/<host>/<name> deployment. An image pulled ahead

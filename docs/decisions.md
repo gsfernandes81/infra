@@ -137,7 +137,9 @@ Phase numbers in rows written before 2026-11-20 are the old labels of `docs/mana
 
 ## `two` also runs a test bot, and what that bends
 
-`two` runs a **test** instance of the `destiny-director` Discord bot plus its Postgres, under rootless podman, deployed on demand over SSH. See [`deployments/destiny-director/`](../deployments/destiny-director/). Two things in this file bend for it, and both are scoped deliberately, because the whole point of writing them down was to stop them being re-derived loosely elsewhere.
+**⚠︎SUPERSEDED 2026-12-23: the deployment and its host setup were removed from this repo.** What follows is kept as the history of the test bot on `two`.
+
+`two` runs a **test** instance of the `destiny-director` Discord bot plus its Postgres, under rootless podman, deployed on demand over SSH. Two things in this file bend for it, and both are scoped deliberately, because the whole point of writing them down was to stop them being re-derived loosely elsewhere.
 
 > ### ⚠ SUPERSEDED, Aug 2026 — read this before the rest of the section
 >
@@ -332,7 +334,7 @@ Recorded because they're easy to repeat:
 
 **Outside the staggered autoupdate (2h), by design.** The image's entrypoint passes `--no-autoupdate`, and an in-container update would land in a layer the next recreate discards. A bump is a commit. Nothing reports a stale sidecar yet — filed in [`management-plane.md`](management-plane.md).
 
-**No `SOURCE` for a registry stack pinned by digest.** `calibre-web` builds nothing, so there is no checkout for `bin/check-sources` to compare; the image digest in `compose.yaml` *is* the record of what is deployed, and git keeps it. The URL-only `SOURCE` shape stays as narrow as `destiny-director`'s section says — that stack follows a moving tag, which this does not.
+**No `SOURCE` for a registry stack pinned by digest.** `calibre-web` builds nothing, so there is no checkout for `bin/check-sources` to compare; the image digest in `compose.yaml` *is* the record of what is deployed, and git keeps it. The URL-only `SOURCE` shape stays narrow, as `bin/check-sources`'s header says — a deployment that follows a moving image rather than a checkout.
 
 **Smaller choices made with it:** `mem_limit` on both services from day one, because `one` has 1 GB (⚠︎ "no swap" was wrong when written: `one` swaps to 768 MB of zram first and its SSD partition second, both in `/proc/swaps` on 2026-10-25 — the cap stands, for its own reason); `logging: max-size`, because the bypass path takes unauthenticated hits; the two new subvolumes in fstab by `subvol=` name rather than id, because they are made by hand after the commit and their ids are unknown until then. **Ebook conversion was left out on purpose**: it works on arm64 (linuxserver's docs say otherwise; their build says not), and if wanted it is a derived image with Calibre's hash-pinned arm64 tarball, never the `DOCKER_MODS` line, which installs at every container start.
 
@@ -1503,3 +1505,13 @@ labels, cache and safety text are [`github-actions-runners.md`](github-actions-r
   namespace). The stub simulation in `sim/actions-runners/` proves the flow on both
   architectures and two example private repos; live isolation, limits, WSL lifecycle
   and the smoke workflow remain owner-run checks in the doc.
+
+## `destiny-director` removed from `two`
+
+**Decided 2026-12-23** (the owner): the stopped `destiny-director` test deployment on
+`two` is removed from the repository, together with its host setup. The deployment
+directory, its `hosts/two/` link, the unprivileged `claude` deploy account, the
+checkout and deploy instructions and the bot-specific host notes are gone. `two`
+carries no deployment; its remaining role is the lifeboat, planned in
+[`roadmap.md`](roadmap.md) §5. The historical reasoning for the test bot stays above
+as a superseded record; Git has the deployment files.

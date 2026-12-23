@@ -45,7 +45,7 @@ netstat -tln | grep -E '2283|8384|22000'                        # all three
 
 On `zero`, recreating `immich_postgres` is fine, but losing or shadowing its mount is not: the database cluster is in `/media/immich/db`. Take a dump off the array before anything invasive ([Immich's database](#immichs-database)).
 
-**`two`:** nothing to bring back. Its one deployment, `destiny-director`, is stopped since 2026-10-25 with its files kept ([README](../README.md)).
+**`two`:** nothing to bring back. It has no deployment and runs `cloudflared`, `crond` and `sshd`.
 
 **Two things the greps do not show, by design.** The dev project publishes no port on `one` (its connector reaches SSH on the project's own network), so there is nothing of theirs to grep for. And 8384 and 22000 are Syncthing on host networking, on both boxes: they appear in `netstat` but not in `docker ps`'s ports. `one`'s Syncthing is part of the `torrents` deployment and syncs a different share from `zero`'s.
 
