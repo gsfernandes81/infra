@@ -2,9 +2,9 @@
 # Shared by the simulations in this directory; sourced, never run. Every function works in
 # the current directory, which the caller has made its own work directory.
 
-# The image under test: Leap 16.1 in its Immutable mode, the fleet's chosen OS
-# (docs/decisions.md), by default. SIM_OS=microos runs Tumbleweed's MicroOS instead, the
-# image these simulations were first written against, for comparison.
+# The image under test: Leap 16.1 in its Immutable mode, the fleet's chosen OS, by default.
+# SIM_OS=microos runs Tumbleweed's MicroOS instead, the image these simulations were first
+# written against, for comparison.
 case "${SIM_OS:-leap}" in
 leap) image_url=https://download.opensuse.org/distribution/leap/16.1/appliances/Leap-16.1-Immutable.x86_64-Base-qcow.qcow2 ;;
 microos) image_url=https://download.opensuse.org/tumbleweed/appliances/openSUSE-MicroOS.x86_64-kvm-and-xen.qcow2 ;;

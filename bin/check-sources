@@ -20,7 +20,7 @@
 # exactly one field, and that field must look like a URL. Anything else — two fields
 # whose second is not a sha, three fields, a lone sha whose URL was lost to a bad edit
 # — is still MALFORMED and still fails. A checker that shrugged at a garbled SOURCE
-# would be the wrong-reason pass docs/decisions.md ends on, dressed up as tolerance.
+# would be a wrong-reason pass, dressed up as tolerance.
 #
 # exit 0 = every pin matches   exit 1 = drift or a problem worth looking at
 set -eu

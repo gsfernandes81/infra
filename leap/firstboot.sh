@@ -1,7 +1,6 @@
 # shellcheck shell=bash
 # The steps every Leap host's first-boot script shares; sourced by
-# hosts/<host>/leap/combustion/script, never run on its own. leap/README.md says how the
-# stick is made and what each part of it holds.
+# hosts/<host>/leap/combustion/script, never run on its own.
 #
 # Combustion runs the host's script once, at first boot, inside a transactional-update
 # shell, and boots straight into the snapshot it leaves. It copies only the stick's
@@ -16,10 +15,9 @@
 # /usr/local, through the mounts below, /root and /var/log, which the shell binds, /var's
 # subvolume where install_tailscale_state writes, and the FAT boot partition. And a first
 # boot that stops before it is committed runs Combustion again at the next boot while its
-# config is still there, over a snapshot this script may have finished (leap/README.md
-# § What the November visit's first boots taught). So every step checks what it would
-# create and skips it when it is there, or refuses when what is there is not what it would
-# make, and running the script again finishes the box rather than stopping at the first
+# config is still there, over a snapshot this script may have finished. So every step checks
+# what it would create and skips it when it is there, or refuses when what is there is not
+# what it would make, and running the script again finishes the box rather than stopping at the first
 # thing it finds.
 #
 # THE SHELL MOUNTS LESS THAN IT SEEMS. transactional-update's shell binds /root, /var/log
@@ -35,8 +33,8 @@
 # and the secrets staged in /root/carry. Combustion brings up no network, so nothing here
 # downloads, installs a package or reads the clock. The rest is the play's, over ssh once
 # the box is up: packages and locks, the pinned binaries, every other tracked file, the
-# fstab entries, the units, the checkout and the network profile (leap/README.md,
-# ansible/playbooks/server-setup-leap.yml).
+# fstab entries, the units, the checkout and the network profile
+# (ansible/playbooks/server-setup-leap.yml).
 #
 # Nothing here is generated: each file it installs is a reviewed file from the repo,
 # installed at the path its own infra- header names, or a carry-over file copied verbatim.
@@ -48,8 +46,7 @@ die() { say "STOPPED: $*"; exit 1; }
 # shell binds the real /var/log into the snapshot it builds, so the log outlives a failed run,
 # whose snapshot Combustion throws away along with the initramfs's own journal. A box that
 # stops at its first boot, with no screen to hand, is read by a raw search of its card for
-# "firstboot:" (leap/README.md § What the first boot does). Found at the visit, when one's
-# first boot stopped without a trace.
+# "firstboot:". Found at the visit, when one's first boot stopped without a trace.
 mkdir -p /var/log
 exec > >(tee -a /var/log/infra-firstboot.log) 2>&1
 
@@ -63,7 +60,7 @@ mount_subvolumes() {
 	done
 }
 
-# The one-card route (make-stick --card, leap/README.md § One card): Combustion read this
+# The one-card route (make-stick --card): Combustion read this
 # config from a partition on the boot disk itself, after root. kiwi's first-boot growth of
 # root stops at that partition, so make-stick grew root's partition entry instead, and
 # root's filesystem may still be the image's size, with little room for the packages. It is
@@ -154,8 +151,7 @@ check_carry() {
 		[ -s "$stick/carry/cloudflared/$host.json" ] || die "carry/cloudflared/$host.json is missing or empty"
 	fi
 	# No host unlocks from a key file: every encrypted member waits for a typed
-	# passphrase (docs/decisions.md § zero's key file is deleted). Refuse a crypttab that
-	# names one before the stick is used.
+	# passphrase. Refuse a crypttab that names one before the stick is used.
 	if [ ! -e "$stick/carry/NEW" ] && [ -e "$stick/host/system/crypttab" ]; then
 		# shellcheck disable=SC2013  # the third field alone, a path, which has no spaces in crypttab
 		for key in $(awk '!/^[[:space:]]*(#|$)/ { print $3 }' "$stick/host/system/crypttab"); do
@@ -180,7 +176,7 @@ check_carry() {
 }
 
 # The console's way in: a password for root, which sulogin needs in emergency mode, and
-# never an ssh key for it (decisions.md § MicroOS hosts have a root password).
+# never an ssh key for it.
 set_root_password() {
 	printf 'root:%s\n' "$(cat "$stick/carry/shadow/root")" | chpasswd -e
 }
@@ -270,8 +266,8 @@ install_tailscale_state() {
 }
 
 # root's key for reading this host's backups back from three, and the known_hosts lines
-# that pin three's host key (hosts/three/leap/README.md § Restore). three accepts that
-# key alone, so a new one would lock restores out. /root is bound into this shell, so both
+# that pin three's host key. three accepts that key alone, so a new one would lock restores
+# out. /root is bound into this shell, so both
 # persist, and label_subvolumes labels them.
 install_restore_key() {
 	local d=$stick/carry/root-ssh
@@ -286,7 +282,7 @@ install_restore_key() {
 }
 
 # Named volumes cannot be restored here, with no Docker running, so their tar files wait in
-# root's home for the runbook's restore, and leave the stick that is about to be erased.
+# root's home for the restore, and leave the stick that is about to be erased.
 keep_volume_tars() {
 	local f
 	for f in "$stick"/carry/volumes/*.tar; do

@@ -11,8 +11,8 @@ docker_checks
 echo "-- the dev stack's group"
 check "devstack is gid 1001 and gavin is in it" sh -c '
 	getent group devstack | tee /dev/stderr | grep -qE "^devstack:[^:]*:1001:(.*,)?gavin(,|$)"'
-# The secrets directory dev's .env names, as the play leaves a carried one (decisions.md §
-# The dev stack runs as 1001 on every host). make-stick --new carries none.
+# The secrets directory dev's .env names, as the play leaves a carried one (the dev stack
+# runs as 1001 on every host). make-stick --new carries none.
 if [ "${EXPECT_NEW_HOST:-}" != yes ]; then
 	check "the dev stack's carried secrets are gavin's, group 1001, 0750 and 0640" sh -c '
 		d=/home/gavin/.dev-secrets; find "$d" -printf "%m %u %G %p\n" | tee /dev/stderr | grep -q " $d/" &&

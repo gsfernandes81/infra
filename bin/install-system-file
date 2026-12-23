@@ -3,10 +3,10 @@
 #
 # This does the reversible half of a change and nothing else. It writes a file, sets
 # its mode, and validates the result. It NEVER starts, stops, restarts or reloads a
-# service -- that separation is the whole safety argument. AGENTS.md already requires
-# splitting `prepare` (reversible, no restart) from `restart` (risky, needs a watched
-# rollback); this program is structurally incapable of the second half, so using it
-# cannot skip that discipline. Activating what you installed stays a human step.
+# service -- that separation is the whole safety argument. Splitting `prepare` (reversible,
+# no restart) from `restart` (risky, needs a watched rollback) is the discipline; this
+# program is structurally incapable of the second half, so using it cannot skip it.
+# Activating what you installed stays a human step.
 #
 # It also does not GENERATE anything. The bytes that land in /etc are the bytes in the
 # repo, which are the bytes you reviewed in a diff. Generating boot-path content from
@@ -144,8 +144,8 @@ def known_uuids():
     here: on `zero` it does not name the btrfs FILESYSTEM uuid, because the array is
     assembled from its bcache devices rather than from one disk carrying that
     filesystem -- so the live, mounted, working array reads as "does not resolve" on
-    the symlink test alone. That is a check failing against known-good state, which
-    AGENTS.md says to calibrate for before trusting any verdict.
+    the symlink test alone. That is a check failing against known-good state, which is why a
+    check must be calibrated before its verdict is trusted.
 
     Rejected alternatives:
       - blkid: unprivileged, `blkid -U` exits 0 with NO output for a real uuid and a
