@@ -119,7 +119,6 @@ The owner's call, 2026-10-25: the shared workspace stays a development container
 | samba (trial SMB share) | `three` | no | a Mac on `three`'s LAN |
 | torrents (gluetun + qBittorrent) | `one` | no | `/dev/net/tun`, a shared network namespace |
 | send2ereader, calibre-web, garmin-mcp | `one` | yes | habit |
-| pearl-wallet | `zero` | yes | habit |
 | ionic-traces (stopped) | none | yes | `decisions.md` § *From the management plane* |
 | Shared dev workspace | `one` | yes | habit |
 
