@@ -36,7 +36,7 @@ id backup >/dev/null 2>&1 || die "no backup user; this box was not made by three
 grep -q "^$dev" /proc/mounts && die "$dev is mounted"
 grep -q "^$dev" /proc/swaps && die "$dev is in use as swap"
 # The label is how crypttab finds the array, so two would make the unlock pick one at
-# random. A second drive is a second label and a second crypttab line (README).
+# random. A second drive is a second label and a second crypttab line.
 [ -z "$(blkid -L backup-luks || true)" ] || die "a volume labelled backup-luks exists: $(blkid -L backup-luks)"
 
 lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN "$dev"
