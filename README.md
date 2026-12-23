@@ -5,7 +5,7 @@ deployments it runs.
 
 | Host | Role |
 | --- | --- |
-| [zero](hosts/zero/) | Immich, Syncthing and Pearl Wallet |
+| [zero](hosts/zero/) | Immich and Syncthing |
 | [one](hosts/one/) | Torrents, books, Garmin and the development container |
 | [two](hosts/two/) | Lifeboat (planned) |
 | [three](hosts/three/) | Encrypted off-site backup of Immich, Syncthing and a local SMB share |

@@ -28,7 +28,7 @@ on:
       'ansible/requirements.yml', 'ansible/deploy-hooks/**', 'deployments/calibre-web/**',
       'deployments/garmin-mcp/**', 'deployments/send2ereader/**', 'deployments/torrents/**',
       'deployments/syncthing-three/**', 'deployments/immich/**', 'deployments/syncthing/**',
-      'deployments/pearl-wallet/**', '!deployments/*/README.md']
+      '!deployments/*/README.md']
   pull_request:
     paths: ['sim/microos/**', '.github/workflows/microos-sim.yml', 'leap/**', 'hosts/*/leap/**',
       'hosts/one/*', 'hosts/three/*', 'hosts/zero/*',
@@ -45,7 +45,7 @@ on:
       'ansible/requirements.yml', 'ansible/deploy-hooks/**', 'deployments/calibre-web/**',
       'deployments/garmin-mcp/**', 'deployments/send2ereader/**', 'deployments/torrents/**',
       'deployments/syncthing-three/**', 'deployments/immich/**', 'deployments/syncthing/**',
-      'deployments/pearl-wallet/**', '!deployments/*/README.md']
+      '!deployments/*/README.md']
   workflow_dispatch:
 
 permissions:

@@ -753,6 +753,8 @@ The owner's request that day: "All dev containers move into one compose. One cla
 
 ## Pearl wallet on `zero`: Oyster alone, on the light client
 
+**⚠︎SUPERSEDED 2026-12-23: the deployment was removed from this repo.** What follows is kept as the history of the wallet on `zero`.
+
 **Decided 2026-10-30**, the owner's ask: a wallet on `zero`, in a small container, to hold Pearl mining-pool payouts. A wallet only, not a miner. **Deployed 2026-10-30, owner-reported** (up, healthy, a receiving address issued): `deployments/pearl-wallet/`, whose README is the setup.
 
 - **Oyster alone, with no `pearld`.** Oyster's light client (`usespv=1`, which upstream's own `install.sh` sets) asks peers for block headers and compact filters, so `zero` keeps no chain and runs one process under a 256 MB cap. A full node would add the chain's disk and a second long-running service, for a wallet that mostly receives.
@@ -1515,3 +1517,11 @@ checkout and deploy instructions and the bot-specific host notes are gone. `two`
 carries no deployment; its remaining role is the lifeboat, planned in
 [`roadmap.md`](roadmap.md) §5. The historical reasoning for the test bot stays above
 as a superseded record; Git has the deployment files.
+
+## `pearl-wallet` removed from `zero`
+
+**Decided 2026-12-23** (the owner): the `pearl-wallet` deployment on `zero` is removed
+from the repository, together with its host link, deploy preflight hook and carried
+volume entry. The deployment directory, its `hosts/zero/` link, the preflight hook and
+`hosts/zero/leap/volumes` are gone; `zero` keeps Immich and Syncthing. What remains on
+the box is for the owner to stop and remove; Git has the deployment files.

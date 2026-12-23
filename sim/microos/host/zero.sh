@@ -3,8 +3,8 @@
 # zero's stand-ins for sim/microos/run-host.sh; sourced, never run.
 #
 # Its stick is a moved box's, with zero's own carry-over besides: the Tailscale state,
-# root's restore key with three's host key, Immich's .env and pearl-wallet's volume, and no
-# secrets directory, which make-stick refuses on zero. Its disks are built in a VM of their
+# root's restore key with three's host key and Immich's .env, and no secrets directory,
+# which make-stick refuses on zero. Its disks are built in a VM of their
 # own first (make_disks). Its array is LOCKED at every boot, as crypttab leaves it, and the
 # hooks below open it with server-unlock-arrays.yml, from the runner, before each run of the
 # box's checks; the first time, with a container waiting on the bare mountpoint, which must
@@ -49,11 +49,10 @@ tunnel_id=ce28c17c-a722-4ba1-8e46-21985337f13f
 
 # Immich and Syncthing require no name from .env; anything asked for gets a made-up value.
 standin_env() { openssl rand -hex 16; }
-# The deploy stage plans these. pearl-wallet is left out: its image is built on the box,
-# and its preflight hook refuses a volume with no wallet, which only the owner makes.
+# The deploy stage plans these.
 deployments=(immich syncthing)
 carried=()
-volumes=(pearl-wallet_wallet)
+volumes=()
 
 # The carry-over as make-stick writes it on zero, in place of run-host.sh's per-deployment
 # one: Immich's .env alone, with the paths its .env.example names, and no secrets directory;
