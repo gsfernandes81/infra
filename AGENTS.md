@@ -37,13 +37,13 @@ and secrets out of Git.
   can contain live credentials. Store sensitive backups outside the source
   directory with mode `0600`.
 
-## Verifying changes
+## Making and verifying changes
 
-- Check the working tree first. Preserve unrelated changes. Review the diff
-  and scan for secret names and actual secret values before committing.
-- Keep tracked system files directly installable with valid `infra-` headers.
-  `check-system-drift` only reports; `install-system-file` never restarts services.
-- Test checks against known-good state. Report what you verified and what
-  still needs confirmation on a host.
+- Check the working tree first. Preserve unrelated changes.
+- Consider how existing installations reach the proposed configuration.
+  Identify migration, downtime, data loss and recovery implications.
+- Verify that checks distinguish success from failure. Where practical,
+  demonstrate both outcomes and confirm failures occur for the expected reason.
+- Review the diff and run relevant automated checks before committing.
 - Hosts track `main`. Never rewrite its history, force-push or reset a
-  diverged host checkout. Avoid blanket worktree pruning across bind mounts.
+  diverged host checkout.
