@@ -7,7 +7,7 @@ deployments it runs.
 | --- | --- |
 | [zero](hosts/zero/) | Immich, Syncthing and Pearl Wallet |
 | [one](hosts/one/) | Torrents, books, Garmin and the development container |
-| [two](hosts/two/) | Lifeboat (planned) |
+| [two](hosts/two/) | No deployments |
 | [three](hosts/three/) | Encrypted off-site backup of Immich, Syncthing and a local SMB share |
 
 `zero`, `one` and `three` run Docker Compose on openSUSE Leap Immutable.

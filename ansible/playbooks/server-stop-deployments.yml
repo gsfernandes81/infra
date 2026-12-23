@@ -38,7 +38,7 @@
 #
 # WHAT IT WILL NOT TOUCH, and prints rather than silently skipping:
 #   a deployment not linked from hosts/   ionic-traces since 2026-10-25: never found
-#   a host outside `containerized`        `two`, whose podman is rootless under another account
+#   a host outside `containerized`        `two` has no deployments
 #   containers in no deployment found     listed as "left running", never stopped
 
 - name: Check the inventory is loaded
