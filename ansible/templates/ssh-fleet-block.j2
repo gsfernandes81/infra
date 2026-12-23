@@ -2,7 +2,7 @@
    where an em dash or a box-drawing rule becomes several characters of something else.
    The play refuses this file otherwise. A Jinja comment, so it renders to nothing. #}
 # The fleet. GENERATED: edit ansible/templates/ssh-fleet-block.j2 and re-run
-# playbooks/client-home-ssh-config.yml, not this. Reasoning: docs/ssh-clients.md
+# playbooks/client-home-ssh-config.yml, not this.
 #
 #   <host>                        the default path: today the same entry as <host>-cf
 #   <host>-cf                     via that box's own cloudflared tunnel
@@ -107,7 +107,7 @@ Host {{ h }}-ts
 # while parsing, so the forward exists before s24 is dialled. No phone attached means adb
 # exits non-zero, the block does not apply, and you get a plain connection refused.
 #
-# Not rendered for WSL or the phone, and that is not an oversight - docs/ssh-clients.md.
+# Not rendered for WSL or the phone, and that is not an oversight.
 Match host s24 exec "adb forward tcp:8022 tcp:8022"
   ConnectTimeout 10
 

@@ -8,7 +8,7 @@
 # `cf_token`, for the importing play's Authorization headers, and stops the play on every
 # other outcome. One copy, because the previous arrangement — three prompts, each
 # describing a different permission list, checked against nothing — is what drift between
-# copies looks like (docs/decisions.md, 2026-10-04).
+# copies looks like.
 #
 # WHERE THE TOKEN COMES FROM: the file group_vars/all.yml names, ~/.config/cloudflare/
 # api-token on the machine running the play, mode 600. Never the command line, never a
@@ -88,8 +88,8 @@
 # are otherwise indistinguishable: a token string that is wrong, expired, not yet active
 # or account-owned rather than user-owned, versus a valid token missing a permission.
 #
-# failed_when: false + print the body + assert — the pattern AGENTS.md records for a
-# no_log call that can be refused. The body is the only thing that names the cause; the
+# failed_when: false + print the body + assert, the pattern for a no_log call that can
+# be refused. The body is the only thing that names the cause; the
 # invocation is never printed, because that is where the Authorization header is.
 - name: Read Cloudflare's verdict on the API token
   ansible.builtin.uri:

@@ -5,13 +5,11 @@
 #
 # Sized before committing to them, 2026-08-21, from Galaxy's API rather than by
 # downloading: ansible.posix 0.16 MiB, community.general 2.70 MiB, community.docker
-# 0.57 MiB — 3.43 MiB in total over the phone's metered radio. Record it in or3's
-# docs/data-ledger.md when installed.
+# 0.57 MiB — 3.43 MiB in total over the phone's metered radio.
 collections:
-  # authorized_key and sysctl. authorized_key earns its place on decisions.md's own
-  # reasoning: "append-never-rewrite for authorized_keys (which is right, because a
-  # botched rewrite on a tunnel-only box is unrecoverable)". It manages one key
-  # idempotently; hand-rolling that with lineinfile is precisely the botched rewrite,
+  # authorized_key and sysctl. authorized_key earns its place: append-never-rewrite for
+  # authorized_keys (a botched rewrite on a tunnel-only box is unrecoverable), managing one
+  # key idempotently; hand-rolling that with lineinfile is precisely the botched rewrite,
   # on precisely the box where it cannot be undone.
   - name: ansible.posix
     version: ">=2.2.2"
@@ -21,8 +19,7 @@ collections:
     version: ">=13.3.0"
 
   # docker_compose_v2: what replaced bin/compose at Phase 3. docker_container_info is not
-  # used: it needs the Docker SDK on the target (ansible/README.md says why).
-  # See docs/management-plane.md.
+  # used: it needs the Docker SDK on the target.
   - name: community.docker
     version: ">=5.2.2"
 

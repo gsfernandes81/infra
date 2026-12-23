@@ -1,6 +1,6 @@
 ---
 # CREATE A HOST'S OWN TUNNEL, for a host that has none: `three`, first, at the November 2026
-# visit (docs/decisions.md). One host per run:
+# visit. One host per run:
 #
 #     cd ansible
 #     ansible-playbook playbooks/server-create-host-tunnel.yml -e target=three -K --check
@@ -56,7 +56,7 @@
           Name the host: -e target=<host>, one that is in the inventory. Nothing has been
           created.
         # | default: both messages render before the test, so a bare {{ target }} here would
-        # crash on the very case this task exists to catch (AGENTS.md § Shell traps).
+        # crash on the very case this task exists to catch.
         success_msg: "target: {{ target | default('?') }}"
 
 - name: Create a host's first tunnel

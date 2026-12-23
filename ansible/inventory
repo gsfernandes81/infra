@@ -17,7 +17,7 @@ two
 three
 
 # Hosts that run containers, and are therefore worth auditing for them. `two` is absent
-# on purpose: its one deployment is leaving (see docs/management-plane.md), its podman is
+# on purpose: its one deployment is leaving, its podman is
 # rootless under a different account, and auditing it for containers would mean reaching
 # that account. It stays in [fleet] and reports OS facts like the others.
 [containerized]
@@ -26,8 +26,8 @@ one
 three
 
 # Hosts that run openSUSE Leap, which server-setup-leap.yml sets up from leap/packages and
-# group_vars/leap.yml, the locks and units every Leap Pi carries. `zero` joined at its move
-# (docs/decisions.md), in the same commit as its hosts/zero/leap/MOVED.
+# group_vars/leap.yml, the locks and units every Leap Pi carries. `zero` joined at its move,
+# in the same commit as its hosts/zero/leap/MOVED.
 [leap]
 zero
 one

@@ -8,8 +8,7 @@
 # READ, COMPARE, WRITE ONLY WHAT DIFFERS. The application and its policy are each read and
 # compared with what this file sets, and written only when a field it sets differs, so a
 # converged run writes nothing and reports nothing changed. Until 2026-11-19 both were PUT
-# on every run and always reported changed; docs/decisions.md § "Sidecar, not baked-in"
-# has the row on why that changed.
+# on every run and always reported changed.
 #
 # The compare is a SUBSET compare: only the fields below, never the whole object, because
 # Cloudflare adds its own ids, timestamps and defaults to what it returns. It is exact on
@@ -41,8 +40,8 @@
 # (enable_binding_cookie, say) survives a run that writes nothing; a write still PUTs the
 # application whole.
 #
-# Every write follows AGENTS.md § Verifying changes for a no_log call that can be refused:
-# failed_when: false, print Cloudflare's errors, assert. The assert reads `success` as well
+# Every write follows the no_log pattern for a call that can be refused: failed_when: false,
+# print Cloudflare's errors, assert. The assert reads `success` as well
 # as the status, because Cloudflare answers 200 with success:false. After an application
 # write the application is READ BACK and compared again: a field this file sends that still
 # differs stops the run; a field Cloudflare leaves out of its answer, which cannot be

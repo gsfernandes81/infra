@@ -1,12 +1,11 @@
 ---
 # calibre-web's checks after a redeploy, included by playbooks/_deploy-compose-one.yml once
-# every container is up. Both are things deployments/calibre-web/README.md used to ask a
-# person to check by hand.
+# every container is up. Both used to be checked by hand.
 
 - name: Run kepubify through the link, as the container sees it
   # Proves the link resolves inside the container and the binary runs there. It does not
   # prove Calibre-Web's own setting points at /config/kepubify: that is the one browser step
-  # left (README step 6), kept in the app's database.
+  # left, kept in the app's database.
   ansible.builtin.command:
     argv: [docker, exec, calibre-web, /config/kepubify/kepubify-linux-64bit, --version]
   register: cw_kepubify

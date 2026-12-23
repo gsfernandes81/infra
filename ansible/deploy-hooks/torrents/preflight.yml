@@ -1,8 +1,8 @@
 ---
 # torrents' check before the plan, included by playbooks/_deploy-compose-one.yml. It records
 # the port qBittorrent is configured with NOW, so probe.yml can tell a redeploy that got a
-# new forwarded port from one that did not (docs/port-forwarding.md § 3). Read-only, and run
-# under --check and for a declined change too, which costs nothing.
+# new forwarded port from one that did not. Read-only, and run under --check and for a
+# declined change too, which costs nothing.
 #
 # The config directory is the host side of the volume that compose.yaml maps to /config, read
 # from compose.yaml so the path is written once. The lookahead has no capture group on
