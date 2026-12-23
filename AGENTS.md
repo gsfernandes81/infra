@@ -15,6 +15,15 @@ and secrets out of Git.
 - Use GitHub Issues for deferred work, leads and ideas. Confirm scope with
   the owner before filing or acting on them. Keep no separate agent notes.
 
+## Fleet state
+
+- Issues and branches describe proposals. Configuration on `main` describes
+  the desired state. A commit alone does not prove deployment.
+- Generated reports show what was observed when collected. Ask the owner
+  for a fresh check only when the answer could change how you proceed.
+- Flag unexpected differences and suggest options. The owner decides how
+  to resolve them.
+
 ## Privileged commands
 
 - Work locally. The development container has no route to the fleet.
