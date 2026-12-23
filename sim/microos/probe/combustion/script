@@ -1,7 +1,7 @@
 #!/bin/bash
 # combustion: network
 #
-# First-boot script for the CI probe VM only (sim/microos/README.md). It is NOT a host's
+# First-boot script for the CI probe VM only. It is NOT a host's
 # first-boot script: the hosts' own live under hosts/<host>/ and carry no CI key.
 #
 # Combustion runs this once, inside a transactional-update shell, from the "combustion"

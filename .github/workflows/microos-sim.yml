@@ -1,6 +1,6 @@
 name: microos-sim
 
-# The simulations for the fleet's Leap 16.1 Immutable hosts (docs/decisions.md): boot
+# The simulations for the fleet's Leap 16.1 Immutable hosts: boot
 # openSUSE Leap 16.1 in its Immutable mode under KVM with a Combustion config, install what a
 # fleet host would carry, and report what the hosts depend on (SELinux and bind mounts into
 # /media, Docker and its compose plugin, the default reboot policy, bcache's udev rule,
@@ -9,7 +9,7 @@ name: microos-sim
 #
 # WHAT IT CANNOT CHECK, so nobody reads a green run as more: the Pi itself (this is x86_64
 # under KVM; the aarch64 job only asks the package repositories), USB bridges, real disks
-# and Cloudflare. sim/microos/README.md says more.
+# and Cloudflare.
 
 on:
   push:
@@ -238,7 +238,7 @@ jobs:
           if-no-files-found: warn
 
   host:
-    # Each Leap host set up as the routine sets up a Pi (leap/README.md): its real
+    # Each Leap host set up as the routine sets up a Pi: its real
     # first-boot script (hosts/<host>/leap/combustion/script), booted offline from a stick
     # laid out as leap/make-stick lays it out, with stand-ins for the carry-over and the
     # host's disks; then server-setup-leap.yml from the runner as the control node. Then its

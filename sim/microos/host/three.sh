@@ -69,7 +69,7 @@ disk_args=(
 
 luks_password=$(openssl rand -hex 12)
 
-# The unlock, exactly as hosts/three/leap/README.md § Unlocking gives it, typed at a
+# The unlock, exactly as hosts/three/leap/README.md gives it, typed at a
 # terminal: unlock.py answers sudo's prompt and then systemd's.
 sim_unlock() {
 	if SIM_SUDO_PW=$password SIM_LUKS_PW=$luks_password python3 -I "$here/host/unlock.py" \
@@ -111,8 +111,8 @@ DIAG
 sim_after_setup() {
 	local dev
 	echo "===== three's tunnel, as server-create-host-tunnel.yml and install-system-file leave it"
-	# Stand-in credentials, and a config in the shape of every host's, then the start the
-	# README gives once the config is in place.
+	# Stand-in credentials, and a config in the shape of every host's, then the start
+	# cloudflared gets once the config is in place.
 	if ! { printf '%s\n' "$password"; cat <<TUNNEL; } | ssh_as gavin@127.0.0.1 "sudo -S -p '' bash -s" 2>&1 | sed 's/^/    /'; then
 set -e
 install -d -m 755 /etc/cloudflared
@@ -169,7 +169,7 @@ TUNNEL
 # nothing answers. Four runs: --check; the array's passphrase and a wrong one for simextra;
 # Enter alone for simextra with the array already open; both passphrases after the README's
 # lock command, where simextra2 must open from systemd's cache. simextra goes again
-# afterwards, and the box is left as the README leaves it.
+# afterwards, and the box is left as the tracked files leave it.
 simextra_password=$(openssl rand -hex 12)
 unlock_inv=$repo/ansible/inventory.sim-unlock
 unlock_vars=$PWD/unlock-become.yml
@@ -358,7 +358,7 @@ INV
 		p=\$(mktemp); printf '%s\n' '$luks_password' '$simextra_password' > \"\$p\"
 		journalctl -b --no-pager | grep -qFf \"\$p\"; r=\$?; rm -f \"\$p\"; [ \"\$r\" = 1 ]"
 
-	# simextra goes, and crypttab and fstab are put back as the README leaves them.
+	# simextra goes, and crypttab and fstab are put back as the tracked files leave them.
 	box_check "simextra is removed and crypttab and fstab put back" '
 		systemctl stop var-simextra.mount systemd-cryptsetup@simextra1.service systemd-cryptsetup@simextra2.service
 		cp -a /root/crypttab.sim /etc/crypttab && cp -a /root/fstab.sim /etc/fstab && rm /root/crypttab.sim /root/fstab.sim
