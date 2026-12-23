@@ -269,6 +269,9 @@
       ansible.builtin.reboot:
         msg: server-update-leap.yml is rebooting this box
         reboot_timeout: 900
+        # SSH can answer during early boot. Let the checks below diagnose failed
+        # units once startup settles, even if systemd reports a degraded boot.
+        test_command: systemctl is-system-running | grep -xE 'running|degraded|maintenance'
       become: true
 
     # ── after the reboot: read everything, report, then judge ────────────────
