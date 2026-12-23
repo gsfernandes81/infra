@@ -549,7 +549,7 @@ if [ -n "$new" ]; then
 		echo "    - a new tunnel: server-create-host-tunnel.yml"
 	fi
 	echo "    - the tailnet join: remove the old node in the admin console, give its address to the new one"
-	echo "    - each deployment's secrets, from where docs/decisions.md § Secrets wait says"
+	echo "    - each deployment's secrets, from your backups or the provider"
 fi
 if [ -n "$card" ]; then
 	echo "make-stick: once $host is proven, discard $target, delete it and grow ROOT into its space (leap/README.md § One card)."
