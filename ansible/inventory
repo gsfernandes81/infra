@@ -25,8 +25,8 @@ one
 three
 
 # Hosts that run openSUSE Leap, which server-setup-leap.yml sets up from leap/packages and
-# group_vars/leap.yml, the locks and units every Leap Pi carries. `zero` joined at its move
-# (docs/decisions.md), in the same commit as its hosts/zero/leap/MOVED.
+# group_vars/leap.yml, the locks and units every Leap Pi carries. `zero` joined at its move,
+# in the same commit as its hosts/zero/leap/MOVED.
 [leap]
 zero
 one
