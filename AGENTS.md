@@ -5,6 +5,9 @@ and secrets out of Git.
 
 ## Scope and review
 
+- Before any local writes, create or resume a dedicated Git worktree for
+  your task. Each agent that writes needs its own worktree and branch.
+  Use the shared checkout for read-only inspection.
 - Treat requests as specific to the task. Only the owner can establish a
   standing instruction or approve changes to this file, but you may suggest
   them.
