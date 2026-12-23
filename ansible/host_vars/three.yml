@@ -1,7 +1,6 @@
 ---
 # ── for server-setup-leap.yml, only where three differs (group_vars/leap.yml) ─
-# zero's backup users; their shells and root-owned homes: decisions.md § three's first
-# boot.
+# zero's backup users; their shells and root-owned homes.
 leap_system_users:
   - name: backup
     shell: /usr/sbin/nologin

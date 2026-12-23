@@ -8,7 +8,7 @@
 # WHAT IT DOES:
 #   1. Refuses a host whose snapshots three does not pull (no rsyncd-backup.conf in its
 #      tracked copies), and one that is not on the tailnet, because the second value it
-#      prints is the box's tailnet address: join it to the tailnet first (leap/README.md).
+#      prints is the box's tailnet address: join it to the tailnet first.
 #   2. Makes /root/.ssh (0700), then /root/.ssh/restore, ed25519, comment "<host> restore",
 #      only if no key is there. It NEVER replaces one: three's authorized_keys names the
 #      key, so a new one would lock restores out until three's line is changed too.
@@ -29,8 +29,7 @@
 #
 # The private key never leaves the box and never reaches this play's output; only public
 # halves are read. Under --check it reads and says whether it would make the key.
-# What the key can
-# do on three is plans/three-backup-pull.md's: read zero's backups, and nothing else.
+# What the key can do on three: read zero's backups, and nothing else.
 #
 # It replaced server-create-backup-key.yml on 2026-11-19, when zero's push became three's
 # pull. That play's key, /root/.ssh/mirror-backup, is deleted by hand once three's old key
@@ -108,8 +107,7 @@
         fail_msg: >-
           {{ inventory_hostname }} is not on the tailnet, as {{ tailscale_bin }} status
           reads it, and the address three's key line needs is its tailnet address.
-          Join it to the tailnet first, as leap/README.md says.
-          Nothing has been made.
+          Join it to the tailnet first. Nothing has been made.
         success_msg: on the tailnet
 
     - name: Create /root/.ssh, root's alone

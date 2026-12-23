@@ -27,8 +27,7 @@
 # only what the pin moved.
 #
 # It reaches no host in the fleet and changes nothing outside this client. It refuses an
-# ~/.emacs.d it did not make, and an ~/.emacs file, rather than move them. What the config
-# does is clients/emacs/README.md.
+# ~/.emacs.d it did not make, and an ~/.emacs file, rather than move them.
 #
 # NO NEW COLLECTIONS: ansible.builtin, and community.general for pacman, which
 # requirements.yml already lists.

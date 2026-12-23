@@ -31,9 +31,8 @@
 #                                       host is READ FROM IT — exactly one must exist — so
 #                                       there is no -e target to disagree with it.
 #   group_vars/all.yml dns_zone         the hostname is <name>.<dns_zone>, never written
-#                                       beside the deployment name
-#                                       (AGENTS.md § Repo invariants). The one exception
-#                                       is edge.yml's `subdomain:`, for a public name in
+#                                       beside the deployment name. The one exception is
+#                                       edge.yml's `subdomain:`, for a public name in
 #                                       use before its deployment had a tunnel (bookit,
 #                                       for send2ereader). It replaces <name> only; the
 #                                       zone is still appended here.
@@ -72,7 +71,8 @@
 # differs from what that file sets, and reads the policies back on every run (its header
 # says why).
 #
-# The reasoning for all of it is docs/decisions.md § "Sidecar, not baked-in".
+# Each deployment gets its own tunnel, never the host's: two connectors on one tunnel split
+# requests at random.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: _assert-inventory.yml
@@ -234,7 +234,7 @@
     # one-time PIN would be friction with nothing bought.
     cf_session_duration: 168h
     # The known-good Access application the probe calibrates against before it trusts its
-    # own verdict (AGENTS.md § Verifying changes). It has to be a hostname that IS behind
+    # own verdict. It has to be a hostname that IS behind
     # an Access login and whose origin is irrelevant, because Access answers first.
     access_calibration_hostname: "torrents.{{ dns_zone }}"
     # Twelve tries ten seconds apart: a CNAME or an application made seconds ago can take
@@ -707,5 +707,5 @@
           - "access    {{ 'login for the addresses in ' ~ cf_access_emails_file if deployment_edge.access == 'browser' else 'NONE — the deployment is its own gate' }}"
           - "{{ ('bypass    ' ~ deployment_edge.bypass_path ~ ' — no login') if deployment_edge.bypass_path is defined else '' }}"
           - ""
-          - "Next: start it — deployments/{{ deployment }}/README.md."
+          - "Next: start it — ansible-playbook playbooks/server-deploy-compose.yml -e deployment={{ deployment }} -K"
       changed_when: true

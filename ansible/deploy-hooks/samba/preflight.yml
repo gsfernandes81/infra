@@ -6,7 +6,7 @@
 # /media/backup/samba is a btrfs subvolume. Docker makes a missing bind-mount source as a
 # plain root-owned directory, so an `up` before the owner makes the subvolume would put the
 # share's data loose in the array's top level, where deleting it later is an `rm -rf` and
-# not a `btrfs subvolume delete`. The subvolume is made by hand (deployments/samba/README.md).
+# not a `btrfs subvolume delete`. The subvolume is made by hand.
 # A locked array fails this too: /media/backup is then an empty directory on the root.
 
 - name: Read whether /media/backup/samba is a subvolume
@@ -26,6 +26,6 @@
     fail_msg: >-
       /media/backup/samba on {{ dep.host }} is not a btrfs subvolume
       ({{ samba_subvol.stderr | default('') | trim }}). If the array is locked, unlock it
-      first (server-unlock-arrays.yml). Otherwise make the subvolume by hand,
-      deployments/samba/README.md, step 1. Nothing was started.
+      first (server-unlock-arrays.yml). Check the mount and any existing directory
+      before creating the subvolume with owner 1000:1000. Nothing was started.
     success_msg: "/media/backup/samba is a subvolume"

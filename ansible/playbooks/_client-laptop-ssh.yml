@@ -7,8 +7,7 @@
 # address on it, by IP or mDNS name, can be taken by anyone who knocks the laptop off.
 # ssh checks the laptop's host key before it sends anything, so an impostor gets a
 # refused connection and no prompt, no API key, no login. llama-server listens on the
-# laptop's 127.0.0.1 only and is never exposed to the LAN. docs/ssh-clients.md § The
-# laptop has the reasoning and the laptop's side.
+# laptop's 127.0.0.1 only and is never exposed to the LAN.
 #
 # THE HOST KEY IS PINNED HERE, in its own known-hosts file, rather than learned on first
 # connect: on this LAN the first answer could be the impostor. It is the laptop's public
@@ -46,7 +45,7 @@
     ssh_config: "{{ home }}/.ssh/config"
 
     # The laptop: Windows' own OpenSSH server, keys only, the client's key restricted to
-    # this one forward (docs/ssh-clients.md § The laptop).
+    # this one forward.
     laptop_alias: g14
     # An address, not G14-GS.local: whether Termux resolves .local names is unproven.
     # A different address for one run is `ssh -o HostName=<ip> g14`; a new default is

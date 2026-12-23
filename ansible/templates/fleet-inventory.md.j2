@@ -52,7 +52,7 @@ None.
 {# NetworkMode names a peer by container ID, and an ID is not a name and not stable —
    it changes on every recreate. So build the host's own id -> name map first and render
    the name, or this file gains a meaningless one-line diff every time gluetun is
-   recreated, which port-forwarding.md says is routine. #}
+   recreated, which is routine. #}
 {% set id2name = {} %}
 {% for line in h.audit_containers.stdout_lines %}
 {% set g = line.split('|') %}

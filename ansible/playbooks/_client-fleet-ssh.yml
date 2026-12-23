@@ -26,10 +26,8 @@
 # path to a local file, for pasting — one source of truth for the host list either way.
 #
 #
-# THE REASONING BEHIND THE ALIASES THIS WRITES IS docs/ssh-clients.md. It moved there on
-# 2026-08-28: it had been inline in the templates, which meant a client's ssh config
-# carried the dev-container explanation once PER CONTAINER — 484 lines to say 130 lines
-# of configuration. The blocks now keep what you need mid-rescue; the doc keeps the rest.
+# THE BLOCKS KEEP ONLY WHAT YOU NEED MID-RESCUE. Background belongs in comments here,
+# not repeated throughout the generated ssh config.
 #
 # EACH BOX HAS TWO NAMED WAYS IN AND A DEFAULT: <box>-cf through its tunnel, <box>-ts over
 # the tailnet to the address in group_vars/all.yml (tailnet_addresses; a box with none gets
@@ -186,7 +184,7 @@
           The laptop's copy of this block is read and edited under a Windows codepage,
           where an em dash or a box-drawing rule turns into several characters of
           something else, and in the .cmd wrapper into a command. Use -, --, or a row of -
-          instead (docs/ssh-clients.md).
+          instead.
         quiet: true
       loop:
         - ssh-fleet-block.j2
@@ -195,7 +193,7 @@
 
     # Before anything is written. A typo in a box's name would be a -ts alias silently
     # missing; anything but a literal tailnet address would be a name, which ssh resolves
-    # first to ::1 or through DNS (AGENTS.md § Landmines), or an entry ssh misreads.
+    # first to ::1 or through DNS, or an entry ssh misreads.
     - name: Check each tailnet address is a literal in 100.64/10
       ansible.builtin.assert:
         that:
