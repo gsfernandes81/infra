@@ -9,8 +9,7 @@
 # E-Book Converter" as /usr/bin/kepubify fails with "Kepubify binary not found". A DIRECTORY
 # is checked differently: it is searched for those names with no real-name test, so a symlink
 # of the right name inside a directory is accepted, and follows the image's own binary when
-# the image changes. The setting in Calibre-Web is then that directory, /config/kepubify
-# (deployments/calibre-web/README.md, step 6).
+# the image changes. Set Calibre-Web's Kepubify path to /config/kepubify.
 #
 # The link lives on the config volume, so it survives a recreate; this hook makes it again
 # on every redeploy and after a rebuilt volume. It points at a path that exists only inside

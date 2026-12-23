@@ -31,9 +31,9 @@
 # ON SYSTEMD THE UNLOCK IS systemd's OWN. The play starts systemd-cryptsetup@<name>.service,
 # as the manual unlock does, and answers the passphrase request that unit makes, through
 # systemd-reply-password, which reads the passphrase on stdin. So every option in
-# /etc/crypttab applies, and the unit is active afterwards: the lock command in
-# hosts/three/leap/README.md, the mount's dependants and the PartOf= on Docker behave
-# exactly as after the owner's own unlock. With crypttab's default password cache, the
+# /etc/crypttab applies, and the unit is active afterwards: locking it again, the mount's
+# dependants and the PartOf= on Docker behave exactly as after the owner's own unlock. With
+# crypttab's default password cache, the
 # second member of an array finds the passphrase the first was given and asks nothing; the
 # play gives every member the same passphrase anyway, so a member that does ask is answered
 # with it. A second request from the same process after the answer means the passphrase was

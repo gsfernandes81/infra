@@ -6,7 +6,7 @@
 
 - name: Note where send2ereader is served
   # edge.yml's `subdomain:` replaces the deployment's name in its hostname (bookit), and the
-  # zone is appended here, never written beside it (AGENTS.md § Repo invariants).
+  # zone is appended here, never written beside it.
   ansible.builtin.set_fact:
     s2e_url: >-
       https://{{ (lookup('file', control_checkout ~ '/deployments/send2ereader/edge.yml') | from_yaml).subdomain
@@ -94,9 +94,8 @@
 
 - name: Read the send2ereader container's published ports
   # docker inspect, not community.docker.docker_container_info: that module needs the Python
-  # Docker SDK and requests on the target, which `one` does not have (ansible/README.md
-  # § "Where prefer the standard tool loses"). The {% raw %} guard keeps Jinja off Docker's
-  # own Go template.
+  # Docker SDK and requests on the target, which `one` does not have. The {% raw %} guard
+  # keeps Jinja off Docker's own Go template.
   ansible.builtin.command:
     argv: [docker, inspect, --format, "{% raw %}{{json .HostConfig.PortBindings}}{% endraw %}", send2ereader]
   register: s2e_ports

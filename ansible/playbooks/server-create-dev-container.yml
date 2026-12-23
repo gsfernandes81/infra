@@ -13,7 +13,7 @@
 #
 # No -K: nothing here needs root. It needs the Cloudflare API token, read from
 # ~/.config/cloudflare/api-token on this machine; if that is missing it prints how to mint
-# one and stops — ansible/README.md § "The Cloudflare API token".
+# one and stops.
 #
 # The or3-dev name shares dev's tunnel for the vessel forward (via_dev=true).
 #
