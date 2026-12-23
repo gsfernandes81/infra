@@ -94,16 +94,17 @@ make_sysroot() { # <dir> <os-release-lines> <wsl:yes|no> <systemd:yes|no> <cgrou
 	mkdir -p "$d/etc" "$d/proc/self" "$d/proc/sys/kernel" "$d/proc/sys/user" "$d/sys/fs/cgroup" "$d/run/systemd/system" "$d/etc"
 	printf '%b\n' "$osr" > "$d/etc/os-release"
 	printf '0::/init.scope\n' > "$d/proc/self/cgroup"
-	local cpu siblings
-	for cpu in 0 1 2 3; do
+	local cpu siblings threads=4
+	if [ "$wsl" = yes ]; then threads=16; fi
+	for ((cpu=0; cpu<threads; cpu++)); do
 		printf 'cpu%s 0 0 0 0\n' "$cpu" >> "$d/proc/stat"
 		mkdir -p "$d/sys/devices/system/cpu/cpu$cpu/topology"
 		siblings=$cpu
-		if [ "$wsl" = yes ]; then siblings="$((cpu % 2)),$((cpu % 2 + 2))"; fi
+		if [ "$wsl" = yes ]; then siblings="$((cpu % 8)),$((cpu % 8 + 8))"; fi
 		printf '%s\n' "$siblings" > "$d/sys/devices/system/cpu/cpu$cpu/topology/core_cpus_list"
 	done
 	if [ "$wsl" = yes ]; then
-		printf 'MemTotal: 8388608 kB\n' > "$d/proc/meminfo"
+		printf 'MemTotal: 16777216 kB\n' > "$d/proc/meminfo"
 		mkdir -p "$d/proc/sys/fs/binfmt_misc"
 		: > "$d/proc/sys/fs/binfmt_misc/WSLInterop"
 		printf 'Linux version 6.6.0-microsoft-standard-WSL2\n' > "$d/proc/version"
@@ -139,9 +140,25 @@ import runpy
 import sys
 
 runner = runpy.run_path(sys.argv[1])
+
+def quota(percent, cpus, ceiling="auto"):
+    return runner["runner_cpu_quota"]({"cpu_percent": percent, "cpu_quota": ceiling}, cpus)
+
+assert quota(50, 1) == "50%"
+assert quota("50", 3) == "150%"
+assert quota(25, 16) == "400%"
+assert quota(50, 16, "150%") == "150%"
+assert quota(50, 4, "400%") == "200%"
+for args in [(0, 4), (101, 4), ("50%", 4), (50, 4, "0%")]:
+    try:
+        quota(*args)
+    except runner["Fail"]:
+        continue
+    raise AssertionError(args)
+
 def budget(percent, per_core, ceiling="auto"):
-    limits = {"memory_percent": percent, "memory_per_core_mb": per_core}
-    return runner["runner_memory_max"]({"limits": limits, "sysroot": sys.argv[2]}, ceiling)
+    limits = {"memory_percent": percent, "memory_per_core_mb": per_core, "memory_max": ceiling}
+    return runner["runner_memory_max"]({"limits": limits, "sysroot": sys.argv[2]}, 4)
 
 assert budget("33", 512) == "337M"
 assert budget(50, "64") == "256M"
@@ -154,8 +171,8 @@ for args in [(0, 512), (101, 512), (50, -1), (50, 0.5), (50, 512, "invalid")]:
         continue
     raise AssertionError(args)
 PY
-then pass "memory settings bound the shared slice and reject invalid values"
-else fail "memory budget calculation"; fi
+then pass "CPU and memory settings bound the shared slice and reject invalid values"
+else fail "CPU and memory budget calculation"; fi
 
 # ── fakebin ─────────────────────────────────────────────────────────────────
 fakebin="$work/fakebin"
@@ -212,7 +229,6 @@ common_args=(
 	-e actions_runner_state_size_mb=4
 	-e actions_runner_work_size_mb=16
 	-e actions_runner_log_size_mb=4
-	-e actions_runner_cpu_quota=150%
 	-e actions_runner_tasks_max=256
 	-e actions_runner_stub=true
 	-e actions_runner_become=false
@@ -604,7 +620,7 @@ labels_one=$(repo_runner acme/private-a compute-one-101 | python3 -I -c 'import 
 [ -e "$one_libexec" ] && [ -e "$one_systemd/infra-actions-runners.service" ] && [ -e "$one_systemd/actions-runners.slice" ] \
 	&& pass "tracked support files installed" || fail "support files missing"
 [ "$(var "$one_sim" 'f["properties"]["actions-runners.slice"]["MemoryMax"]')" = 512M ] \
-	&& [ "$(var "$one_sim" 'f["properties"]["actions-runners.slice"]["CPUQuota"]')" = 150% ] \
+	&& [ "$(var "$one_sim" 'f["properties"]["actions-runners.slice"]["CPUQuota"]')" = 200% ] \
 	&& [ "$(var "$one_sim" 'f["properties"]["actions-runners.slice"]["TasksMax"]')" = 256 ] \
 	&& pass "aggregate slice limits applied" || fail "slice limits not applied"
 [ "$(var "$one_sim" 'len(f["users"])')" = 2 ] && pass "two dedicated unprivileged runner users created" || fail "users: $(var "$one_sim" 'len(f["users"])')"
@@ -725,8 +741,9 @@ tok_g=$(token_requests)
 if g14 --check; then pass "g14 --check exits 0"; else fail "g14 --check failed"; fi
 [ "$(token_requests)" = "$tok_g" ] && [ ! -e "$g14_root/state.json" ] && pass "g14 --check requested no token and wrote nothing" || fail "g14 --check mutated"
 if g14; then pass "g14 first install exits 0"; else fail "g14 first install failed"; fi
-[ "$(var "$g14_sim" 'f["properties"]["actions-runners.slice"]["MemoryMax"]')" = 1024M ] \
-	&& pass "two WSL cores with four threads share 1024 MiB" || fail "wrong WSL memory cap"
+[ "$(var "$g14_sim" 'f["properties"]["actions-runners.slice"]["MemoryMax"]')" = 4096M ] \
+	&& [ "$(var "$g14_sim" 'f["properties"]["actions-runners.slice"]["CPUQuota"]')" = 800% ] \
+	&& pass "eight WSL cores with sixteen threads share 4096 MiB and 800% CPU" || fail "wrong WSL slice limits"
 [ "$(token_requests)" = 4 ] && pass "g14 requested two more registration tokens" || fail "tokens: $(token_requests)"
 [ "$(reg_writes)" = 4 ] && pass "both machines serve both repos concurrently" || fail "reg writes: $(reg_writes)"
 [ "$(runner_names)" = "['compute-g14-101', 'compute-g14-102', 'compute-one-101', 'compute-one-102']" ] \

@@ -145,23 +145,18 @@ def runner_arch(ctx: dict) -> tuple[str, str, str]:
     raise Fail(f"unknown runner platform {plat!r}; supported: one, g14")
 
 
-def runner_memory_max(ctx: dict, ceiling: str) -> str:
-    limits = ctx["limits"]
-    percent = str(limits.get("memory_percent", ""))
-    per_core = str(limits.get("memory_per_core_mb", ""))
+def percentage(limits: dict, key: str) -> int:
+    percent = str(limits.get(key, ""))
     if not re.fullmatch(r"[1-9][0-9]?|100", percent):
-        raise Fail("memory_percent must be an integer from 1 to 100")
-    if not re.fullmatch(r"[1-9][0-9]*", per_core):
-        raise Fail("memory_per_core_mb must be a positive integer in MiB")
+        raise Fail(f"{key} must be an integer from 1 to 100")
+    return int(percent)
 
-    meminfo = sys_read(ctx, "/proc/meminfo") or ""
-    total = re.search(r"^MemTotal:\s+([0-9]+) kB$", meminfo, re.MULTILINE)
-    if not total:
-        raise Fail("cannot determine MemTotal from /proc/meminfo")
-    ram_mb = int(total[1]) * int(percent) // (100 * 1024)
 
-    # Linux reports the same sibling list for all hardware threads of a core.
+def cpu_counts(ctx: dict) -> tuple[int, int]:
+    """CPU time scales with online threads; memory counts each core once."""
     cpus = re.findall(r"^cpu([0-9]+)\s", sys_read(ctx, "/proc/stat") or "", re.MULTILINE)
+    if not cpus:
+        raise Fail("cannot determine online CPUs from /proc/stat")
     cores = set()
     for cpu in cpus:
         path = f"/sys/devices/system/cpu/cpu{cpu}/topology/core_cpus_list"
@@ -169,7 +164,33 @@ def runner_memory_max(ctx: dict, ceiling: str) -> str:
         if not siblings:
             raise Fail(f"cannot determine core topology from {path}")
         cores.add(siblings)
-    budget_mb = min(ram_mb, len(cores) * int(per_core))
+    return len(cpus), len(cores)
+
+
+def runner_cpu_quota(limits: dict, online_cpus: int) -> str:
+    # systemd counts 100% as one logical CPU, even on a many-core host.
+    quota = online_cpus * percentage(limits, "cpu_percent")
+    ceiling = str(limits["cpu_quota"]).strip()
+    if ceiling != "auto":
+        if not re.fullmatch(r"[1-9][0-9]*%", ceiling):
+            raise Fail("cpu_quota must be auto or a systemd percentage such as 150%")
+        quota = min(quota, int(ceiling[:-1]))
+    return f"{quota}%"
+
+
+def runner_memory_max(ctx: dict, core_count: int) -> str:
+    limits = ctx["limits"]
+    ceiling = str(limits["memory_max"]).strip()
+    percent = percentage(limits, "memory_percent")
+    per_core = str(limits.get("memory_per_core_mb", ""))
+    if not re.fullmatch(r"[1-9][0-9]*", per_core):
+        raise Fail("memory_per_core_mb must be a positive integer in MiB")
+    meminfo = sys_read(ctx, "/proc/meminfo") or ""
+    total = re.search(r"^MemTotal:\s+([0-9]+) kB$", meminfo, re.MULTILINE)
+    if not total:
+        raise Fail("cannot determine MemTotal from /proc/meminfo")
+    ram_mb = int(total[1]) * percent // (100 * 1024)
+    budget_mb = min(ram_mb, core_count * int(per_core))
     if budget_mb < 1:
         raise Fail("cannot allocate 1 MiB from the detected RAM and online cores")
 
@@ -186,21 +207,11 @@ def runner_memory_max(ctx: dict, ceiling: str) -> str:
 
 def validate_limits(ctx: dict) -> dict:
     limits = ctx.get("limits") or {}
-    memory = str(limits.get("memory_max") or "").strip()
-    cpu = str(limits.get("cpu_quota") or "").strip()
     tasks = str(limits.get("tasks_max") or "").strip()
-    missing = []
-    if not memory:
-        missing.append("memory_max")
-    if not cpu:
-        missing.append("cpu_quota")
-    if not tasks:
-        missing.append("tasks_max")
+    missing = [key for key in ("memory_max", "cpu_quota", "tasks_max") if not limits.get(key)]
     if missing:
         raise Fail("isolation limits incomplete: " + ", ".join(missing) + " must be set")
-    memory = runner_memory_max(ctx, memory)
-    if not re.match(r"^[1-9][0-9]*%$", cpu):
-        raise Fail(f"cpu_quota {cpu!r} must be a percentage such as 150%")
+    online_cpus, core_count = cpu_counts(ctx)
     if not re.match(r"^[1-9][0-9]*$", tasks):
         raise Fail(f"tasks_max {tasks!r} must be a positive integer")
     sizes = {}
@@ -210,8 +221,8 @@ def validate_limits(ctx: dict) -> dict:
             raise Fail(f"{key} must be a positive whole number of MiB")
         sizes[key] = raw
     return {
-        "memory_max": memory,
-        "cpu_quota": cpu,
+        "memory_max": runner_memory_max(ctx, core_count),
+        "cpu_quota": runner_cpu_quota(limits, online_cpus),
         "tasks_max": int(tasks),
         **sizes,
     }

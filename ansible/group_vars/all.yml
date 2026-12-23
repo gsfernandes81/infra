@@ -163,7 +163,8 @@ actions_runner_systemd_dir: /etc/systemd/system
 actions_runner_memory_percent: 50
 actions_runner_memory_per_core_mb: 512
 actions_runner_memory_max: auto
-actions_runner_cpu_quota: "150%"
+actions_runner_cpu_percent: 50
+actions_runner_cpu_quota: auto
 actions_runner_tasks_max: 256
 actions_runner_state_size_mb: 64
 actions_runner_cache_size_mb: 4096

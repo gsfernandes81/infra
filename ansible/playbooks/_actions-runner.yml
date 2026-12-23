@@ -50,6 +50,7 @@
         memory_percent: "{{ actions_runner_memory_percent }}"
         memory_per_core_mb: "{{ actions_runner_memory_per_core_mb }}"
         memory_max: "{{ actions_runner_memory_max | default('') }}"
+        cpu_percent: "{{ actions_runner_cpu_percent }}"
         cpu_quota: "{{ actions_runner_cpu_quota | default('') }}"
         tasks_max: "{{ actions_runner_tasks_max | default('') }}"
       cache_size_mb: "{{ actions_runner_cache_size_mb | int }}"

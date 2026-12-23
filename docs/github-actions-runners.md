@@ -79,8 +79,14 @@ untouched. No application repository is edited or deployed by this work.
   topology visible inside its VM. `actions_runner_memory_max` defaults to `auto`;
   a size such as `1G` can lower the result. Check the calculated and recorded
   limits with `status`. Reapply `update` after changing VM resources; offline
-  boot uses the last applied limit. Concurrent jobs share this RAM, 150% CPU
-  (1.5 CPUs) and 256 tasks across all registrations on that machine.
+  boot uses the last applied limit.
+- **Shared CPU budget.** `actions_runner_cpu_percent` defaults to 50% of all
+  online logical CPUs, including SMT threads. systemd counts 100% as one CPU,
+  so four CPUs give `CPUQuota=200%` and sixteen give `CPUQuota=800%`. Jobs can
+  use any CPU within that time budget. `actions_runner_cpu_quota` defaults to
+  `auto`; a fixed value such as `150%` can lower the result. Reapply `update`
+  after changing the VM's CPU count. Concurrent jobs share the CPU and RAM
+  budgets and 256 tasks across all registrations on that machine.
 
 ## Safety: only approved private repositories
 
@@ -265,7 +271,7 @@ filtered install/update refuses before any mutation with guidance to start the w
 service explicitly first (`action=start` or `enable`) or run the unfiltered operation;
 start/enable/supervisor rules above still apply. Extra variables
 override limits/sizes/version for that run, e.g.
-`-e actions_runner_action=status`, `-e actions_runner_memory_percent=40 -e actions_runner_cpu_quota=400%`.
+`-e actions_runner_action=status`, `-e actions_runner_memory_percent=40 -e actions_runner_cpu_percent=50`.
 
 ### Allowlist boundary: control-node reconciliation vs offline boot
 
