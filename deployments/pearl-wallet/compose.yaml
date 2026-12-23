@@ -1,10 +1,8 @@
 # pearl-wallet on `zero`: Pearl's Oyster wallet daemon, alone, holding the owner's pool
 # payouts. It syncs over Pearl's light client, so there is no pearld and no copy of the
 # chain. Nothing is published; the owner reaches it with `docker exec` on zero.
-# Setup, daily use, sending: README.md beside this. The reasoning: docs/decisions.md
-# § Pearl wallet on `zero`.
 #
-# THE WALLET IS CREATED BY HAND, ONCE, before the first deploy (README.md, step 1). Oyster
+# THE WALLET IS CREATED BY HAND, ONCE, before the first deploy. Oyster
 # exits at start when there is no wallet, so the deploy's preflight hook
 # (ansible/deploy-hooks/pearl-wallet/preflight.yml) refuses to start it until one exists.
 #
@@ -25,7 +23,7 @@ services:
     volumes:
       # The wallet file, the light client's headers and filters, Oyster's TLS pair and its
       # log. On zero's root filesystem under /var/lib/docker, not /media, so the mount
-      # guards do not apply. Not backed up: the seed on paper is the backup (README.md).
+      # guards do not apply. Not backed up: the seed on paper is the backup.
       - wallet:/home/nonroot/.oyster
       - ./oyster.conf:/etc/oyster/oyster.conf:ro,z
       - ./prlctl.conf:/home/nonroot/.prlctl/prlctl.conf:ro,z

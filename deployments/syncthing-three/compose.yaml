@@ -1,5 +1,5 @@
-# three's Syncthing, for devices in Asia, separate from the backup (plans/three.md §
-# Syncthing on three). Its data and its identity (config and keys, under
+# three's Syncthing, for devices in Asia, separate from the backup.
+# Its data and its identity (config and keys, under
 # /var/syncthing/config) live on the encrypted array, so a thief with the box cannot clone
 # three's device ID, and Docker on three starts only once the array is unlocked
 # (hosts/three/leap/system/docker-backup.conf).
