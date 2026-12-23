@@ -296,7 +296,7 @@ setup_run() {
 }
 
 setup_first() {
-	local before after sha
+	local before after sha guest_sha guest_rc attempt
 	set +e
 	echo "===== the setup play, from the runner, at the box's DHCP address"
 	sha=$(git -C "$repo" rev-parse HEAD)
@@ -326,9 +326,21 @@ setup_first() {
 			echo "PASS the play reconnected at the static address by its own rule" ||
 			echo "FAIL the play did not reconnect at the static address"
 	fi
-	[ "$(ssh_as gavin@127.0.0.1 git -C infra rev-parse HEAD)" = "$sha" ] &&
-		echo "PASS the play's clone is on the commit under test" ||
-		echo "FAIL the play's clone is not on the commit under test"
+	# SSH can briefly drop after the reboot. Retry a transport error, but judge the
+	# first answer from Git against exactly the commit the play was given.
+	for ((attempt = 1; attempt <= 10; attempt++)); do
+		guest_rc=0
+		guest_sha=$(ssh_as gavin@127.0.0.1 git -C infra rev-parse HEAD) || guest_rc=$?
+		[ "$guest_rc" = 255 ] || break
+		sleep 2
+	done
+	if [ "$guest_rc" != 0 ]; then
+		echo "FAIL could not read the play's clone (exit $guest_rc)"
+	elif [ "$guest_sha" != "$sha" ]; then
+		echo "FAIL the play's clone is on $guest_sha, expected $sha"
+	else
+		echo "PASS the play's clone is on the commit under test"
+	fi
 }
 setup_first 2>&1 | report
 
