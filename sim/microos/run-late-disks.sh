@@ -2,7 +2,7 @@
 # What happens when the USB disks behind a bcache + btrfs RAID1 array appear after boot,
 # as zero's do: builds the array on three simulated USB disks, boots without them, plugs
 # them in at chosen moments, and reports at each stage. CI runs it once per variant
-# (.github/workflows/microos-sim.yml); sim/microos/README.md says what each shows.
+# (.github/workflows/microos-sim.yml).
 #
 # Usage: sim/microos/run-late-disks.sh <workdir> <plain|wantedby|udev>
 # It writes only inside <workdir>.

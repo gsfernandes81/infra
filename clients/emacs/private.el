@@ -1,10 +1,9 @@
 ;;; private.el --- loaded by Emacs Solo on its first idle  -*- lexical-binding: t; -*-
 ;; Linked into ~/.emacs.d by ansible/playbooks/client-home-emacs.yml. Solo ignores this
-;; file in git, so a pull of Solo never touches it. README.md beside it says what each
-;; part is for. Python LSP needs no line here: Emacs 31's eglot starts `rass python' (ty +
-;; ruff) by default. Solo loads this file after any file named on the command line is
-;; open, hence the `dolist (buffer-list)' lines that switch modes on in buffers already
-;; open.
+;; file in git, so a pull of Solo never touches it. Python LSP needs no line here: Emacs 31's
+;; eglot starts `rass python' (ty + ruff) by default. Solo loads this file after any file
+;; named on the command line is open, hence the `dolist (buffer-list)' lines that switch
+;; modes on in buffers already open.
 
 (setq treesit-auto-install-grammar 'ask)  ; Solo says 'always: never download a grammar unasked
 
@@ -151,8 +150,7 @@
 
 ;; Ghost-text suggestions from the laptop's llama-swap, which starts the llama-server
 ;; each request names: every request carries the model and the key. Where the server is comes from the environment the Emacs server
-;; started in, so a change to these needs a restart of the server (README.md, "The
-;; completion server"):
+;; started in, so a change to these needs a restart of the server:
 ;;   LLAMA_BASE_URL   http://host:port, with or without /v1; the default,
 ;;                    http://127.0.0.1:8080, is where `ssh g14' forwards the laptop's
 ;;                    llama-server

@@ -1,6 +1,5 @@
 # The binaries every Leap host takes from upstream rather than from a package, at these
-# versions and these SHA-256s (docs/decisions.md § Every box has two ways in, § Leap hosts
-# carry upstream's Compose). Read by a host's first boot (leap/firstboot.sh), which starts
+# versions and these SHA-256s. Read by a host's first boot (leap/firstboot.sh), which starts
 # it on these, and by ansible/playbooks/server-update-leap.yml, which moves a running host
 # to them and keeps the binary it replaced. Moving a pin is a commit here: the version and
 # the release's own SHA-256 for both architectures, aarch64 for the Pis and x86_64 for the

@@ -5,14 +5,13 @@
 # table; and for zero, the Pi 5's device tree and config.txt section, the drivers between
 # its SD card and its RP1 Ethernet and whether the initrd has them, the array's bcache,
 # dm-crypt and Adiantum modules, and that bcache-tools is absent.
-# .github/workflows/pi-image.yml runs it; leap/README.md § How it is tested says what it is
-# for.
+# .github/workflows/pi-image.yml runs it.
 #
 #   sudo sim/pi-image/inspect.sh <workdir>
 #
 # It inspects the newest build openSUSE publishes, the one a card is written from: there is
-# no pin of ours (plans/visit-runbook.md keeps the download on two). It fails only when the
-# download or the checksum fails; every other finding is an ANSWER line in
+# no pin of ours (the download is kept on two). It fails only when the download or the
+# checksum fails; every other finding is an ANSWER line in
 # <workdir>/report.txt. Nothing is written to the image: the loop device is read-only, and
 # the image's own rpm and lsinitrd run in a chroot whose writes land in a tmpfs overlay.
 # Run it only on a throwaway runner: it mounts, chroots, loops and runs the image's own
@@ -298,7 +297,7 @@ if [ -n "$root" ]; then
 fi
 
 section "The Pi 5 and zero's array"
-# zero is a Pi 5 whose array is bcache under LUKS2 with Adiantum (docs/decisions.md). The
+# zero is a Pi 5 whose array is bcache under LUKS2 with Adiantum. The
 # answers ask the image's own modprobe, in the chroot, what it would load for a module, a
 # crypto algorithm or a device's modalias, so aliases and built-in modules resolve as on
 # the booted box. A module file counts as in an initrd only when its exact path under

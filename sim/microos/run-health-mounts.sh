@@ -4,7 +4,7 @@
 # failed mount unit, and ignores nofail. Which entries it selects, and what a data disk
 # missing at boot or a mount that fails at once does to a good snapshot and to a new one,
 # decide whether openSUSE's own rollback can strand a host whose disks are late. CI runs it
-# (.github/workflows/microos-sim.yml); sim/microos/README.md says what it shows.
+# (.github/workflows/microos-sim.yml).
 #
 # It reports and does not judge: the job fails only when the harness does (no boot, no
 # ssh), and the answers are the ANSWER lines.
