@@ -9,6 +9,7 @@ import unittest
 from time import sleep
 
 assert os.getuid() == 10000
+assert os.getpid() != 1
 assert int(Path("/proc/self/status").read_text().split("CapBnd:")[1].split()[0], 16) == 0
 sys.path.insert(0, str(Path(__file__).parent))
 import actual
@@ -32,6 +33,33 @@ with socket.create_connection(("openrouter.ai", 443), timeout=10):
 home = Path("/opt/data")
 os.chdir(home)
 actual.configure(home, os.environ["HERMES_URL"], "172.17.0.1")
+sys.path.insert(0, "/opt/hermes")
+from browser.launcher import launch_chromium, stop_browser
+from tools.toolsets import _get_platform_tools, _select_tool_names, resolve_toolset
+
+config = actual.yaml.safe_load((home / "config.yaml").read_text())
+disabled = config["agent"]["disabled_toolsets"]
+web = {"web_search", "web_extract"}
+interactive = {"terminal", "process_manage", "read_file", "write_file", "execute_code",
+               "delegate_task", "skill_manage", "browser_exec"}
+for platform in config["platform_toolsets"]:
+    enabled = _get_platform_tools(config, platform)
+    selected = _select_tool_names(sorted(enabled), disabled, quiet_mode=True)
+    assert web <= selected, (platform, web - selected)
+    for group in disabled:
+        assert selected.isdisjoint(resolve_toolset(group)), (platform, group)
+    if platform == "cron":
+        assert selected.isdisjoint(interactive), selected & interactive
+    else:
+        assert interactive <= selected, (platform, interactive - selected)
+
+assert "desktop_preview" in _select_tool_names(["desktop_ui"], disabled, quiet_mode=True)
+assert web.isdisjoint(_select_tool_names(["web"], disabled + ["debugging"], quiet_mode=True))
+
+browser, error = launch_chromium("trial-smoke", headed=False)
+assert browser is not None, error
+stop_browser("trial-smoke")
+
 registration = home / "webapp/sign-in-registration.json"
 registration.parent.mkdir(exist_ok=True)
 registration.write_text(json.dumps(dict(

@@ -43,8 +43,20 @@ class Trial(unittest.TestCase):
             self.assertEqual(config["dashboard"]["trusted_proxies"], ["172.20.0.1"])
             self.assertEqual(config["model"]["provider"], "openrouter")
             self.assertIn("hermes-mobile-app-connector", config["plugins"]["enabled"])
-            self.assertIn("terminal", config["agent"]["disabled_toolsets"])
-            self.assertIn("code_execution", config["agent"]["disabled_toolsets"])
+            self.assertIn("kanban", config["agent"]["disabled_toolsets"])
+            self.assertFalse(config["kanban"]["dispatch_in_gateway"])
+            self.assertEqual(config["delegation"]["max_concurrent_children"], 2)
+            self.assertEqual(config["delegation"]["max_spawn_depth"], 1)
+            self.assertEqual(config["delegation"]["max_iterations"], 12)
+            self.assertFalse(config["delegation"]["subagent_auto_approve"])
+            self.assertFalse(config["browser"]["use_real_profile"])
+            self.assertEqual(config["terminal"]["backend"], "local")
+            self.assertTrue(Path(config["terminal"]["cwd"]).is_dir())
+            for platform, groups in config["platform_toolsets"].items():
+                self.assertEqual("desktop_ui" in groups, platform == "desktop")
+                self.assertIn("web", groups)
+                for group in ("terminal", "file", "code_execution", "delegation", "skills", "browser"):
+                    self.assertEqual(group in groups, platform != "cron")
 
 
 if __name__ == "__main__":
