@@ -48,9 +48,6 @@
 # hostname it did not make (the ones from August may still exist, set to bypass, and
 # removing Access in front of something is the owner's call); a fleet token that expires;
 # no token for this client.
-#
-# The reasoning, and the review that shaped it: docs/decisions.md § "The fleet's ssh
-# hostnames are gated by per-client service tokens".
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: _assert-inventory.yml
@@ -175,7 +172,6 @@
           - (cf_zone_q.json.result | default([])) | length > 0
         fail_msg: >-
           The API token could not read zone {{ dns_zone }}: it is wrong, or missing Zone:Read.
-          ansible/README.md § "The Cloudflare API token".
         success_msg: "zone {{ dns_zone }} is visible to this token"
 
     - name: Read the account's Access applications

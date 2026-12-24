@@ -1,6 +1,6 @@
 ---
-# UPDATE ONE LEAP HOST, by hand, as every update on this fleet is (docs/decisions.md §
-# Updates are by hand on every host). From the control node, one host at a time:
+# UPDATE ONE LEAP HOST, by hand, as every update on this fleet is. From the control node,
+# one host at a time:
 #
 #     cd ansible
 #     ansible-playbook playbooks/server-update-leap.yml -e target=one -K
@@ -13,12 +13,12 @@
 #      container and every live session (one carries the dev hub's agents).
 #   3. `transactional-update up`, which builds the update into a new snapshot and touches
 #      nothing running. It reports any package a lock held back, as the Pi's boot
-#      firmware is locked (decisions.md § The Pi's boot firmware is locked). Then every
+#      firmware is locked. Then every
 #      package in leap/packages the host lacks, installed into that same snapshot with
 #      `--continue`: a second transactional-update without it would build from the running
 #      system and drop the update. Install only; nothing is ever removed.
 #   4. Reports the Compose openSUSE's repositories offer: at 5.5.0 or newer, the host can
-#      go back to the package (decisions.md § Leap hosts carry upstream's Compose).
+#      go back to the package.
 #   5. Moves cloudflared and Compose to leap/pins, downloading each from its release and
 #      installing it only on a SHA-256 match, and keeps the binary it replaces:
 #      /usr/local/lib/cloudflared.previous and /usr/local/lib/docker/docker-compose.previous.
@@ -44,7 +44,7 @@
 # -K IS REQUIRED: every step past the first runs as root.
 #
 # MOVING A PIN is a commit to leap/pins (both architectures' SHA-256), then this play.
-# Going back is the same install from the .previous file, by hand (leap/README.md).
+# Going back is the same install from the .previous file, by hand.
 #
 # Under --check it reads, reports what it would move, and changes nothing: no update, no
 # download, no reboot. The simulation (sim/microos/run-host.sh) runs it for real, with
@@ -87,7 +87,7 @@
     cloudflared_previous: /usr/local/lib/cloudflared.previous
     compose_bin: /usr/local/lib/docker/cli-plugins/docker-compose
     # Beside the plugin directory, not in it: Docker reads every docker-* file there as a
-    # plugin (leap/README.md § Moving a pin by hand).
+    # plugin.
     compose_previous: /usr/local/lib/docker/docker-compose.previous
     # The fleet host the tailnet must reach after the reboot is tailnet_peer, zero by
     # default and three for zero (group_vars/fleet.yml, host_vars/zero.yml). Not set here:
@@ -238,7 +238,7 @@
               lock that holds it back, and run the play again.
 
     # zypper lists what it will not install under one line, indented, wrapping as it goes;
-    # a lock is one reason, the Pi's boot firmware being locked (decisions.md).
+    # a lock is one reason, the Pi's boot firmware being locked.
     - name: Note the updates zypper held back
       ansible.builtin.set_fact:
         upd_held: >-
@@ -326,7 +326,7 @@
               'Compose ' ~ (upd_was.compose or 'missing') ~ ' -> ' ~ pins.compose_version ~
                 (', the previous kept at ' ~ compose_previous if upd_compose_moves | bool and upd_was.compose != '' else '') ~ '.',
               'openSUSE offers Compose ' ~ (upd_leap_compose.stdout | default('') | trim or 'unknown') ~
-                '; at 5.5.0 or newer the host can go back to the package (decisions.md).',
+                '; at 5.5.0 or newer the host can go back to the package.',
               ('Held back by zypper: ' ~ (upd_held | join(' ')) ~ '.') if upd_held else 'Nothing was held back.',
               ('Every package in leap/packages was already installed.' if not upd_missing else
                ('Would install from leap/packages: ' if ansible_check_mode else 'Installed from leap/packages: ')

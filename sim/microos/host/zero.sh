@@ -160,8 +160,7 @@ sim_pull() {
 # The first time (a marker file keeps the count across run-host.sh's subshells) the box is
 # looked at as the boot left it, and a stand-in container under restart: always that reads a
 # marker on the array is started on the bare mountpoint, as Immich's would be; the play must
-# then bring the container back by itself once the array mounts (docs/decisions.md § A late
-# or missing array), with nobody at the box.
+# then bring the container back by itself once the array mounts, with nobody at the box.
 unlock_inv=$repo/ansible/inventory.sim-unlock
 unlock_vars=$PWD/unlock-become.yml
 

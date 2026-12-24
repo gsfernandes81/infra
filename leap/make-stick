@@ -7,8 +7,7 @@
 #
 #   sudo leap/make-stick --new <host> <device>  e.g. sudo leap/make-stick --new three /dev/sdb
 #
-# or the bench boot's, which carries nothing of any host's (docs/decisions.md § The bench
-# boot), on any box of the fleet:
+# or the bench boot's, which carries nothing of any host's, on any box of the fleet:
 #
 #   sudo leap/make-stick --bench <device>
 #
@@ -27,7 +26,7 @@
 #
 # --card, with any of the above, writes onto an SD card in a USB reader, freshly flashed with
 # the image as downloaded (openSUSE's newest build, the file kept on two), instead of
-# erasing a stick (docs/decisions.md § One card). It refuses a
+# erasing a stick. It refuses a
 # card that does not read exactly as the image: a DOS table with two partitions, p1 vfat
 # labelled EFI, p2 btrfs labelled ROOT, root last and nothing after it. It never erases or
 # formats either. It moves the end of p2's partition entry, not its filesystem, to the last
@@ -41,7 +40,7 @@
 # password hashes, gavin's authorized_keys, the host's tunnel credentials, each deployment's
 # .env and ~gavin/.<deployment>-secrets directory, the named volumes the host lists, and,
 # where this system has them, Tailscale's state and root's restore key with its
-# known_hosts lines for three. leap/README.md says what each part is.
+# known_hosts lines for three.
 #
 # It refuses, before it writes anything, in this order: a tool it needs that is missing; a
 # host directory with a FILL-FROM- placeholder; a device that is not a whole USB disk, one
@@ -59,7 +58,7 @@
 # Once the new system is proven, erase a stick whole with `blkdiscard`, or `blkdiscard -z`
 # on a stick that cannot discard, never by deleting files, which flash keeps. A card's
 # `combustion` partition is discarded the same way, then deleted, and its space given to
-# root (leap/README.md § One card).
+# root.
 #
 # POSIX sh, because one of the systems it runs on is Alpine (`two`), with BusyBox's sh; its tools are
 # util-linux's and e2fsprogs', which Leap has as well, and each one missing is named before
@@ -246,8 +245,8 @@ gavin_hash=$(awk -F: '$1 == "gavin" { print $2 }' /etc/shadow)
 case "$gavin_hash" in \$*) ;; *) die "gavin has no password hash" ;; esac
 if [ -z "$bench" ]; then
 	# No host unlocks from a key file: every encrypted member waits for a typed
-	# passphrase (docs/decisions.md § zero's key file is deleted). Refuse a crypttab that
-	# names one rather than carry a key the boot does not use.
+	# passphrase. Refuse a crypttab that names one rather than carry a key the boot does not
+	# use.
 	if [ -f "$hostdir/system/crypttab" ]; then
 		# shellcheck disable=SC2013  # the third field alone, a path, which has no spaces in crypttab
 		for key in $(awk '!/^[[:space:]]*(#|$)/ { print $3 }' "$hostdir/system/crypttab"); do
@@ -293,7 +292,7 @@ if [ -z "$new" ] && [ -z "$bench" ]; then
 				ssh-keygen -F "$h" -f /root/.ssh/known_hosts 2>/dev/null | grep -v '^#' || true
 			done | sort -u)
 		fi
-		[ -n "$three_kh" ] || die "root's known_hosts has no line for three ($three_addr or three), which the restore key needs; connect once as the restore does (hosts/three/leap/README.md § Restore), then run this again"
+		[ -n "$three_kh" ] || die "root's known_hosts has no line for three ($three_addr or three), which the restore key needs; connect once as the restore does, then run this again"
 	fi
 	# What the new system's fresh clone will not have: everything git does not track here,
 	# ignored files included, but the .env files, which are carried.
@@ -521,8 +520,8 @@ elif [ -z "$bench" ]; then
 		printf '%s\n' "$three_kh" > "$c/root-ssh/known_hosts"
 	fi
 fi
-# Named volumes live in Docker's store, which the new system does not take over
-# (docs/decisions.md), so each one the host lists travels as a tar file.
+# Named volumes live in Docker's store, which the new system does not take over, so each
+# one the host lists travels as a tar file.
 if [ -z "$bench" ] && [ -z "$new" ] && [ -f "$hostdir/volumes" ]; then
 	grep -v '^#' "$hostdir/volumes" | while read -r vol; do
 		[ -n "$vol" ] || continue
@@ -544,15 +543,15 @@ if [ -n "$new" ]; then
 	ssh-keygen -l -f "$c/ssh/ssh_host_ed25519_key.pub"
 	# What a new host does not have until the owner remakes it, for a host whose card died
 	# as for one that never ran. Read from the same tracked files the first boot reads.
-	echo "make-stick: for $host, after the first boot and the play (leap/README.md § A new host, or a dead card):"
+	echo "make-stick: for $host, after the first boot and the play:"
 	if [ -e "$hostdir/system/cloudflared-config.yml" ]; then
 		echo "    - a new tunnel: server-create-host-tunnel.yml"
 	fi
 	echo "    - the tailnet join: remove the old node in the admin console, give its address to the new one"
-	echo "    - each deployment's secrets, from where docs/decisions.md § Secrets wait says"
+	echo "    - each deployment's secrets, from your backups or the provider"
 fi
 if [ -n "$card" ]; then
-	echo "make-stick: once $host is proven, discard $target, delete it and grow ROOT into its space (leap/README.md § One card)."
+	echo "make-stick: once $host is proven, discard $target, delete it and grow ROOT into its space."
 else
 	echo "make-stick: erase it whole once $host is proven: blkdiscard, or blkdiscard -z."
 fi

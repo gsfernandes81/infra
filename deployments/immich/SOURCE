@@ -19,6 +19,6 @@
 # digest), the image is pinned in compose.override.yaml instead, after checking the digest
 # against the registry rather than trusting the tag's file: the v4.0.0 tag carried a digest
 # built before base-images fixed the pgvecto.rs drop and copy fallback. Image bumps are by
-# hand; Renovate is switched off (docs/decisions.md). Check the release's two `image:` lines
+# hand; Renovate is switched off. Check the release's two `image:` lines
 # for postgres and valkey, and its release notes, before deploying.
 https://github.com/immich-app/immich.git

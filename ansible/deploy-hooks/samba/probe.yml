@@ -2,7 +2,7 @@
 # samba's check after a redeploy, included by playbooks/_deploy-compose-one.yml once the
 # container is up and healthy, which already proves smbd answers SMB3 on 127.0.0.1.
 #
-# What this adds is the decision in deployments/samba/README.md: the LAN only. The firewall's
+# What this adds is that decision: the LAN only. The firewall's
 # port is open on tailscale0 as well, so smb.conf's interface list is the only thing
 # keeping the share off the tailnet, and a wildcard bind would pass every other check.
 

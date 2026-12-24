@@ -141,7 +141,7 @@
           - (cf_zone_q.json.result | default([])) | length > 0
         fail_msg: >-
           The API token could not read zone {{ fleet_zone }}: it is wrong, or missing
-          Zone:Read on that zone. ansible/README.md § "The Cloudflare API token".
+          Zone:Read on that zone.
         success_msg: "zone {{ fleet_zone }} is visible to this token"
       when: fleet_minting | bool
 
@@ -175,7 +175,7 @@
     - name: "If {{ st_name }} exists: set it to never expire"
       # Before the rotation, so a token minted with the one-year default by anything else
       # comes out of this run unexpiring. failed_when: false, print, assert: the pattern
-      # AGENTS.md records for a no_log call that can be refused.
+      # for a no_log call that can be refused.
       ansible.builtin.uri:
         url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/service_tokens/{{ cf_st_existing.id }}"
         method: PUT
@@ -227,8 +227,7 @@
         that: cf_st_w.status | default(0) in [200, 201]
         fail_msg: >-
           No service token for "{{ st_name }}"; nothing written. A 403 means the API token
-          lacks Account : Access: Service Tokens : Edit (ansible/README.md § "The
-          Cloudflare API token").
+          lacks Account : Access: Service Tokens : Edit.
         success_msg: "{{ st_name }} {{ 'rotated' if cf_st_existing else 'minted' }}"
       when: cf_st_w is not skipped
 

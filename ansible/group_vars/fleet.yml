@@ -14,8 +14,7 @@ ansible_python_interpreter: /usr/bin/python3
 #
 # The packages every Leap host carries are leap/packages, which server-setup-leap.yml
 # installs on a new host and server-update-leap.yml tops up at every update. Alpine hosts
-# have no package play any more (docs/decisions.md § Packages are Leap's only); `two`,
-# which stays Alpine, is built by hosts/two/setup/README.md.
+# have no package play any more; `two` stays Alpine.
 
 # This repo's checkout on each host, which the deployment, system-file and cutover plays
 # pull and read. ~gavin/infra on every host today, `two` included. A host that ever

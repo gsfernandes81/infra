@@ -6,8 +6,8 @@
 # makes emacsclient start one first (on Termux the emacsd service normally has one up
 # already). It is set as a variable rather than `-a ''` so EDITOR holds no quotes: fish's
 # Alt-e and sudoedit split EDITOR on spaces and would pass the two characters '' on.
-# `command emacs` is the real program. README.md beside this says how to restart the
-# server after changing the LLAMA_* variables.
+# `command emacs` is the real program. Restart the server after changing the LLAMA_*
+# variables: the server reads them when it starts.
 function emacs --wraps emacsclient --description 'Edit in the Emacs server, in this terminal'
     command emacsclient -t $argv
 end

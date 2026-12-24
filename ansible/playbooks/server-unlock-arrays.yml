@@ -30,11 +30,10 @@
 #      which needs no passphrase. Before asking, it checks sudo answers on each host that
 #      needs it, so a missing -K stops there.
 #   3. Unlocks each locked volume of a mount given a passphrase, in turn, then mounts it once
-#      all its volumes are open. On systemd that is the same units as the manual unlock in
-#      hosts/three/leap/README.md § Unlocking: files/unlock-volumes.sh starts
-#      systemd-cryptsetup@<name>.service and answers its passphrase request through
-#      systemd-reply-password, so every crypttab option applies and the units are active
-#      afterwards, and the README's lock command works unchanged. With crypttab's default
+#      all its volumes are open. On systemd that is the same units as the manual unlock:
+#      files/unlock-volumes.sh starts systemd-cryptsetup@<name>.service and answers its
+#      passphrase request through systemd-reply-password, so every crypttab option applies
+#      and the units are active afterwards; locking stays as manual. With crypttab's default
 #      cache, a second member finds the passphrase and asks nothing; one that asks is given
 #      the same passphrase. A wrong passphrase is reported and the mount left unmounted; the
 #      play goes on to the next mount and host.

@@ -11,8 +11,7 @@ tailnet_peer: three
 # reboot that brings the profile in.
 leap_static_address: 192.168.86.100
 
-# The user three's pull logs in as; its shell and its root-owned home: decisions.md §
-# three's first boot.
+# The user three's pull logs in as; its shell and its root-owned home.
 leap_system_users:
   - name: backup
     shell: /bin/bash
@@ -24,7 +23,6 @@ leap_system_users:
 leap_firewalld_services:
   - syncthing
 
-# immich's hourly snapshot, snapper --no-dbus from zero's own timer (decisions.md § The
-# pull, as built).
+# immich's hourly snapshot, snapper --no-dbus from zero's own timer.
 leap_extra_units_enabled:
   - snapper-immich.timer

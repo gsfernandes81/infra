@@ -1,4 +1,4 @@
-# The bench boot's wired profile (leap/bench/script, docs/decisions.md § The bench boot):
+# The bench boot's wired profile (leap/bench/script):
 # 192.168.86.100, the address zero answers on, since the bench card boots on zero's board
 # in its place. The gateway, resolvers and IPv6 are one's, on the same network
 # (hosts/one/leap/system/wired.nmconnection). No interface name, so it holds on whatever

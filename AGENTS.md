@@ -5,6 +5,15 @@ and secrets out of Git.
 
 ## Scope and review
 
+- Keep the shared checkout on `main` and use it only for inspection.
+  Never switch its branch. If it is on another branch or detached, report
+  that and leave it untouched.
+- Before any local writes, create or resume a dedicated Git worktree for
+  your task. Each agent that writes needs its own worktree and branch.
+- After confirming your work merged into `main`, remove your worktree and
+  local branch. Check for uncommitted files (including ignored files) and
+  commits outside the merge. If unsure, keep both and report why. Never
+  force cleanup or prune other sessions' worktrees.
 - Treat requests as specific to the task. Only the owner can establish a
   standing instruction or approve changes to this file, but you may suggest
   them.

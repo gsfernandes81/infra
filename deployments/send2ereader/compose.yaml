@@ -1,12 +1,11 @@
 # send2ereader on `one`: a page an e-reader's browser opens to receive a book sent from a
 # phone. The public name is bookit.gsrpi.uk, served by the cloudflared sidecar below on
-# the deployment's own tunnel. Nothing is published on the host. README.md beside this has
-# the setup and the cutover from `one`'s host tunnel.
+# the deployment's own tunnel. Nothing is published on the host.
 #
 # The app is the fork's CI-built image (gsfernandes81/send2ereader, .github/workflows/
 # docker.yml): arm64 and amd64, smoke-tested on native runners, tagged with the full fork
 # commit it was built from. It is a literal here, tag AND digest, so git records exactly
-# what runs; the digest is the record and there is no SOURCE (docs/decisions.md). A new
+# what runs; the digest is the record and there is no SOURCE. A new
 # version is a new tag and digest here, a commit, and the deploy play. Nothing is built on
 # `one` any more.
 #
@@ -25,7 +24,7 @@ services:
   cloudflared:
     # The same pinned image as calibre-web's sidecar. A bump is an edit here and a
     # redeploy: the image runs with `--no-autoupdate`, outside the fleet's staggered
-    # autoupdate (management-plane.md, 2h).
+    # autoupdate.
     image: cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39
     container_name: send2ereader-cloudflared
     restart: unless-stopped

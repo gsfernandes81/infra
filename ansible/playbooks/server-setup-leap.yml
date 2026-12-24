@@ -1,6 +1,6 @@
 ---
 # SET UP ONE LEAP PI after Combustion's offline first boot, or again to put back what
-# drifted (leap/README.md; decisions.md § Every Leap Pi). For hosts in `leap`:
+# drifted. For hosts in `leap`:
 #
 #     cd ansible
 #     ansible-playbook playbooks/server-setup-leap.yml -e target=one -K
@@ -283,9 +283,8 @@
       check_mode: false
       become: true
 
-    # Each carried directory dev's .env names: the dev stack reads them as group 1001
-    # (decisions.md § The dev stack runs as 1001 on every host), directories 0750 and files
-    # 0640. Under --check they are not in place yet.
+    # Each carried directory dev's .env names: the dev stack reads them as group 1001,
+    # directories 0750 and files 0640. Under --check they are not in place yet.
     - name: "If staged: give the dev stack's secrets group 1001"
       ansible.builtin.file:
         path: "{{ item }}"
@@ -469,8 +468,8 @@
       become: true
 
     # The reboot starts the tunnel on what the system files play installed, which
-    # install-system-file does not check, so cloudflared does (AGENTS.md § Changing the thing
-    # you are connected through). Before the snapshot is built, so a refused file is in none.
+    # install-system-file does not check, so cloudflared does. Before the snapshot is built,
+    # so a refused file is in none.
     # Every real run: a file refused here stays on the box, and
     # a later run would otherwise count it unchanged and reboot into it.
     - name: Validate the tunnel config before any reboot

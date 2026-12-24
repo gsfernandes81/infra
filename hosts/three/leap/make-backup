@@ -3,11 +3,11 @@
 #
 #   sudo ~/infra/hosts/three/leap/make-backup /dev/sdX
 #
-# It ERASES <device>. It writes LUKS2 with Adiantum (plans/three.md § Encryption: a Pi 4
+# It ERASES <device>. It writes LUKS2 with Adiantum (a Pi 4
 # has no AES instructions), labelled backup-luks, the label /etc/crypttab names; inside it a
 # btrfs labelled backup holding the subvolume `syncthing` (gavin's, Syncthing's data and its
-# identity) and the directory immich, where zero's backup is pulled
-# (plans/three-backup-pull.md): `current`, a subvolume the backup user owns and backup-pull
+# identity) and the directory immich, where zero's backup is pulled:
+# `current`, a subvolume the backup user owns and backup-pull
 # fills; inside it `.snapshots`, root's subvolume (754), where snapper keeps three's read-only
 # snapshots of current/; and `state`, the backup user's, for what a pull just copied. The
 # directory above them, immich, is root's, mode 755, so the backup user reaches its two and
@@ -36,7 +36,7 @@ id backup >/dev/null 2>&1 || die "no backup user; this box was not made by three
 grep -q "^$dev" /proc/mounts && die "$dev is mounted"
 grep -q "^$dev" /proc/swaps && die "$dev is in use as swap"
 # The label is how crypttab finds the array, so two would make the unlock pick one at
-# random. A second drive is a second label and a second crypttab line (README).
+# random. A second drive is a second label and a second crypttab line.
 [ -z "$(blkid -L backup-luks || true)" ] || die "a volume labelled backup-luks exists: $(blkid -L backup-luks)"
 
 lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN "$dev"

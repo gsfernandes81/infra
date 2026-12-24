@@ -1,10 +1,10 @@
 #!/bin/bash
 #
 # three's first-boot script for Leap 16.1 Immutable, run once by Combustion from the stick
-# `leap/make-stick --new three` builds (leap/README.md). Reviewed like any boot-path file;
+# `leap/make-stick --new three` builds. Reviewed like any boot-path file;
 # it carries no secret, and reads the carry-over from the stick. The steps it shares with
 # every Leap host are in leap/firstboot.sh; what follows is three's own: the off-site
-# backup in the Argon EON (plans/three.md).
+# backup in the Argon EON.
 #
 # three is a NEW host, so unlike one it starts with no tunnel (its unit waits for a config,
 # made after this boot), no deployment .env and no volumes. Its backup array is not
@@ -12,7 +12,7 @@
 # unlocked by hand after every boot (hosts/three/leap/README.md).
 #
 # No `# combustion:` line on purpose: Combustion brings up no network, so everything here
-# is offline work, and the rest is the play's (leap/README.md). The wired port stays on
+# is offline work, and the rest is the play's. The wired port stays on
 # DHCP: three has no static address, and the play installs wired-dhcp.nmconnection.
 set -euo pipefail
 
@@ -54,9 +54,9 @@ say "done; $host boots into its configured snapshot next"
 #   (bcm43xx-firmware, noarch). The radio's driver firmware, kernel-firmware-brcm, is left
 #   to the Pi image and is a bench check (`rpm -q kernel-firmware-brcm`): installing it
 #   could clash with an image that carries all firmware in one package. No Wi-Fi profile:
-#   its password is added on the box before shipping (hosts/three/leap/README.md). snapper
+#   its password is added on the box before shipping. snapper
 #   for the backup's snapshots, named although an Immutable image carries it for its own root.
-# - Two users for zero's backup (plans/three-backup-pull.md). `backup` pulls it: systemd
+# - Two users for zero's backup. `backup` pulls it: systemd
 #   runs backup-pull as this user, which owns the copy in /media/backup/immich/current and
 #   nothing else, so whatever zero sends is parsed without privilege. It never logs in, so
 #   it has no shell (/usr/sbin/nologin) and no authorized_keys; its key to zero is made on

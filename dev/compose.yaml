@@ -21,7 +21,7 @@ services:
       timeout: 15s
     volumes:
       # One fresh checkout volume. The old per-repo workspace volumes are kept
-      # on the host for audit, unmounted; see dev/README.md before removing them.
+      # on the host for audit, unmounted.
       - src:/home/dev/src
       - dd-env:/home/dev/.env.d/dd
       - or3-env:/home/dev/.env.d/or3

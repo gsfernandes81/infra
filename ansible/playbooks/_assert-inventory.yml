@@ -1,8 +1,8 @@
 ---
 # THE INVENTORY IS NOT OPTIONAL, AND ITS ABSENCE USED TO BE SILENT.
 #
-# `ansible.cfg` is read from the CWD — that is the first line of this directory's README
-# and it is load-bearing, because the cfg is the only thing that points at ./inventory.
+# `ansible.cfg` is read from the CWD, and that is load-bearing: the cfg is the only thing
+# that points at ./inventory.
 # Run any playbook here from somewhere else and the `control` (or `fleet`) pattern matches
 # nothing, so Ansible prints
 #
