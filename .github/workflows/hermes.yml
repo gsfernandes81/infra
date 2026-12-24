@@ -1,0 +1,25 @@
+name: Hermes
+on:
+  pull_request:
+    paths: ['deployments/hermes/**', 'hosts/one/hermes', '.github/workflows/hermes.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: deployments/hermes
+    env:
+      OPENROUTER_API_KEY: stub
+      HERMES_URL: https://one.example.ts.net
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+      - run: |
+          docker compose run --rm -T \
+            -v "$PWD/test_trial.py:/usr/local/lib/hermes-trial/test_trial.py:ro" \
+            -v "$PWD/smoke.py:/usr/local/lib/hermes-trial/launch.py:ro" \
+            -v "$PWD/launch.py:/usr/local/lib/hermes-trial/actual.py:ro" hermes

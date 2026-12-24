@@ -1,0 +1,35 @@
+name: hermes
+services:
+  hermes:
+    build: .
+    restart: unless-stopped
+    environment:
+      HOME: /opt/data
+      HERMES_HOME: /opt/data
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set the dedicated OpenRouter key}
+      HERMES_URL: ${HERMES_URL:?Set the Tailscale Serve HTTPS origin}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - data:/opt/data
+    ports:
+      - "127.0.0.1:9120:9120"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN, SETPCAP, SETUID, SETGID, CHOWN]
+    security_opt:
+      - no-new-privileges:true
+    cpus: 1.5
+    mem_limit: 1536m
+    pids_limit: 256
+    logging:
+      driver: local
+    healthcheck:
+      test: ["CMD", "setpriv", "--reuid=hermes", "--regid=hermes", "--clear-groups", "curl", "-sS", "-o", "/dev/null", "http://127.0.0.1:9120/"]
+      interval: 30s
+      start_period: 120s
+      timeout: 5s
+      retries: 3
+volumes:
+  data:
