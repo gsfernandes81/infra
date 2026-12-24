@@ -2,12 +2,13 @@ name: hermes
 services:
   hermes:
     build: .
+    pull_policy: never
     restart: unless-stopped
     environment:
       HOME: /opt/data
       HERMES_HOME: /opt/data
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set the dedicated OpenRouter key}
-      HERMES_URL: ${HERMES_URL:?Set the Tailscale Serve HTTPS origin}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      HERMES_URL: ${HERMES_URL:-}
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - data:/opt/data

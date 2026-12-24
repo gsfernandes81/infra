@@ -4,10 +4,24 @@ import unittest
 
 import yaml
 
-from launch import check_budget, configure
+from launch import check_budget, configure, install_soul
 
 
 class Trial(unittest.TestCase):
+    def test_soul(self):
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            source = home / "reviewed"
+            target = home / "SOUL.md"
+            target.write_text("original")
+            install_soul(home, source)
+            self.assertEqual(target.read_text(), "original")
+            for version in ("draft", "approved", "approved"):
+                source.write_text(version)
+                install_soul(home, source)
+                self.assertEqual(target.read_text(), version)
+                self.assertEqual((home / "SOUL.md.original").read_text(), "original")
+
     def test_budget(self):
         key = dict(limit=10, limit_reset=None, is_management_key=False, is_provisioning_key=False)
         check_budget(key)

@@ -18,6 +18,23 @@ def check_budget(data):
         raise SystemExit("Require a dedicated non-management key with a non-resetting limit of at most $10")
 
 
+def install_soul(home, source):
+    if not source.is_file():
+        return
+    target = home / "SOUL.md"
+    content = source.read_bytes()
+    if target.exists():
+        old = target.read_bytes()
+        if old == content:
+            return
+        backup = home / "SOUL.md.original"
+        if not backup.exists():
+            backup.write_bytes(old)
+    tmp = home / "SOUL.md.new"
+    tmp.write_bytes(content)
+    tmp.replace(target)
+
+
 def configure(home, url, proxy):
     if not re.fullmatch(r"https://[a-z0-9-]+\.[a-z0-9-]+\.ts\.net", url):
         raise SystemExit("Expected the Tailscale HTTPS origin without a trailing slash")
@@ -43,6 +60,8 @@ def configure(home, url, proxy):
 if __name__ == "__main__":
     home = Path("/opt/data")
     os.chdir(home)
+    if not os.environ.get("OPENROUTER_API_KEY") or not os.environ.get("HERMES_URL"):
+        raise SystemExit("Run server-bring-up-hermes.yml first")
     request = Request("https://openrouter.ai/api/v1/key", headers={
         "Authorization": "Bearer " + os.environ["OPENROUTER_API_KEY"],
     })
@@ -52,6 +71,8 @@ if __name__ == "__main__":
     gateway = next(row.split()[2] for row in routes if row.split()[1] == "00000000")
     proxy = str(ipaddress.IPv4Address(bytes.fromhex(gateway)[::-1]))
     configure(home, os.environ["HERMES_URL"], proxy)
-    if sys.argv[1:3] == ["gateway", "run"] and not (home / "webapp/sign-in-registration.json").is_file():
-        raise SystemExit("Register Webapp sign-in before starting Hermes")
+    if sys.argv[1:3] == ["gateway", "run"]:
+        if not (home / "webapp/sign-in-registration.json").is_file():
+            raise SystemExit("Register Webapp sign-in before starting Hermes")
+        install_soul(home, Path(__file__).with_name("SOUL.md"))
     os.execv("/opt/hermes/.venv/bin/hermes", ["hermes", *sys.argv[1:]])

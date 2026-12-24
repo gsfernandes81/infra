@@ -100,7 +100,6 @@
   gather_facts: false
   vars:
     deploy_excluded:
-      hermes: private trial with interactive owner registration and Tailscale Serve
       ionic-traces: excluded here, since up would start it if it is stopped
   tasks:
     - name: Check what to redeploy was named
