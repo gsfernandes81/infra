@@ -32,6 +32,21 @@ with socket.create_connection(("openrouter.ai", 443), timeout=10):
 home = Path("/opt/data")
 os.chdir(home)
 actual.configure(home, os.environ["HERMES_URL"], "172.17.0.1")
+sys.path.insert(0, "/opt/hermes")
+from tools.toolsets import _select_tool_names, resolve_toolset
+
+config = actual.yaml.safe_load((home / "config.yaml").read_text())
+disabled = config["agent"]["disabled_toolsets"]
+web = {"web_search", "web_extract"}
+for platform, enabled in config["platform_toolsets"].items():
+    selected = _select_tool_names(enabled, disabled, quiet_mode=True)
+    assert web <= selected, (platform, web - selected)
+    for group in ("terminal", "file", "browser", "code_execution"):
+        assert selected.isdisjoint(resolve_toolset(group)), (platform, group)
+
+assert _select_tool_names(["debugging"], disabled, quiet_mode=True) == web
+assert web.isdisjoint(_select_tool_names(["web"], disabled + ["debugging"], quiet_mode=True))
+
 registration = home / "webapp/sign-in-registration.json"
 registration.parent.mkdir(exist_ok=True)
 registration.write_text(json.dumps(dict(

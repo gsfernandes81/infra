@@ -45,7 +45,7 @@ def configure(home, url, proxy):
     config["model"] = dict(provider="openrouter", default="openai/gpt-5-mini")
     config.setdefault("security", {})["allow_lazy_installs"] = False
     config.setdefault("agent", {})["disabled_toolsets"] = [
-        "terminal", "debugging", "file", "browser", "computer_use", "code_execution",
+        "terminal", "file", "browser", "computer_use", "code_execution",
         "connections", "skills", "desktop_ui", "catalog", "delegation", "kanban",
     ]
     config["platform_toolsets"] = dict.fromkeys(
