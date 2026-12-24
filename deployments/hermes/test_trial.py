@@ -33,7 +33,8 @@ class Trial(unittest.TestCase):
     def test_config(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.yaml"
-            path.write_text("plugins: {enabled: [hermes-mobile-app-connector]}\n")
+            path.write_text("plugins: {enabled: [hermes-mobile-app-connector]}\n"
+                            "model: {provider: openrouter, default: openai/gpt-5-mini}\n")
             for origin in ("https://example.org", "http://one.test.ts.net", "https://one.test.ts.net/"):
                 with self.assertRaisesRegex(SystemExit, "Tailscale"):
                     configure(path.parent, origin, "172.19.0.1")
@@ -42,6 +43,7 @@ class Trial(unittest.TestCase):
             config = yaml.safe_load(path.read_text())
             self.assertEqual(config["dashboard"]["trusted_proxies"], ["172.20.0.1"])
             self.assertEqual(config["model"]["provider"], "openrouter")
+            self.assertEqual(config["model"]["default"], "google/gemini-4-hydrogen")
             self.assertIn("hermes-mobile-app-connector", config["plugins"]["enabled"])
             self.assertIn("kanban", config["agent"]["disabled_toolsets"])
             self.assertFalse(config["kanban"]["dispatch_in_gateway"])

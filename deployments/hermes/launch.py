@@ -42,7 +42,7 @@ def configure(home, url, proxy):
     config = (yaml.safe_load(path.read_text()) or {}) if path.exists() else {}
     config["webapp"] = dict(enabled=True, host="0.0.0.0", port=9120, public_url=url)
     config.setdefault("dashboard", {})["trusted_proxies"] = [proxy]
-    config["model"] = dict(provider="openrouter", default="openai/gpt-5-mini")
+    config["model"] = dict(provider="openrouter", default="google/gemini-4-hydrogen")
     config.setdefault("security", {})["allow_lazy_installs"] = False
     config.setdefault("agent", {})["disabled_toolsets"] = [
         "computer_use", "connections", "catalog", "kanban",
