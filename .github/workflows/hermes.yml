@@ -16,7 +16,7 @@ jobs:
       OPENROUTER_API_KEY: stub
       HERMES_URL: https://one.example.ts.net
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: docker compose build
       - run: |
           docker compose run --rm -T \

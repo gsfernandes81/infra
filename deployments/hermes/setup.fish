@@ -27,6 +27,11 @@ sudo docker compose run --rm hermes webapp register --public-url "$url"; or exit
 sudo docker compose run --rm hermes plugins install hermes-mobile-app-connector; or exit 1
 sudo docker compose run --rm hermes plugins enable hermes-mobile-app-connector; or exit 1
 sudo docker compose up -d --wait --wait-timeout 240; or exit 1
+set -l status_code (curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:9120/api/auth/me)
+if test "$status_code" != 401
+    echo "Expected 401 from the local Webapp. Leaving Serve off." >&2
+    exit 1
+end
 check_serve; or exit 1
 sudo tailscale serve --bg --https=443 http://127.0.0.1:9120; or exit 1
 echo "Connect Hermes Mobile to $url"
