@@ -26,7 +26,11 @@ services:
     logging:
       driver: local
     healthcheck:
-      test: ["CMD", "setpriv", "--reuid=hermes", "--regid=hermes", "--clear-groups", "curl", "-sS", "-o", "/dev/null", "http://127.0.0.1:9120/"]
+      test:
+        - CMD-SHELL
+        - >-
+          test "$$(setpriv --reuid=hermes --regid=hermes --clear-groups
+          curl -q -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:9120/api/auth/me)" = 401
       interval: 30s
       start_period: 120s
       timeout: 5s

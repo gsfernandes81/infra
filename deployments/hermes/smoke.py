@@ -46,12 +46,13 @@ try:
         probe = subprocess.run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
                                 "--max-time", "2", "http://127.0.0.1:9120/api/auth/me"],
                                stdout=subprocess.PIPE)
-        if probe.returncode == 0:
+        if probe.returncode == 0 and probe.stdout != b"503":
             if probe.stdout != b"401":
                 sys.exit(f"Expected sign-in gate, got {probe.stdout}")
             break
         sleep(1)
     else:
+        subprocess.run(["curl", "-sS", "http://127.0.0.1:9120/api/auth/me"])
         sys.exit("Gateway did not become ready")
 finally:
     gateway.terminate()
