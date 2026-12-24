@@ -45,12 +45,26 @@ def configure(home, url, proxy):
     config["model"] = dict(provider="openrouter", default="openai/gpt-5-mini")
     config.setdefault("security", {})["allow_lazy_installs"] = False
     config.setdefault("agent", {})["disabled_toolsets"] = [
-        "terminal", "file", "browser", "computer_use", "code_execution",
-        "connections", "skills", "desktop_ui", "catalog", "delegation", "kanban",
+        "computer_use", "connections", "catalog", "kanban",
     ]
-    config["platform_toolsets"] = dict.fromkeys(
-        ["cli", "desktop", "webapp", "cron"],
-        ["memory", "session_search", "todo", "clarify", "web", "cronjob"],
+    base = ["memory", "session_search", "todo", "clarify", "web", "cronjob"]
+    interactive = base + ["delegation", "skills", "browser", "terminal", "file", "code_execution"]
+    config["platform_toolsets"] = {
+        "cli": interactive,
+        "desktop": interactive + ["desktop_ui"],
+        "webapp": interactive.copy(),
+        "cron": base,
+    }
+    config.setdefault("kanban", {}).update(dispatch_in_gateway=False, notify_in_gateway=False)
+    config.setdefault("delegation", {}).update(
+        max_concurrent_children=2, max_spawn_depth=1, max_iterations=12,
+        orchestrator_enabled=False, subagent_auto_approve=False, auto_resume=False,
+    )
+    workspace = home / "workspace"
+    workspace.mkdir(mode=0o700, exist_ok=True)
+    config.setdefault("terminal", {}).update(backend="local", cwd=str(workspace))
+    config.setdefault("browser", {}).update(
+        cloud_provider="local", headed=False, user_data_dir="", use_real_profile=False, cdp_url="",
     )
     tmp = home / "config.yaml.new"
     tmp.write_text(yaml.safe_dump(config))

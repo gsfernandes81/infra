@@ -3,6 +3,7 @@ services:
   hermes:
     build: .
     pull_policy: never
+    init: true
     restart: unless-stopped
     environment:
       HOME: /opt/data
