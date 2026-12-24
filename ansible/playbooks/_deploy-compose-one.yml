@@ -9,7 +9,6 @@
 - name: Note where {{ dep.name }} lives on {{ dep.host }}
   ansible.builtin.set_fact:
     dep_dir: "{{ hostvars[dep.host].infra_checkout }}/deployments/{{ dep.name }}"
-    dep_skipped: false
     # -e recreate=true makes the plan and the `up` recreate every container, so a deployment
     # whose files did not change can still be put through the question, `up` and its probe.
     dep_recreate: "{{ 'always' if (recreate | default(false) | bool) else 'auto' }}"
@@ -146,15 +145,13 @@
 - name: "--check, bring-up: say the plan waits"
   ansible.builtin.debug:
     msg: >-
-      --check of a first bring-up: the plan for {{ dep.name }} needs the credentials that
+      --check of a first bring-up: the plan for {{ dep.name }} needs the tunnel keys that
       a real run writes to .env before this step, so it is skipped. Everything above ran.
   changed_when: true
   when: ansible_check_mode and (bringup | default(false) | bool)
 
 - name: Plan, ask, redeploy and check
-  when:
-    - not dep_skipped
-    - not (ansible_check_mode and (bringup | default(false) | bool))
+  when: not (ansible_check_mode and (bringup | default(false) | bool))
   block:
     # ── images the host lacks, which Compose's dry run cannot plan past ────────
     # The dry run fakes the pull and then asks the REAL daemon about the image when it plans the

@@ -1,8 +1,0 @@
-set -eu
-umask 077
-cd /usr/local/lib/hermes-trial
-/usr/sbin/nft -f filter.nft
-chown hermes:hermes /opt/data
-exec /usr/bin/setpriv --reuid=hermes --regid=hermes --clear-groups \
-    --bounding-set=-all --inh-caps=-all --ambient-caps=-all \
-    /opt/hermes/.venv/bin/python -I launch.py "$@"
