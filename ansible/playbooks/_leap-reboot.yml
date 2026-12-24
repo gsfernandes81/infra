@@ -73,8 +73,11 @@
     timeout: 900
   when: reboot_go | bool
 
-# Retried, since a slow shutdown can still answer on the old boot. If the old boot goes
-# away mid-retry the task stops unreachable, and the play is safe to run again.
+# Retried, since a slow shutdown can still answer on the old boot. The old boot can drop
+# the connection as it goes down and the new boot's sshd answer only a moment later; the
+# until/retries alone reads that dropped connection as unreachable and stops the play, so
+# ansible_ssh_retries has the ssh plugin ride out the transient "banner exchange" timeout.
+# A host that is genuinely down still fails, after those retries.
 - name: "If rebooting: wait for the new boot's id"
   ansible.builtin.raw: cat /proc/sys/kernel/random/boot_id
   register: reboot_after
@@ -83,3 +86,5 @@
   delay: 10
   changed_when: false
   when: reboot_go | bool
+  vars:
+    ansible_ssh_retries: 5
