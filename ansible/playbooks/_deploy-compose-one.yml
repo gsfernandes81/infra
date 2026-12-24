@@ -146,13 +146,15 @@
 - name: "--check, bring-up: say the plan waits"
   ansible.builtin.debug:
     msg: >-
-      --check of a first bring-up: the plan for {{ dep.name }} needs the tunnel keys that
+      --check of a first bring-up: the plan for {{ dep.name }} needs the credentials that
       a real run writes to .env before this step, so it is skipped. Everything above ran.
   changed_when: true
   when: ansible_check_mode and (bringup | default(false) | bool)
 
 - name: Plan, ask, redeploy and check
-  when: not (ansible_check_mode and (bringup | default(false) | bool))
+  when:
+    - not dep_skipped
+    - not (ansible_check_mode and (bringup | default(false) | bool))
   block:
     # ── images the host lacks, which Compose's dry run cannot plan past ────────
     # The dry run fakes the pull and then asks the REAL daemon about the image when it plans the

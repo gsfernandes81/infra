@@ -1,0 +1,9 @@
+---
+- name: Require the Webapp to reject requests without credentials
+  ansible.builtin.uri:
+    url: http://127.0.0.1:9120/api/auth/me
+    status_code: 401
+    follow_redirects: none
+    use_proxy: false
+    use_netrc: false
+  delegate_to: "{{ dep.host }}"

@@ -1,0 +1,156 @@
+---
+- name: Locate the dedicated Hermes volume if already created
+  ansible.builtin.command:
+    argv: [docker, volume, ls, --filter, 'name=^hermes_data$', --format, '{% raw %}{{.Mountpoint}}{% endraw %}']
+  delegate_to: "{{ dep.host }}"
+  become: true
+  register: hermes_volume
+  check_mode: false
+  changed_when: false
+
+- name: Check for completed Webapp registration without reading the credentials
+  ansible.builtin.stat:
+    path: "{{ hermes_volume.stdout }}/webapp/sign-in-registration.json"
+    get_checksum: false
+    get_mime: false
+  when: hermes_volume.stdout | length > 0
+  delegate_to: "{{ dep.host }}"
+  become: true
+  register: hermes_registration
+
+- name: Decide whether owner registration is needed
+  ansible.builtin.set_fact:
+    hermes_registered: "{{ hermes_registration.stat.isreg | default(false) }}"
+
+- name: Leave unregistered trials alone during fleet redeploys
+  ansible.builtin.set_fact:
+    dep_skipped: true
+    deploy_summary: "{{ (deploy_summary | default([])) + [dep.host ~ '/hermes: awaiting server-bring-up-hermes.yml'] }}"
+  when: deployment == 'all' and not hermes_registered
+
+- name: Check the private deployment
+  when: not dep_skipped
+  block:
+    - name: Require the bring-up play for first registration
+      ansible.builtin.assert:
+        that: hermes_registered or hermes_setup | default(false) | bool
+        fail_msg: Run server-bring-up-hermes.yml first.
+
+    - name: Read Tailscale state
+      ansible.builtin.command: tailscale status --json
+      delegate_to: "{{ dep.host }}"
+      register: hermes_tailnet
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: Identify the private HTTPS hostname
+      ansible.builtin.set_fact:
+        hermes_dns: "{{ (hermes_tailnet.stdout | from_json).Self.DNSName.rstrip('.') }}"
+
+    - name: Require an active tailnet and MagicDNS name
+      ansible.builtin.assert:
+        that:
+          - (hermes_tailnet.stdout | from_json).BackendState == 'Running'
+          - hermes_dns is match('^[a-z0-9-]+[.][a-z0-9-]+[.]ts[.]net$')
+
+    - name: Set the OAuth origin
+      ansible.builtin.set_fact:
+        hermes_url: "https://{{ hermes_dns }}"
+
+    - name: Check Tailscale routing before registration
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../deploy-hooks/hermes/serve.yml"
+      when: hermes_setup | default(false) | bool
+
+    - name: Check the host environment file
+      ansible.builtin.stat:
+        path: "{{ dep_dir }}/.env"
+        get_checksum: false
+        get_mime: false
+      register: hermes_env
+      delegate_to: "{{ dep.host }}"
+
+    - name: Require private credentials or a new installation
+      ansible.builtin.assert:
+        that:
+          - >-
+            (hermes_env.stat.exists and hermes_env.stat.isreg and hermes_env.stat.mode == '0600')
+            or (not hermes_env.stat.exists and not hermes_registered)
+        fail_msg: Check the host's .env file and permissions (0600).
+
+    - name: Initialise the dedicated credentials
+      when: not hermes_env.stat.exists and not ansible_check_mode
+      block:
+        - name: Ask for the dedicated OpenRouter key
+          ansible.builtin.pause:
+            prompt: "Hermes OpenRouter key ($10 total, no reset)"
+            echo: false
+          register: hermes_key
+          no_log: true
+
+        - name: Check the key format
+          ansible.builtin.assert:
+            that: hermes_key.user_input is match('^sk-or-[A-Za-z0-9_-]+$')
+          no_log: true
+
+        - name: Write credentials once
+          ansible.builtin.copy:
+            dest: "{{ dep_dir }}/.env"
+            content: |
+              HERMES_URL={{ hermes_url }}
+              OPENROUTER_API_KEY={{ hermes_key.user_input }}
+            mode: "0600"
+            force: false
+          delegate_to: "{{ dep.host }}"
+          no_log: true
+          diff: false
+
+    - name: Check the saved origin and key without printing file contents
+      ansible.builtin.command:
+        argv: [grep, -Eq, "{{ item }}", .env]
+        chdir: "{{ dep_dir }}"
+      loop:
+        - "^HERMES_URL={{ hermes_url | regex_escape }}$"
+        - '^OPENROUTER_API_KEY=sk-or-[A-Za-z0-9_-]+$'
+      delegate_to: "{{ dep.host }}"
+      check_mode: false
+      changed_when: false
+      when: hermes_env.stat.exists or not ansible_check_mode
+
+    - name: Build the reviewed image before Compose plans the rollout
+      ansible.builtin.command:
+        cmd: docker compose build hermes
+        chdir: "{{ dep_dir }}"
+      async: 14400
+      poll: 15
+      delegate_to: "{{ dep.host }}"
+      become: true
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Register Hermes before its first start
+      when: not hermes_registered and not ansible_check_mode
+      block:
+        - name: Wait for the owner to approve the Nous device login
+          ansible.builtin.pause:
+            prompt: |
+              In another terminal on {{ dep.host }}, in {{ dep_dir }}, run:
+              sudo docker compose run --rm hermes auth add nous
+              Complete the browser login privately, then type yes here to continue
+          register: hermes_login
+
+        - name: Require completed sign-in
+          ansible.builtin.assert:
+            that: hermes_login.user_input | lower == 'yes'
+
+        - name: Set up notifications and register the owner for this HTTPS origin
+          ansible.builtin.command:
+            argv: "{{ ['docker', 'compose', 'run', '--rm', '-T', 'hermes'] + item }}"
+            chdir: "{{ dep_dir }}"
+          loop:
+            - [plugins, install, hermes-mobile-app-connector]
+            - [plugins, enable, hermes-mobile-app-connector]
+            - [webapp, register, --public-url, "{{ hermes_url }}"]
+          delegate_to: "{{ dep.host }}"
+          become: true
+          no_log: true

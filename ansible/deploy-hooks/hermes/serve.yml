@@ -1,0 +1,35 @@
+---
+- name: Read Tailscale Serve and Funnel configuration
+  ansible.builtin.command: tailscale serve status --json
+  become: true
+  check_mode: false
+  changed_when: false
+  delegate_to: "{{ dep.host }}"
+  register: hermes_routes
+
+- name: Treat a null Serve response as unconfigured
+  ansible.builtin.set_fact:
+    hermes_config: "{{ {} if hermes_routes.stdout | trim == 'null' else hermes_routes.stdout | from_json }}"
+
+- name: Recognise only the exact private Hermes route or an empty configuration
+  vars:
+    config: "{{ hermes_config }}"
+    endpoint: "{{ hermes_dns }}:443"
+    hermes_handlers:
+      Handlers:
+        /:
+          Proxy: http://127.0.0.1:9120
+  ansible.builtin.assert:
+    that:
+      - config is mapping
+      - config.keys() | difference(['TCP', 'Web', 'AllowFunnel']) | length == 0
+      - not (config.AllowFunnel | default({}) | dict2items | selectattr('value') | list)
+      - >-
+        (not config.get('TCP') and not config.get('Web')) or
+        (config.get('TCP') == {'443': {'HTTPS': true}} and
+         config.get('Web') == {endpoint: hermes_handlers})
+    fail_msg: Existing Serve or Funnel configuration differs. Review it before proceeding.
+
+- name: Record whether HTTPS already points at Hermes
+  ansible.builtin.set_fact:
+    hermes_served: "{{ hermes_config.get('Web', {}) | length > 0 }}"
