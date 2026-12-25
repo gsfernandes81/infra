@@ -57,8 +57,6 @@ services:
 
   immich-machine-learning:
     image: ghcr.io/immich-app/immich-machine-learning:v4.0.0@sha256:bf48002b2d1a0e0a63fd4c9d9f43e554fc92c3f488bcf11952f3efe33fb5ca87
-    # Its re-exported models are the default from v4.0.0; the explicit v2 pin was removed
-    # once v4 was proven.
     deploy:
       resources:
         limits:
