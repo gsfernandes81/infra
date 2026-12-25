@@ -1,0 +1,26 @@
+---
+# Before a deployment preview, sync only the hosts it will use:
+#   ansible-playbook playbooks/server-sync-checkout.yml --limit zero
+# Without --limit this updates the fleet. --check verifies existing checkouts only.
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: _assert-inventory.yml
+  vars:
+    required_group: fleet
+
+- name: Fast-forward selected host checkouts to the reviewed commit
+  hosts: fleet
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  tasks:
+    - name: Require a clean controller checkout
+      ansible.builtin.import_tasks: _review-anchor.yml
+      vars:
+        anchor_paths: ['.']
+
+    - name: Synchronise the whole checkout
+      ansible.builtin.import_tasks: _sync-host-checkout.yml
+      vars:
+        sync_host: "{{ inventory_hostname }}"
+        sync_paths: ['.']
+        anchor_head: "{{ anchor_head_raw.stdout | trim }}"

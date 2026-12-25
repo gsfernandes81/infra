@@ -37,9 +37,9 @@
 #                                       for send2ereader). It replaces <name> only; the
 #                                       zone is still appended here.
 #
-# ── the host's checkout: pulled here, not by hand ────────────────────────────
-#   The host runs the deployment from ~/infra, so before anything is created the play runs
-#   `git pull --ff-only` there and then REQUIRES the host to be on exactly this control
+# ── the host's checkout ──────────────────────────────────────────────────────
+#   Real runs fast-forward main. Before --check, use server-sync-checkout.yml with
+#   --limit if behind. The host must be on exactly this control
 #   node's commit, with no uncommitted changes under deployments/<name>/ on either side —
 #   server-install-system-files.yml's design (its header, "WHERE THE BYTES COME FROM").
 #   You still pull here, on the control node: that checkout is the one you reviewed.
@@ -264,8 +264,7 @@
       ansible.builtin.setup:
         gather_subset: ['!all']
 
-    # ── the delivery vehicle, pulled to the anchor — before anything is created ──
-    - name: Pull {{ inventory_hostname }}'s checkout and check it is the reviewed commit
+    - name: Verify the reviewed checkout, fast-forwarding only on a real run
       ansible.builtin.import_tasks: _sync-host-checkout.yml
       vars:
         sync_host: "{{ inventory_hostname }}"

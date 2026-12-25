@@ -261,7 +261,7 @@ wait_gavin dhcp | report
 # On the day the box clones its checkout from GitHub at main, which is the control node's
 # commit. Here the commit under test is on a branch or is a pull request's merge commit,
 # so gavin's git on the box is pointed at a copy of it instead: a bare repository the
-# runner sends before the play, holding that commit as the branch sim-under-test, and a
+# runner sends before the play, holding that commit as main, and a
 # url.insteadOf line for GitHub's address. The clone is still the play's own, and the
 # system files play finds the box on the commit it reviewed, as it requires.
 setup_inv=$repo/ansible/inventory.sim-setup
@@ -312,8 +312,8 @@ setup_first() {
 	# scp, since the image has no tar.
 	if ! { rm -rf seed && mkdir seed && git init -q --bare seed/.sim-infra.git &&
 		git -C seed/.sim-infra.git config receive.shallowUpdate true &&
-		git -C "$repo" push -q "$PWD/seed/.sim-infra.git" "$sha:refs/heads/sim-under-test" &&
-		git -C seed/.sim-infra.git symbolic-ref HEAD refs/heads/sim-under-test &&
+		git -C "$repo" push -q "$PWD/seed/.sim-infra.git" "$sha:refs/heads/main" &&
+		git -C seed/.sim-infra.git symbolic-ref HEAD refs/heads/main &&
 		scp -q -r -i key -P "$(cat port)" -o StrictHostKeyChecking=no -o UserKnownHostsFile=known \
 			-o BatchMode=yes seed/.sim-infra.git gavin@127.0.0.1:/home/gavin/ &&
 		printf '[url "/home/gavin/.sim-infra.git"]\n\tinsteadOf = https://github.com/gsfernandes81/infra.git\n' |
@@ -496,9 +496,7 @@ deploy_plans() {
 	fi
 	# The box's checkout must be on exactly the commit this run tests, as the play requires
 	# of a host. It is fetched by its sha, or for a pull request by the ref GitHub tests,
-	# whose merge commit is on no branch, onto a local branch that tracks itself, so the
-	# play's own `git pull --ff-only` has an upstream and finds nothing newer: a branch that
-	# moved on since this run was queued cannot pull the box past the commit under test.
+	# whose merge commit is on no branch. The preview verifies that commit without fetching.
 	sha=$(git -C "$repo" rev-parse HEAD)
 	# gavin's login shell is fish, so each step on the box goes to bash on stdin, and a
 	# failed one is printed rather than ending the run under set -e.
@@ -507,8 +505,6 @@ set -e
 cd ~/infra
 git fetch -q origin '$sha' 2>/dev/null || git fetch -q origin '${GITHUB_REF:-refs/heads/main}'
 git checkout -q -B sim-under-test FETCH_HEAD
-git config branch.sim-under-test.remote .
-git config branch.sim-under-test.merge refs/heads/sim-under-test
 git rev-parse HEAD
 STEP
 )

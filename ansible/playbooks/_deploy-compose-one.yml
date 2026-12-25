@@ -6,8 +6,7 @@
 # delegated task reads `ansible_*` connection variables from the target but NOT its other
 # group variables, which is why `infra_checkout` is taken from hostvars below.
 
-# ── the host's checkout, pulled to the commit this control node reviewed ────
-- name: Pull the host's checkout, check its commit
+- name: Verify the reviewed checkout, fast-forwarding only on a real run
   ansible.builtin.import_tasks: _sync-host-checkout.yml
   vars:
     sync_host: "{{ dep.host }}"

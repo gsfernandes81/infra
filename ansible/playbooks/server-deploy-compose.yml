@@ -13,7 +13,8 @@
 # -K because docker needs root and gavin is not in the docker group.
 #
 # WHAT ONE DEPLOYMENT GOES THROUGH, in order, and a refusal at any step touches nothing:
-#   1. The host's checkout is pulled fast-forward only and must be clean under the
+#   1. Real runs fast-forward main. Before --check, use server-sync-checkout.yml
+#      with --limit if the host is behind. The checkout must be clean under the
 #      deployment and on exactly the commit this checkout reviewed. Uncommitted edits here
 #      stop the run: the host runs the commit, not what is on this screen.
 #   2. PLAN. Compose is asked what `up` would do, as a dry run, and the answer is printed:

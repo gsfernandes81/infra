@@ -10,6 +10,7 @@ import unittest
 
 PLAYS = Path(__file__).resolve().parents[1] / "ansible/playbooks"
 INSTALL = "server-install-system-files.yml"
+SYNC = "server-sync-checkout.yml"
 
 
 def git(repo, *args):
@@ -58,7 +59,7 @@ fi
         variables = dict(control_checkout=str(self.control), ansible_become=False)
         result = subprocess.run(
             ["ansible-playbook", "-i", self.inventory, PLAYS / name, "-e", json.dumps(variables), *args],
-            cwd=self.root, env=dict(os.environ, ANSIBLE_NOCOLOR="1"),
+            cwd=self.root, env=dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_PIPELINING="1"),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         if failure:
             self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -91,6 +92,44 @@ fi
         for args in [[], ["--check"]]:
             output = self.play(*args, failure="beta: preview failed for a")
             self.assertIn("stub validator refused a", output)
+
+    def test_sync_before_preview(self):
+        old = git(self.beta, "rev-parse", "HEAD")
+        git(self.control, "commit", "--allow-empty", "-qm", "reviewed")
+        self.play("--check", failure="server-sync-checkout.yml")
+        self.play("--check", "--limit", "beta", name=SYNC, failure="server-sync-checkout.yml")
+        self.assertEqual(git(self.beta, "rev-parse", "HEAD"), old)
+        self.assertFalse((self.beta / ".git/FETCH_HEAD").exists())
+        self.play("--limit", "beta", name=SYNC)
+        self.assertEqual(git(self.beta, "rev-parse", "HEAD"), git(self.control, "rev-parse", "HEAD"))
+        self.assertEqual(git(self.root / "alpha", "rev-parse", "HEAD"), old)
+        self.play("--check", "--limit", "beta")
+        self.assertFalse(list(self.root.glob("*.installed")))
+        self.play()
+        self.assertEqual(git(self.root / "alpha", "rev-parse", "HEAD"), git(self.control, "rev-parse", "HEAD"))
+
+    def test_unreviewed_origin(self):
+        old = git(self.beta, "rev-parse", "HEAD")
+        git(self.root, "clone", "-q", str(self.control), "other")
+        git(self.root / "other", "-c", "user.name=Sim", "-c", "user.email=sim@example.invalid",
+            "commit", "--allow-empty", "-qm", "newer")
+        git(self.beta, "remote", "set-url", "origin", str(self.root / "other"))
+        self.play(name=SYNC, failure="but the controller reviewed")
+        self.assertEqual(git(self.beta, "rev-parse", "HEAD"), old)
+
+    def test_inventory_preview(self):
+        # Stop before data collection; only the controller Git checks are under test.
+        source = (PLAYS / "server-generate-fleet-inventory.yml").read_text()
+        preflight, marker, _ = source.partition("    - name: Read the listening TCP sockets")
+        self.assertTrue(marker)
+        stub = self.root / "inventory.yml"
+        stub.write_text(preflight.replace("gather_facts: true", "gather_facts: false"))
+        git(self.control, "remote", "add", "origin", str(self.beta))
+        self.play("--check", name=stub)
+        git(self.control, "commit", "--allow-empty", "-qm", "ahead")
+        self.play("--check", name=stub, failure="Reconcile any difference")
+        self.assertFalse((self.control / ".git/FETCH_HEAD").exists())
+        self.assertEqual(git(self.control, "branch", "-r"), "")
 
 
 if __name__ == "__main__":
