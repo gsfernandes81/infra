@@ -215,7 +215,6 @@
       ansible.builtin.debug:
         msg: >-
           {% set out = ['Would ' ~ sd_verb ~ ':'] %}{% for t in sd_todo %}{% set _ = out.append('  ' ~ t.host ~ '/' ~ t.dep ~ ' ' ~ t.name ~ ' (' ~ t.id ~ '), ' ~ t.state) %}{% endfor %}{% if sd_todo | length == 0 %}{% set _ = out.append('  nothing: every container is already ' ~ sd_to_state) %}{% endif %}{% if sd_others | default([]) | length > 0 %}{% set _ = out.append('Left running:') %}{% for o in sd_others %}{% set _ = out.append('  ' ~ o) %}{% endfor %}{% endif %}{% for e in sd_empty %}{% set _ = out.append('No containers: ' ~ e.host ~ '/' ~ e.name) %}{% endfor %}{% if sd_start and sd_oneshot | length > 0 %}{% set _ = out.append('Left exited, one-shots: ' ~ (sd_oneshot | join(', '))) %}{% endif %}{{ out }}
-      changed_when: true
 
     - name: "If any and not --check: ask to {{ sd_verb }} them"
       ansible.builtin.pause:
@@ -293,10 +292,9 @@
       ansible.builtin.debug:
         msg: >-
           {% set out = [] %}{% for t in sd_todo %}{% set _ = out.append(t.host ~ '/' ~ t.dep ~ ' ' ~ t.name ~ ' (' ~ t.id ~ '): ' ~ sd_now[t.id].state) %}{% endfor %}{{ out }}
-      changed_when: true
       when: sd_go | bool
 
-    - name: "If declined: say so in the closing line"
+    - name: "If declined: say so in the recap"
       ansible.builtin.set_stats:
         data:
           incomplete: "nothing was {{ 'started' if sd_start else 'stopped' }}: the question was not answered y"

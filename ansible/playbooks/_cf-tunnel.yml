@@ -95,7 +95,6 @@
   # uselessly, that there are none. Neither id is a secret.
   ansible.builtin.debug:
     msg: "zone {{ cf_zone }} = {{ cf_zone_id }} · account = {{ cf_account_id }}"
-  changed_when: true
 
 # ── 1  the tunnel ───────────────────────────────────────────────────────
 # Locally-managed (config_src: local), so ingress lives in a tracked config.yml rather
@@ -111,8 +110,8 @@
   # "file not found", and the module text comes from the control node's version.
   #
   # no_log, because the registered result holds the file itself, TunnelSecret included,
-  # and a run with the default callback and -v (ansible.cfg's escape hatch for a transcript)
-  # prints it. no_log also censors the failure, so the read never fails here: the assert
+  # and a run with -v prints successful results in full.
+  # no_log also censors the failure, so the read never fails here: the assert
   # below names any failure but "not found", from the module's message, which carries no
   # secret.
   ansible.builtin.slurp:
@@ -224,7 +223,6 @@
     msg: >-
       tunnel {{ cf_name }}: HTTP {{ cf_tunnel_new.status | default('?') }}:
       {{ cf_tunnel_new.json.errors | default(cf_tunnel_new.msg) | default('no detail') }}
-  changed_when: true
   when:
     - cf_tunnel_new is not skipped
     - (cf_tunnel_new.status | default(0) not in [200, 201]) or not (cf_tunnel_new.json.success | default(false))

@@ -246,7 +246,6 @@
         msg: >-
           {{ item.item.item }}: saved on the host;
           {{ 'live copy updated' if item.rc == 0 else 'recreate dev to pick up the change' }}.
-      changed_when: true
       loop: "{{ refreshed.results | default([]) }}"
       loop_control:
         label: "{{ item.item.item }}"

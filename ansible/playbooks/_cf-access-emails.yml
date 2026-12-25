@@ -22,7 +22,6 @@
 - name: "If no allowed-emails list: print how to make one"
   ansible.builtin.debug:
     msg: "{{ cf_access_emails_howto }}"
-  changed_when: true
   when: not cf_emails_stat.stat.exists
 
 - name: "Access login: check the allowed-emails list exists"

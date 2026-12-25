@@ -77,7 +77,6 @@
     - name: Print what would be started
       ansible.builtin.debug:
         msg: "{{ immich_before.results | map(attribute='stdout') | zip(immich_containers) | map('reverse') | map('join', ': ') | list }}"
-      changed_when: true
       when: ansible_check_mode
 
     - name: Start each container and wait for it
@@ -97,5 +96,4 @@
     - name: Print the containers
       ansible.builtin.debug:
         msg: "{{ immich_after.stdout_lines }}"
-      changed_when: true
       when: not ansible_check_mode

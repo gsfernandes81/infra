@@ -130,8 +130,6 @@
           so ssh-{{ inventory_hostname }}.{{ dns_zone }} stays down.
 
     - name: Print the tunnel id and the steps after this
-      # changed_when: true, or display_ok_hosts = False in ansible.cfg hides the one thing
-      # this play exists to hand on (ansible.cfg, beside the setting).
       ansible.builtin.debug:
         msg: |
           {{ inventory_hostname }}'s tunnel is {{ cf_tunnel_id | default(cf_unknown_id, true) }}.
@@ -144,4 +142,3 @@
             3. Gate the hostname: server-create-fleet-ssh-access.yml -e host={{ inventory_hostname }}.
             4. For each browser hostname in that config, once its service runs:
                server-create-browser-login.yml -e host={{ inventory_hostname }} -e subdomain=<name>.
-      changed_when: true

@@ -369,7 +369,6 @@
           {%- endfor -%}
           {{ lines }}
       run_once: true
-      changed_when: true
 
     - name: Check no mount on {{ inventory_hostname }} failed
       ansible.builtin.assert:

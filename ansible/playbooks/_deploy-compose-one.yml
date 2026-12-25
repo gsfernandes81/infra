@@ -147,7 +147,6 @@
     msg: >-
       --check of a first bring-up: the plan for {{ dep.name }} needs the tunnel keys that
       a real run writes to .env before this step, so it is skipped. Everything above ran.
-  changed_when: true
   when: ansible_check_mode and (bringup | default(false) | bool)
 
 - name: Plan, ask, redeploy and check
@@ -284,7 +283,6 @@
         msg: >-
           {{ dep.name }} on {{ dep.host }}:
           {{ 'would change: ' ~ (dep_plan_lines | join('; ')) if dep_plan_changed | bool else 'nothing to change.' }}
-      changed_when: true
 
     # ── ask ──────────────────────────────────────────────────────────────────────
     - name: "If changes and not --check: ask about {{ dep.name }}"
@@ -440,7 +438,6 @@
                | rejectattr('value', 'in', dep_before.values()) | map(attribute='key') | list or 'none' }};
           unchanged {{ dep_after | dict2items | selectattr('value', 'in', dep_before.values())
                | map(attribute='key') | list or 'none' }}
-      changed_when: true
       when: dep_go | bool
 
     - name: "If declined: note it for the closing line"

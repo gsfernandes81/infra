@@ -139,7 +139,6 @@
         msg: >-
           would install: {{ (missing + (['rassumfrassum (pip)'] if rass_path.rc != 0 else []))
                             | join(' ') or 'nothing' }}
-      changed_when: true
       when: ansible_check_mode
 
     - name: "Termux: install the missing packages with pkg"
@@ -299,7 +298,6 @@
                  ~ 'buffers close).'
                  if emacsd_before.stat.exists and emacsd_files is changed
                     and emacsd_status.stdout is search('^run:') else '' }}
-          changed_when: true
 
     # ── the retired Neovim setup ───────────────────────────────────────────────
     # client-home-nvim.yml linked ~/.config/nvim to clients/nvim, both retired on
@@ -325,5 +323,4 @@
         msg: >-
           Removed the ~/.config/nvim link to the retired clients/nvim. Neovim's plugins and
           parsers are still in {{ home }}/.local/share/nvim; `rm -rf` it to reclaim the space.
-      changed_when: true
       when: nvim_link_removed is changed

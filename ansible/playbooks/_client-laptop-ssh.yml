@@ -80,7 +80,6 @@
         msg: >-
           This is WSL, on the laptop itself: its llama-server is reached without a tunnel,
           so no {{ laptop_alias }} block is written here.
-      changed_when: true
       when: on_wsl | bool
 
     - name: Write the laptop block and its pinned host key

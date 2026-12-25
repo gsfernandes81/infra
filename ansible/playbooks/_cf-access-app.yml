@@ -173,7 +173,6 @@
       {%- if acc_app_readable -%}
         {%- for d in acc_app_diff %} {{ d.field }} ({{ d.got }}, to be {{ d.want }}){{ ',' if not loop.last else '' }}{% endfor -%}
       {%- endif -%}.
-  changed_when: true
   vars:
     acc_app_read: "{{ acc_app_r }}"
     acc_app_readable: *acc_app_readable
@@ -220,7 +219,6 @@
     msg: >-
       {{ acc_domain }}: HTTP {{ acc_app_w.status | default('?') }}:
       {{ acc_app_w.json.errors | default(acc_app_w.msg) | default('no detail') }}
-  changed_when: true
   when:
     - acc_app_w is not skipped
     - (acc_app_w.status | default(0) not in [200, 201]) or not (acc_app_w.json.success | default(false))
@@ -287,7 +285,6 @@
       cannot be proved, since Cloudflare leaves {{ 'it' if acc_app_unproved | length == 1
       else 'them' }} out of its answer, so every run will write the application again until
       the compare in _cf-access-app.yml learns what that absence means.
-  changed_when: true
   vars:
     acc_app_read: "{{ acc_app_v }}"
     acc_app_readable: *acc_app_readable
@@ -359,7 +356,6 @@
   ansible.builtin.debug:
     msg: >-
       {{ acc_domain }}: the {{ acc_decision }} policy differs in {{ acc_pol_diff | join(', ') }}.
-  changed_when: true
   when:
     - acc_pol_found | length > 0
     - acc_pol_diff | length > 0
@@ -393,7 +389,6 @@
     msg: >-
       {{ acc_decision }} policy on {{ acc_domain }}: HTTP {{ acc_pol_w.status | default('?') }}:
       {{ acc_pol_w.json.errors | default(acc_pol_w.msg) | default('no detail') }}
-  changed_when: true
   when:
     - acc_pol_w is not skipped
     - (acc_pol_w.status | default(0) not in [200, 201]) or not (acc_pol_w.json.success | default(false))

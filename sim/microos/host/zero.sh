@@ -189,7 +189,7 @@ INV
 			sed -i "s/$s/<secret>/g" "unlock-$label.log"
 		fi
 	done
-	grep -vE '^prompted: ' "unlock-$label.log" | grep -E '^ +zero( \S+)?: |Error|FAIL' | sed 's/^/    | /'
+	grep -E "^ +- 'zero( \S+)?: |Error|FAIL" "unlock-$label.log" | sed 's/^/    | /'
 	unlock_prompts=$(sed -n 's/^prompted: //p' "unlock-$label.log" | paste -sd, -)
 	echo "    exit $unlock_rc; asked for: ${unlock_prompts:-nothing}"
 	rm -f "$unlock_inv" "$unlock_vars"
@@ -199,7 +199,7 @@ INV
 
 # A line of the play's summary: <label> <line> <what it proves>.
 zero_says() {
-	if grep -qE "^ +$2" "unlock-$1.log"; then echo "PASS $3"; else echo "FAIL $3: no '$2' in its summary"; fi
+	if unlock_summary "unlock-$1.log" | grep -E "^$2" >/dev/null; then echo "PASS $3"; else echo "FAIL $3: no '$2' in its summary"; fi
 }
 
 sim_before_checks() {

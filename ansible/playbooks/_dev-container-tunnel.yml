@@ -177,7 +177,6 @@
           proved is that the API token works, that it can see the zone, and which of the
           three objects already exist. Anything below showing "(not created — --check)"
           does not exist yet. Nothing was created and nothing was changed.
-      changed_when: true
       when: ansible_check_mode
 
     - name: Print the {{ cf_name }} tunnel, app and next steps
@@ -193,4 +192,3 @@
           - "{{ 'dev: its host half writes HUB_TUNNEL_ID into dev/.env next; then `make up`.'
                 if cf_name == 'dev' else
                 cf_name ~ ': the phone reverse forward shares the dev tunnel.' }}"
-      changed_when: true

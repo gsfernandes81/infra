@@ -59,7 +59,6 @@ INV
 
 cd "$repo/ansible" || exit 1
 export ANSIBLE_CONFIG="$repo/ansible/ansible.cfg"
-# The repo's callback prints no ok result at all, so a missing no_log is invisible to it.
 # leaks() searches a log for every secret this run knows: the token, each tunnel secret the
 # stand-in received, and the credentials file as written and as slurp's base64 of it.
 leaks() {
@@ -81,8 +80,7 @@ play() {
 	tail -n 25 play.log | sed 's/^/    | /'
 	return $rc
 }
-# The same play with the default callback at -vv, as a transcript to diagnose from would be
-# made (ansible.cfg), so a result printed in full is searched too.
+# Check full module results for leaks at -vv too.
 play_verbose() {
 	ANSIBLE_STDOUT_CALLBACK=default ansible-playbook -vv -i inventory.sim \
 		playbooks/server-create-host-tunnel.yml -e "cf_api=$api" "$@" > play-verbose.log 2>&1

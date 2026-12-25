@@ -119,7 +119,6 @@
       ansible.builtin.debug:
         msg: >-
           {% set out = ['Would remove:'] %}{% for r in pi_prune %}{% set _ = out.append('  ' ~ r.ref ~ '  ' ~ r.size) %}{% endfor %}{% if pi_prune | length == 0 %}{% set _ = out.append('  no image: every one is in use, named by compose, or on the keep list') %}{% endif %}{% set _ = out.append('Kept:') %}{% for r in pi_rows if r.why %}{% set _ = out.append('  ' ~ r.ref ~ '  ' ~ r.size ~ '  (' ~ r.why ~ ')') %}{% endfor %}{% set _ = out.append('Build cache unused for ' ~ (pi_days ~ ' days' if pi_days | int > 0 else 'any time, so all of it') ~ ', and dangling images, go too.') %}{% set _ = out.append('docker system df, before:') %}{% for l in pi_df_before.stdout_lines %}{% set _ = out.append('  ' ~ l) %}{% endfor %}{{ out }}
-      changed_when: true
 
     - name: "If not --check: ask to prune {{ target }}"
       ansible.builtin.pause:
@@ -175,10 +174,9 @@
       ansible.builtin.debug:
         msg: >-
           {% set out = [] %}{% for r in pi_rm.results | default([]) if r.rc is defined %}{% set _ = out.append(('removed  ' if r.rc == 0 else 'REFUSED  ') ~ r.item.ref ~ ('' if r.rc == 0 else ': ' ~ (r.stderr | default('') | trim))) %}{% endfor %}{% for l in pi_cache.stdout_lines | default([]) %}{% set _ = out.append(l) %}{% endfor %}{% set _ = out.append('docker system df, after:') %}{% for l in pi_df_after.stdout_lines | default([]) %}{% set _ = out.append('  ' ~ l) %}{% endfor %}{{ out }}
-      changed_when: true
       when: pi_go | bool
 
-    - name: "If declined: say so in the closing line"
+    - name: "If declined: say so in the recap"
       ansible.builtin.set_stats:
         data:
           incomplete: "nothing was pruned on {{ target }}: the question was not answered y"

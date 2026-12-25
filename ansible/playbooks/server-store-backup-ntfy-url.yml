@@ -116,7 +116,6 @@
     - name: "If the write failed: print why"
       ansible.builtin.debug:
         msg: "The write failed, rc {{ ntfy_write.rc }}: {{ ntfy_write.stderr | default('') | trim }}"
-      changed_when: true
       when: ntfy_write.rc | default(0) != 0
 
     - name: Read the stored URL's checksum and mode
@@ -165,7 +164,6 @@
               [url_file ~ (' written' if ntfy_writes | bool else ' already held this URL, unchanged') ~ ', root 0600.',
                ('Test message: ' ~ ('no answer (connection failed or timed out)' if ntfy_sent.status | default(-1) == -1
                  else 'HTTP ' ~ ntfy_sent.status) ~ '.') if ntfy_sent is not skipped else 'No test message sent.']) }}
-      changed_when: true
 
     - name: "If sent: check ntfy accepted it"
       ansible.builtin.assert:

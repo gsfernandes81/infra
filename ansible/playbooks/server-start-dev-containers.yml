@@ -64,7 +64,6 @@
           {{ ['checkout: ' ~ (devc_commit.stdout | default('') or 'unreadable: ' ~ devc_commit.stderr | default('') | trim)]
              + (['DRY RUN: would run make up in ' ~ dev_dir ~ ' as root.'] if ansible_check_mode else
                 devc_up.stdout_lines | default([]) + ([devc_up.msg] if devc_up.msg is defined else [])) }}
-      changed_when: true
 
     - name: Check make up succeeded
       ansible.builtin.assert:

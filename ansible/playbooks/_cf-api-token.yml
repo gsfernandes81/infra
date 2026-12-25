@@ -48,7 +48,6 @@
 - name: "If no token file: print how to make one"
   ansible.builtin.debug:
     msg: "{{ cf_api_token_howto }}"
-  changed_when: true
   run_once: true
   when: not cf_tok_file.stat.exists
 
@@ -108,7 +107,6 @@
       token verify: HTTP {{ tok.status | default('?') }},
       status {{ tok.json.result.status | default('unknown') }},
       {{ tok.json.errors | default([]) }}
-  changed_when: true
   run_once: true
   when: (tok.status | default(0)) != 200 or (tok.json.result.status | default('')) != 'active'
 

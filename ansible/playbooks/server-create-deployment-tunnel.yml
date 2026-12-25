@@ -440,7 +440,6 @@
         msg: >-
           request-header rules: HTTP {{ cf_hdr_q.status | default('?') }}:
           {{ cf_hdr_q.json.errors | default(cf_hdr_q.msg) | default('no detail') }}
-      changed_when: true
       when: cf_hdr_q.status | default(0) not in [200, 404]
 
     - name: Check the request-header rules could be read
@@ -523,7 +522,6 @@
         msg: >-
           request-header rule {{ cf_hdr_ref }}: HTTP {{ cf_hdr_w.status | default('?') }}:
           {{ cf_hdr_w.json.errors | default(cf_hdr_w.msg) | default('no detail') }}
-      changed_when: true
       when:
         - cf_hdr_w is not skipped
         - (cf_hdr_w.status | default(0) not in [200, 201]) or not (cf_hdr_w.json.success | default(false))
@@ -694,7 +692,6 @@
           is that the API token works, that it can see the zone, that {{ inventory_hostname }}
           has this commit of the deployment, and which objects already exist. The probe did not
           run. Nothing was created and nothing was changed.
-      changed_when: true
       when: ansible_check_mode
 
     - name: Print what was created and what to do next
@@ -708,4 +705,3 @@
           - "{{ ('bypass    ' ~ deployment_edge.bypass_path ~ ' — no login') if deployment_edge.bypass_path is defined else '' }}"
           - ""
           - "Next: start it — ansible-playbook playbooks/server-deploy-compose.yml -e deployment={{ deployment }} -K"
-      changed_when: true

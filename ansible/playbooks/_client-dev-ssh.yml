@@ -348,7 +348,6 @@
           keeping the token already at {{ token_file }}{{
           ' and ' ~ win_token_file if on_windows_client | bool else '' }} — pass
           -e replace_token=true to mint a fresh secret for this client.
-      changed_when: true
       when: not (minting | bool)
 
     # ── the API token this needs ─────────────────────────────────────────────
@@ -411,7 +410,6 @@
           not been created — server-create-dev-container.yml -e container={{ dev_alias }} does
           that. No token for it on this client; its ssh block is written anyway, and
           re-running this play once the application exists mints one.
-      changed_when: true
       when: (minting | bool) and (cf_app | default({}) | length == 0)
 
     - name: Note whether {{ dev_alias }} still gets a new token
@@ -459,7 +457,6 @@
           "{{ st_name }}" and {{ 'add it to' if cf_pol else 'create' }} the non_identity
           policy on {{ dev_hostname }}, then write {{ token_file }}{{
           ' and ' ~ win_token_file if on_windows_client | bool else '' }}. Nothing done.
-      changed_when: true
       when: (minting | bool) and ansible_check_mode
 
     - name: "If {{ st_name }} exists: set no expiry"
@@ -520,7 +517,6 @@
         msg: >-
           service token "{{ st_name }}": HTTP {{ cf_st_w.status | default('?') }}:
           {{ cf_st_w.json.errors | default(cf_st_w.msg) | default('no detail') }}
-      changed_when: true
       when:
         - cf_st_w is not skipped
         - cf_st_w.status | default(0) not in [200, 201]
@@ -603,7 +599,6 @@
         msg: >-
           policy on {{ dev_hostname }}: HTTP {{ cf_pol_w.status | default('?') }}:
           {{ cf_pol_w.json.errors | default(cf_pol_w.msg) | default('no detail') }}
-      changed_when: true
       when:
         - cf_pol_w is not skipped
         - cf_pol_w.status | default(0) not in [200, 201]
@@ -731,10 +726,6 @@
       # localised, and an assertion built on a guess about either would be the "check
       # that passes for the wrong reason" this repo keeps re-learning about. So it prints
       # and the owner reads it once.
-      #
-      # changed_when: true because ansible.cfg sets display_ok_hosts = False, and a debug
-      # task reports ok — which is how the Access service token banner went unprinted in
-      # August. A message that exists to be read has to be marked changed to be seen.
       ansible.builtin.debug:
         msg: "{{ win_acl.stdout | default('') | trim if (win_acl.rc | default(1)) == 0 else acl_unreadable }}"
       vars:
@@ -742,7 +733,6 @@
           could not read the ACL (icacls exited {{ win_acl.rc | default('n/a') }}) — WSL
           interop may be off. The token IS written. Check by hand, in PowerShell:
           icacls "{{ win_token_file }}"
-      changed_when: true
       when: (on_windows_client | bool) and (writing_token | bool)
 
     # ── can this client corroborate the identity it would name? ──────────────
@@ -825,7 +815,6 @@
           neither {{ ssh_key }} nor its .pub, so its keys come from an agent or ssh's own
           discovery. Naming a missing file alongside IdentitiesOnly is what produces
           "Permission denied (publickey)" with nothing offered.
-      changed_when: true
       when: not (identity_usable | bool)
 
     # ── the ssh config block, on this client ─────────────────────────────────
@@ -864,7 +853,6 @@
           {{ ssh_config }} has CRLF line endings. A real run converts it to LF first; this
           dry run cannot, so the diff below shows the {{ dev_alias }} block ADDED under
           the existing one. The real run edits it in place.
-      changed_when: true
       when:
         - ansible_check_mode
         - posix_crlf.rc == 0
@@ -984,7 +972,6 @@
           {{ win_ssh_config }} has CRLF line endings. A real run converts it to LF first;
           this dry run cannot, so the diff below shows the {{ dev_alias }} block ADDED
           under the existing one. The real run edits it in place.
-      changed_when: true
       when:
         - ansible_check_mode
         - on_windows_client | bool
@@ -1122,4 +1109,3 @@
           - ""
           - "the fleet block is still worth having on a new client, on both sides of a"
           - "laptop: `ssh <host>` is the first half of the break-glass hop."
-      changed_when: true
