@@ -15,16 +15,18 @@ and secrets out of Git.
 
 - Check the working tree first. Preserve unrelated changes.
 - Keep the shared checkout on `main`. If it is on another branch, switch it
-  to `main`. Before starting read-only work there, fetch from `origin` and
-  fast-forward to `origin/main`.
+  to `main`. Sync with `origin/main` before starting read-only work there
+  and after a PR you are responsible for merges.
+- Only switch or fast-forward a clean shared checkout. Use `--no-overwrite-ignore`
+  for both `git switch` and `git merge --ff-only`. Fetch from `origin` before
+  syncing. If you can't get the shared checkout onto `main` at the same commit
+  as `origin/main`, stop and report the problem.
 - Before any other local writes, create or resume a dedicated Git worktree for
   your task. Each agent that writes needs its own worktree and branch.
-- When a PR you are responsible for merges, sync the shared checkout with
-  `origin/main`. After confirming your work merged into `main`, remove your
-  task worktree and local branch. Check for uncommitted files (including ignored
-  files) and commits outside the merge. If unsure, keep both and report why.
-  Never force cleanup or prune other sessions' worktrees.
-- Never rewrite the history of `main` or force-push.
+- After confirming your work merged into `main`, check your task worktree
+  for uncommitted files (including ignored files) and commits outside the
+  merge. If clear, remove the worktree and local branch. If unsure, keep
+  both and report why. Never force cleanup or prune other sessions' worktrees.
 
 ## Making and verifying changes
 
