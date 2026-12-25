@@ -37,7 +37,7 @@ test -w "$(dirname "$(command -v claude)")"
 test -w /opt/npm-global/lib/node_modules
 test ! -w "$HOME/.github-token/token"
 printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credential fill | grep -qx 'password=fixture'
-for tool in opencode claude git gh ansible uv just cargo rustc clang llvm-ar psql mariadb playwright; do
+for tool in opencode claude git gh glab ansible uv just cargo rustc clang llvm-ar psql mariadb playwright; do
     command -v "$tool"
 done
 claude --version
