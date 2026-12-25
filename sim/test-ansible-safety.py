@@ -83,8 +83,12 @@ fi
         self.assertEqual((self.root / "alpha.installed").read_text(), "a\nb\n")
 
     def test_unreachable(self):
+        # OpenSSH reports connection failure as 255; 1 means a remote command failed.
+        ssh = self.root / "ssh"
+        ssh.write_text("#!/bin/sh\nexit 255\n")
+        ssh.chmod(0o755)
         self.inventory.write_text(self.inventory.read_text().replace(
-            "beta ansible_connection=local", "beta ansible_connection=ssh ansible_ssh_executable=/bin/false"))
+            "beta ansible_connection=local", f"beta ansible_connection=ssh ansible_ssh_executable={ssh}"))
         self.play(failure="UNREACHABLE")
 
     def test_refusal(self):
@@ -130,6 +134,30 @@ fi
         self.play("--check", name=stub, failure="Reconcile any difference")
         self.assertFalse((self.control / ".git/FETCH_HEAD").exists())
         self.assertEqual(git(self.control, "branch", "-r"), "")
+
+    def test_limited_targets(self):
+        with self.inventory.open("a") as inventory:
+            inventory.write("[leap:children]\nfleet\n[other]\ngamma ansible_connection=local\n")
+        # Only run always-tagged guards. No workload or secrets are needed.
+        def guard(play, target, limit, failure=None):
+            return self.play("--tags", "always", "--limit", limit, "-e", f"target={target}",
+                             "-e", "ntfy_url=stub ntfy_test=n", name=f"server-{play}.yml",
+                             failure=failure)
+
+        refused = "Expected one permitted inventory hostname"
+        for play in ("setup-leap", "update-leap", "create-host-tunnel", "create-restore-key",
+                     "store-backup-ntfy-url", "start-dev-containers", "actions-runners"):
+            with self.subTest(play=play):
+                guard(play, "leap", "leap", refused)
+        guard("update-leap", "fleet", "alpha", refused)
+        guard("update-leap", "gamma", "gamma", refused)
+        guard("actions-runners", "alpha", "alpha", refused)
+        guard("setup-leap", "alpha", "alpha", "Missing hosts/alpha/leap/MOVED")
+        moved = self.control / "hosts/alpha/leap/MOVED"
+        moved.parent.mkdir(parents=True)
+        moved.touch()
+        for play in ("setup-leap", "update-leap"):
+            self.assertIn("Require exactly one named", guard(play, "alpha", "alpha"))
 
 
 if __name__ == "__main__":

@@ -44,6 +44,17 @@
 - name: Set up a Leap host's packages and checkout
   hosts: "{{ target }}"
   gather_facts: false
+  pre_tasks:
+    - ansible.builtin.import_tasks: _assert-single-host.yml
+      vars:
+        requested_host: "{{ target }}"
+        permitted_hosts: "{{ groups['leap'] }}"
+
+    - name: Require the Leap system files even when localhost is excluded
+      tags: [always]
+      ansible.builtin.assert:
+        that: (control_checkout ~ '/hosts/' ~ inventory_hostname ~ '/leap/MOVED') is file
+        fail_msg: "Missing hosts/{{ inventory_hostname }}/leap/MOVED."
 
   vars:
     # The one list, read as server-update-leap.yml reads it.

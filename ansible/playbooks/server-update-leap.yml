@@ -74,6 +74,11 @@
 - name: Update a Leap host and reboot it
   hosts: "{{ target }}"
   gather_facts: false
+  pre_tasks:
+    - ansible.builtin.import_tasks: _assert-single-host.yml
+      vars:
+        requested_host: "{{ target }}"
+        permitted_hosts: "{{ groups['fleet'] }}"
 
   vars:
     # pins and pins_file are _leap-pins-read.yml's, below.

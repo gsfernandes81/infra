@@ -5,6 +5,11 @@
   hosts: "{{ dev_host | default('one') }}"
   gather_facts: true
   become: false
+  pre_tasks:
+    - ansible.builtin.import_tasks: _assert-single-host.yml
+      vars:
+        requested_host: "{{ dev_host | default('one') }}"
+        permitted_hosts: "{{ groups['fleet'] }}"
 
   vars:
     # Absolute, from the host's own $HOME: a `~` in dev/.env breaks under sudo.

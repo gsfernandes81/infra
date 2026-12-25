@@ -20,6 +20,11 @@
   hosts: "{{ target | default('one') }}"
   gather_facts: false
   become: false
+  pre_tasks:
+    - ansible.builtin.import_tasks: _assert-single-host.yml
+      vars:
+        requested_host: "{{ target | default('one') }}"
+        permitted_hosts: "{{ groups['fleet'] }}"
 
   vars:
     dev_dir: "{{ infra_checkout }}/dev"

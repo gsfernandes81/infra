@@ -39,13 +39,13 @@
   gather_facts: false
   become: false
 
-  tasks:
-    - name: Check this play is running on one
-      ansible.builtin.assert:
-        that: inventory_hostname == 'one'
-        fail_msg: "server-actions-runners.yml is limited to one; refusing {{ inventory_hostname }}."
-        success_msg: "host: one"
+  pre_tasks:
+    - ansible.builtin.import_tasks: _assert-single-host.yml
+      vars:
+        requested_host: "{{ target | default('one') }}"
+        permitted_hosts: [one]
 
+  tasks:
     - name: Check this checkout has no uncommitted runner edits
       ansible.builtin.import_tasks: _review-anchor.yml
       vars:

@@ -49,6 +49,11 @@
   hosts: "{{ dev_host | default('one') }}"
   gather_facts: true
   become: false
+  pre_tasks:
+    - ansible.builtin.import_tasks: _assert-single-host.yml
+      vars:
+        requested_host: "{{ dev_host | default('one') }}"
+        permitted_hosts: "{{ groups['fleet'] }}"
 
   vars:
     # Either form. The FILE is the easy one to type on a phone; the inline one has to be

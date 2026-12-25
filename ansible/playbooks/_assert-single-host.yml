@@ -1,0 +1,14 @@
+---
+# --limit can exclude the localhost validation play. A pattern narrowed to
+# one match is still unsafe: require the literal inventory name too.
+- name: Require exactly one named, permitted host
+  tags: [always]
+  ansible.builtin.assert:
+    that:
+      - ansible_play_hosts_all | length == 1
+      - requested_host == inventory_hostname
+      - inventory_hostname in permitted_hosts
+    fail_msg: >-
+      Expected one permitted inventory hostname, got {{ requested_host }}.
+      Selected hosts: {{ ansible_play_hosts_all | join(', ') }}.
+    quiet: true
