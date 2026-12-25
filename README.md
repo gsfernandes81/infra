@@ -23,3 +23,36 @@ deployments it runs.
   [playbooks](ansible/playbooks/) from `ansible/` so Ansible loads the
   repository's configuration and inventory. The [development container](dev/)
   has no route to the hosts.
+
+## Secret checks
+
+The pre-commit hook checks staged paths against the repo's `.gitignore` and
+uses Gitleaks to scan staged changes. `.env.example` is allowed by name and
+still scanned; use placeholders for values. CI repeats the checks on commits
+introduced by pull requests and pushes to `main`. Its logs omit matched
+content. GitHub push protection can block supported secrets before a push is
+accepted; a CI failure happens after the commits reach GitHub.
+
+On the laptop (WSL), from the `infra` checkout, install the pinned version:
+
+```fish
+bash dev/install-gitleaks ~/.local/bin
+fish_add_path ~/.local/bin
+```
+
+On the phone (Termux), from the `infra` checkout, install the Termux package:
+
+```fish
+pkg install gitleaks
+```
+
+The development image includes Gitleaks. In the development container and on
+each control node where you commit, run this once from the `infra` checkout
+if no other hooks are configured:
+
+```fish
+git config --local core.hooksPath .githooks
+```
+
+If you already use a hook, have it call `bin/check-secrets` instead of
+replacing it.

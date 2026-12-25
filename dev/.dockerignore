@@ -6,3 +6,4 @@
 !sshd_config
 !github_token.py
 !gh
+!install-gitleaks

@@ -54,6 +54,9 @@ RUN set -eux; \
     rm /tmp/glab.tgz; \
     glab --version
 
+RUN --mount=type=bind,source=install-gitleaks,target=/tmp/install-gitleaks \
+    bash /tmp/install-gitleaks /usr/local/bin
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ripgrep fd-find jq tree file unzip zip xz-utils rsync sqlite3 \
         shellcheck shfmt bat fzf git-delta htop lsof strace bind9-dnsutils \
