@@ -82,18 +82,15 @@ play() {
 }
 # Check full module results for leaks at -vv too.
 play_verbose() {
-	ANSIBLE_STDOUT_CALLBACK=default ansible-playbook -vv -i inventory.sim \
+	ansible-playbook -vv -i inventory.sim \
 		playbooks/server-create-host-tunnel.yml -e "cf_api=$api" "$@" > play-verbose.log 2>&1
 	local rc=$?
 	leaks play-verbose.log "a -vv transcript"
 	rm -f play-verbose.log
 	return $rc
 }
-# The repo's callback wraps a long message onto continuation lines marked ↪, so a phrase
-# can be split across lines. says() unwraps them and collapses whitespace before matching.
 says() {
-	python3 -I -c 'import re, sys; print(re.sub(r"\s+", " ", open(sys.argv[1]).read().replace("\u21aa", " ")))' play.log \
-		| grep -qF "$1"
+	python3 -I -c 'import sys; sys.exit(sys.argv[2] not in " ".join(open(sys.argv[1]).read().split()))' play.log "$1"
 }
 
 echo "== no target, a host not in the inventory, a group name, two hosts that have a tunnel"

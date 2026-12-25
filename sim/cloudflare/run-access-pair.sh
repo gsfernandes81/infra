@@ -47,8 +47,7 @@ play() {
 	return $rc
 }
 says() {
-	python3 -I -c 'import re, sys; print(re.sub(r"\s+", " ", open(sys.argv[1]).read().replace("↪", " ")))' "$log" \
-		| grep -qF -- "$1"
+	python3 -I -c 'import sys; sys.exit(sys.argv[2] not in " ".join(open(sys.argv[1]).read().split()))' "$log" "$1"
 }
 mark() { jq_state 'len(s["access_writes"])'; }
 # Writes since a mark, per domain: ['pairsim.gsrpi.uk POST app', ...].

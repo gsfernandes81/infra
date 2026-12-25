@@ -116,10 +116,8 @@ play() {
 	tail -n 12 "$log" | sed 's/^/    | /'
 	return $rc
 }
-# The repo's callback wraps a long message onto continuation lines marked ↪.
 says() {
-	python3 -I -c 'import re, sys; print(re.sub(r"\s+", " ", open(sys.argv[1]).read().replace("↪", " ")))' "$log" \
-		| grep -qF -- "$1"
+	python3 -I -c 'import sys; sys.exit(sys.argv[2] not in " ".join(open(sys.argv[1]).read().split()))' "$log" "$1"
 }
 apps() { jq_state 'len(s["apps"])'; }
 web_records() { jq_state "len([r for r in s['records'].values() if r['name'] == '$web'])"; }

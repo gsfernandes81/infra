@@ -2,7 +2,6 @@
 
 import os
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import unittest
@@ -46,11 +45,9 @@ PLAY = """
 
 
 class OutputTest(unittest.TestCase):
-    def exercise(self, compact=False):
+    def test_default(self):
         env = dict(os.environ, ANSIBLE_CONFIG=str(ANSIBLE / "ansible.cfg"), ANSIBLE_NOCOLOR="1")
         env.pop("ANSIBLE_STDOUT_CALLBACK", None)
-        if compact:
-            env["ANSIBLE_STDOUT_CALLBACK"] = "infra"
         with tempfile.TemporaryDirectory() as tmp:
             play = Path(tmp) / "test.yml"
             play.write_text(PLAY)
@@ -69,18 +66,8 @@ class OutputTest(unittest.TestCase):
                 if "--check" in args:
                     self.assertIn("DRY RUN", log)
                     self.assertFalse((play.parent / "marker").exists())
-                if compact:
-                    counts = re.findall(r"~ (\d+) changed\b", log)
-                    self.assertEqual(counts, [str(changed)] if changed else [], log)
-                else:
-                    self.assertIn("skipping: [localhost]", log)
-                    self.assertRegex(log, rf"localhost +: +ok=\d+ +changed={changed}\b")
-
-    def test_default(self):
-        self.exercise()
-
-    def test_compact(self):
-        self.exercise(compact=True)
+                self.assertIn("skipping: [localhost]", log)
+                self.assertRegex(log, rf"localhost +: +ok=\d+ +changed={changed}\b")
 
 
 if __name__ == "__main__":
