@@ -3,4 +3,4 @@
 # infra-path: /etc
 # infra-name: crypttab
 # infra-mode: 0644
-backup	LABEL=backup-luks	none	luks,noauto,password-cache=no
+WXB2D76N8PYJ	LABEL=WXB2D76N8PYJ	none	luks,noauto,password-cache=no

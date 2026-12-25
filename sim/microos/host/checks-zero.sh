@@ -15,7 +15,7 @@ check "both bcache devices are attached to the cache, writethrough" sh -c '
 	done
 	[ "$n" = 2 ]'
 check "both members are open, LUKS2, their units active" sh -c '
-	for n in data-4 WX12D96442JJ; do
+	for n in WXB2D76H9RCN WX12D96442JJ; do
 		u=$(systemd-escape --template=systemd-cryptsetup@.service "$n")
 		systemctl is-active "$u" && cryptsetup status "$n" | tee /dev/stderr | grep -q "type: *LUKS2" || exit 1
 	done'
@@ -96,4 +96,4 @@ home_id=$(btrfs subvolume show /home | awk '/Subvolume ID:/ { print $3 }')
 check "the label read finds the labels the first boot wrote under /home" sh -c "
 	n=\$(btrfs inspect-internal dump-tree -t $home_id $home_dev | grep -c 'name: security.selinux'); echo \"\$n\"; [ \"\$n\" -gt 0 ]"
 check "no file on the array holds an SELinux label, so the array reads the same on any system" sh -c "
-	n=\$(btrfs inspect-internal dump-tree /dev/mapper/data-4 | grep -c 'name: security.selinux'); echo \"\$n\"; [ \"\$n\" = 0 ]"
+	n=\$(btrfs inspect-internal dump-tree /dev/mapper/WXB2D76H9RCN | grep -c 'name: security.selinux'); echo \"\$n\"; [ \"\$n\" = 0 ]"

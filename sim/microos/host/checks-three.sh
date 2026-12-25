@@ -7,15 +7,15 @@
 
 echo "-- the array, locked as every boot leaves it"
 check "crypttab names the array by its label, noauto" \
-	grep -qE '^backup[[:space:]]+LABEL=backup-luks[[:space:]]+none[[:space:]]+luks,noauto,password-cache=no$' /etc/crypttab
+	grep -qE '^WXB2D76N8PYJ[[:space:]]+LABEL=WXB2D76N8PYJ[[:space:]]+none[[:space:]]+luks,noauto,password-cache=no$' /etc/crypttab
 check "fstab mounts it noauto, with the container context" sh -c '
 	awk "\$2 == \"/media/backup\"" /etc/fstab | tee /dev/stderr | grep -E "(^|[[:space:],])noauto," | grep -q context='
 # So one stop of both, or a shutdown, unmounts before it closes the LUKS volume.
 check "the mount is ordered after the LUKS unit" sh -c '
-	systemctl show -p After media-backup.mount | tee /dev/stderr | grep -qw "systemd-cryptsetup@backup.service"'
+	systemctl show -p After media-backup.mount | tee /dev/stderr | grep -qw "systemd-cryptsetup@WXB2D76N8PYJ.service"'
 check "the boot left it locked and unmounted" sh -c '
-	systemctl show -p ActiveState systemd-cryptsetup@backup.service media-backup.mount
-	! systemctl is-active --quiet systemd-cryptsetup@backup.service && ! findmnt /media/backup && ! test -e /dev/mapper/backup'
+	systemctl show -p ActiveState systemd-cryptsetup@WXB2D76N8PYJ.service media-backup.mount
+	! systemctl is-active --quiet systemd-cryptsetup@WXB2D76N8PYJ.service && ! findmnt /media/backup && ! test -e /dev/mapper/WXB2D76N8PYJ'
 check "nothing waits at a passphrase prompt" sh -c '! ls /run/systemd/ask-password/ask.* 2>/dev/null'
 # Tried at boot, as multi-user wants it, and skipped: a condition timestamp proves it was
 # tried, not merely never started.

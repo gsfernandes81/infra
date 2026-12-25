@@ -7,7 +7,7 @@
 # The SSD: p1 the bcache cache, p2 btrfs holding the new Docker store, p3
 # swap. The two hard disks: bcache backing devices on p1's cache set, unpartitioned as
 # zero's are. LUKS2 on each bcache device, Adiantum as on zero, with the run's passphrase in
-# /root/luks-pass: data-4 (label data-luks-4, zero's UUID) on one, and
+# /root/luks-pass: WXB2D76H9RCN (label WXB2D76H9RCN, zero's UUID) on one, and
 # WX12D96442JJ (labelled by its serial, as crypttab finds it) on the other. Then btrfs RAID1
 # across both, as zero's two members are.
 #
@@ -59,17 +59,17 @@ for b in "$plain" "$under"; do
 done
 
 cryptsetup luksFormat --batch-mode --type luks2 --cipher xchacha12,aes-adiantum-plain64 \
-	--key-size 256 --label data-luks-4 --uuid c00f99a6-20ba-4fdc-af80-b6fde37131f1 \
+	--key-size 256 --label WXB2D76H9RCN --uuid c00f99a6-20ba-4fdc-af80-b6fde37131f1 \
 	--key-file /root/luks-pass "$under"
 cryptsetup luksFormat --batch-mode --type luks2 --cipher xchacha12,aes-adiantum-plain64 \
 	--key-size 256 --label WX12D96442JJ --key-file /root/luks-pass "$plain"
-cryptsetup open --key-file /root/luks-pass "$under" data-4
+cryptsetup open --key-file /root/luks-pass "$under" WXB2D76H9RCN
 cryptsetup open --key-file /root/luks-pass "$plain" WX12D96442JJ
 
 mkfs.btrfs -q -f -L data -U 813c830a-0892-41e8-b39b-32d661c79e2c -m raid1 -d raid1 \
-	/dev/mapper/WX12D96442JJ /dev/mapper/data-4
+	/dev/mapper/WX12D96442JJ /dev/mapper/WXB2D76H9RCN
 udevadm settle
-mount -o "$ctx" /dev/mapper/data-4 /mnt
+mount -o "$ctx" /dev/mapper/WXB2D76H9RCN /mnt
 # Subvolume ids are handed out in order from 256 and never reused, so fillers take the ids
 # below zero's: 278 media-syncthing, 279 and 280 the old Immich subvolumes, 281 immich, with
 # data/thumbs, data/encoded-video and .snapshots nested in it at 282 to 284, as the paste
@@ -91,7 +91,7 @@ id_of() { btrfs subvolume list /mnt | awk -v p="$1" '$NF == p { print $2 }'; }
 [ "$(id_of media-syncthing)" = 278 ] && [ "$(id_of immich)" = 281 ] &&
 	[ "$(id_of immich/.snapshots)" = 284 ]
 umount /mnt
-cryptsetup close data-4
+cryptsetup close WXB2D76H9RCN
 cryptsetup close WX12D96442JJ
 
 mkfs.btrfs -q -f -U 7bebb62b-62b1-444c-a602-38d11022781a "$p2"
