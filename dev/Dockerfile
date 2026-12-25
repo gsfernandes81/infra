@@ -37,6 +37,23 @@ RUN set -eux; \
     /usr/local/bin/gh --version; \
     mv /usr/local/bin/gh /usr/local/bin/gh-real
 
+ARG GLAB_VERSION=1.141.0
+ARG GLAB_SHA256_arm64=0ecd71faac5a744fbf0abd35224d2bda3a008f6211effd7190020c1f461d0e5e
+ARG GLAB_SHA256_amd64=0147da1669cc0833533cc31d444294a9cac14577637eb181a327383c7a063893
+RUN set -eux; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      arm64) sha="${GLAB_SHA256_arm64}" ;; \
+      amd64) sha="${GLAB_SHA256_amd64}" ;; \
+      *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSLo /tmp/glab.tgz \
+      "https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/packages/generic/glab/${GLAB_VERSION}/glab_${GLAB_VERSION}_linux_${arch}.tar.gz"; \
+    echo "${sha}  /tmp/glab.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/glab.tgz -C /usr/local/bin --strip-components=1 bin/glab; \
+    rm /tmp/glab.tgz; \
+    glab --version
+
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ripgrep fd-find jq tree file unzip zip xz-utils rsync sqlite3 \
         shellcheck shfmt bat fzf git-delta htop lsof strace bind9-dnsutils \
