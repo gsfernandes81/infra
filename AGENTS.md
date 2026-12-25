@@ -5,10 +5,12 @@ and secrets out of Git.
 
 ## Scope and review
 
-- Keep the shared checkout on `main` and use it only for inspection.
-  Never switch its branch. If it is on another branch or detached, report
-  that and leave it untouched.
-- Before any local writes, create or resume a dedicated Git worktree for
+- Keep the shared checkout on `main`. Use it only for inspection and for
+  syncing with `origin/main` when asked. Never switch its branch. If it is on
+  another branch, detached or has uncommitted changes, report that and stop.
+  After fetching `origin`, report any local commits outside `origin/main`
+  and stop. Otherwise, run `git merge --ff-only --no-overwrite-ignore origin/main`.
+- Before any other local writes, create or resume a dedicated Git worktree for
   your task. Each agent that writes needs its own worktree and branch.
 - After confirming your work merged into `main`, remove your worktree and
   local branch. Check for uncommitted files (including ignored files) and
