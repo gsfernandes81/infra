@@ -182,6 +182,9 @@
         body_format: json
         body: { name: "{{ st_name }}", duration: forever }
       register: cf_st_dur
+      changed_when:
+        - cf_st_dur.status | default(0) == 200 and cf_st_dur.json.success | default(false)
+        - cf_st_existing.duration | default('') != 'forever'
       failed_when: false
       no_log: true
       when: (fleet_minting | bool) and (cf_st_existing | length > 0) and not ansible_check_mode
@@ -206,6 +209,7 @@
         body_format: json
         body: "{{ omit if cf_st_existing else {'name': st_name, 'duration': 'forever'} }}"
       register: cf_st_w
+      changed_when: cf_st_w.status | default(0) in [200, 201] and cf_st_w.json.success | default(false)
       failed_when: false
       no_log: true
       when: (fleet_minting | bool) and not ansible_check_mode
@@ -343,6 +347,12 @@
                       | map(attribute='service_token.token_id') | list)
                   else []) }}
       register: cf_fpol_w
+      changed_when:
+        - cf_fpol_w.status | default(0) == 200 and cf_fpol_w.json.success | default(false)
+        - >-
+          cf_fpol.decision | default('') != 'non_identity' or
+          cf_st_w.json.result.id not in (cf_fpol.include | default([]) |
+          selectattr('service_token', 'defined') | map(attribute='service_token.token_id') | list)
       failed_when: false
       no_log: true
       when: (cf_st_w is not skipped) and (cf_fpol | length > 0)

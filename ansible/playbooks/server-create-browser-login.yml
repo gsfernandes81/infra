@@ -421,6 +421,7 @@
             status_code: [200, 202, 204, 404]
             headers: { Authorization: "Bearer {{ cf_token }}" }
           register: web_undo
+          changed_when: web_undo.status | default(0) in [200, 202, 204] and web_undo.json.success | default(true)
           failed_when: false
           no_log: true
           when:

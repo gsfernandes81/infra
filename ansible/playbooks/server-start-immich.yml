@@ -81,9 +81,12 @@
 
     - name: Start each container and wait for it
       ansible.builtin.include_tasks: _start-immich-one.yml
-      loop: "{{ immich_containers }}"
+      loop: "{{ immich_before.results }}"
       loop_control:
-        loop_var: immich_name
+        loop_var: immich_container
+        label: "{{ immich_container.item }}"
+      vars:
+        immich_name: "{{ immich_container.item }}"
       when: not ansible_check_mode
 
     - name: Read each container's state again

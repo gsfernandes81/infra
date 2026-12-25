@@ -144,6 +144,7 @@
       loop_control:
         label: "{{ item.ref }}"
       register: pi_rm
+      changed_when: pi_rm.rc | default(1) == 0
       failed_when: false
       become: true
       delegate_to: "{{ target }}"
@@ -157,6 +158,7 @@
           docker builder prune -af {{ ('--filter until=' ~ (pi_days | int * 24) ~ 'h') if pi_days | int > 0 else '' }}
           | tail -n 1 && docker image prune -f | tail -n 1
       register: pi_cache
+      changed_when: pi_cache.stdout_lines | reject('search', ':\s*0(\.0+)?\s*B$') | list | length > 0
       become: true
       delegate_to: "{{ target }}"
       when: pi_go | bool

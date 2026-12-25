@@ -17,16 +17,23 @@
 # A delegated task reads another host's `ansible_*` connection variables but NOT its other
 # group variables, which is why hostvars[] is used and not the bare name.
 
+- name: Read the host commit before pulling
+  ansible.builtin.command:
+    cmd: git rev-parse HEAD
+    chdir: "{{ hostvars[sync_host].infra_checkout }}"
+  register: sync_before
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ sync_host }}"
+
 - name: Pull the checkout on the host, fast-forward only
   # --ff-only: a diverged host checkout is a situation to look at, not merge through.
   # check_mode false so --check pulls too: a dry run against a stale checkout would
-  # check the wrong bytes. No -q: changed_when reads "Already up to date" from stdout, and
-  # -q suppresses exactly that line, so every no-op pull would report changed.
+  # check the wrong bytes. Compare commits below, independent of Git's output language.
   ansible.builtin.command:
     cmd: git pull --ff-only
     chdir: "{{ hostvars[sync_host].infra_checkout }}"
-  register: sync_pull
-  changed_when: "'Already up to date' not in sync_pull.stdout"
+  changed_when: false
   check_mode: false
   delegate_to: "{{ sync_host }}"
 
@@ -42,12 +49,12 @@
   check_mode: false
   delegate_to: "{{ sync_host }}"
 
-- name: Read the commit the host is on
+- name: Check whether the host commit moved
   ansible.builtin.command:
     cmd: git rev-parse HEAD
     chdir: "{{ hostvars[sync_host].infra_checkout }}"
   register: sync_head
-  changed_when: false
+  changed_when: sync_head.stdout != sync_before.stdout
   check_mode: false
   delegate_to: "{{ sync_host }}"
 

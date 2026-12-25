@@ -293,26 +293,20 @@
     - (actions_runner_action | default('install')) != 'status'
     - (runner_plan.needs_tokens | default([])) | length > 0
 
-- name: Print why a short-lived token was refused
-  ansible.builtin.debug:
-    msg: "{{ item.item | default({}) | to_json }}: {{ item.stderr | default('') }}"
-  run_once: true
-  when:
-    - not ansible_check_mode
-    - (actions_runner_action | default('install')) != 'status'
-    - (runner_plan.needs_tokens | default([])) | length > 0
-    - not (item.skipped | default(false))
-    - item.rc | default(1) != 0
-  loop: "{{ runner_token_results.results | default([]) }}"
-  loop_control:
-    label: "repo {{ item.item.repo_id | default('?') }}"
-
 - name: Check every needed short-lived token was obtained
+  # A verbose callback prints even skipped loop items, including stdout with the token.
+  # Format only the failed requests' metadata and diagnostics inside the assertion.
+  vars:
+    runner_refused: >-
+      {{ runner_token_results.results | default([]) | selectattr('rc', 'defined')
+         | rejectattr('rc', 'equalto', 0) | list }}
   ansible.builtin.assert:
-    that: >-
-      (runner_token_results.results | default([])
-       | selectattr('rc', 'defined') | rejectattr('rc', 'equalto', 0) | list | length) == 0
-    fail_msg: "a short-lived runner token could not be obtained; the reason is above. Nothing was changed."
+    that: runner_refused | length == 0
+    fail_msg: |
+      A short-lived runner token could not be obtained. Nothing was changed.
+      {% for request in runner_refused %}
+      {{ request.item | default({}) | to_json }}: {{ request.stderr | default('') }}
+      {% endfor %}
     success_msg: "short-lived tokens obtained"
   run_once: true
   when:

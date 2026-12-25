@@ -6,7 +6,7 @@
 - name: "Start {{ immich_name }}"
   ansible.builtin.command:
     argv: [docker, start, "{{ immich_name }}"]
-  changed_when: true
+  changed_when: immich_container.stdout | trim != 'running'
 
 - name: "Wait for {{ immich_name }}"
   ansible.builtin.command:

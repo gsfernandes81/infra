@@ -224,6 +224,7 @@
         status_code: [200, 202, 204]
         headers: { Authorization: "Bearer {{ cf_token }}" }
       register: fleet_del
+      changed_when: fleet_del.status | default(0) in [200, 202, 204] and fleet_del.json.success | default(true)
       failed_when: false
       no_log: true
       when: fleet_remove and (fleet_app | length > 0) and not ansible_check_mode
@@ -442,6 +443,13 @@
                         (fleet_pol.include | default([]) | selectattr('service_token', 'defined')
                          | map(attribute='service_token.token_id') | list)) | list) }}
           register: fleet_pol_w
+          changed_when:
+            - fleet_pol_w.status | default(0) in [200, 201] and fleet_pol_w.json.success | default(false)
+            - >-
+              fleet_pol.decision | default('') != 'non_identity' or
+              fleet_include | map(attribute='service_token.token_id') |
+              difference(fleet_pol.include | default([]) | selectattr('service_token', 'defined') |
+                         map(attribute='service_token.token_id') | list) | length > 0
           failed_when: false
           no_log: true
 
@@ -495,6 +503,7 @@
               app_launcher_visible: false
               policies: [{ id: "{{ fleet_pol_w.json.result.id }}", precedence: 1 }]
           register: fleet_app_w
+          changed_when: fleet_app_w.status | default(0) in [200, 201] and fleet_app_w.json.success | default(false)
           failed_when: false
           no_log: true
           when: not fleet_app
@@ -590,6 +599,7 @@
             status_code: [200, 202, 204]
             headers: { Authorization: "Bearer {{ cf_token }}" }
           register: fleet_undo
+          changed_when: fleet_undo.status | default(0) in [200, 202, 204] and fleet_undo.json.success | default(true)
           failed_when: false
           no_log: true
           when: fleet_created_id is defined

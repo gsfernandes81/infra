@@ -9,18 +9,33 @@
   become: true
   delegate_to: "{{ dep.host }}"
 
+- name: Read the dev image ID before building
+  ansible.builtin.command: docker image ls --no-trunc --quiet infra-opencode:latest
+  register: dev_image_before
+  changed_when: false
+  become: true
+  delegate_to: "{{ dep.host }}"
+  when: not ansible_check_mode
+
 - name: "Not --check: build dev's image (make build)"
   ansible.builtin.command:
     argv: [make, --no-print-directory, -C, "{{ dep_dir }}", build]
   register: dev_build
-  # A build that reuses every cached layer leaves each image as it was; the plan after this is
-  # what says whether anything changes.
+  # The ID comparison below distinguishes a cached build from a new image.
   changed_when: false
   # Async, as the pull in _deploy-compose-one.yml is: a cold Rust build can outlast a
   # phone's ssh session, and a dropped session would cancel a synchronous one. A re-run
   # resumes from BuildKit's cache either way.
   async: 14400
   poll: 15
+  become: true
+  delegate_to: "{{ dep.host }}"
+  when: not ansible_check_mode
+
+- name: Report a change to the dev image
+  ansible.builtin.command: docker image ls --no-trunc --quiet infra-opencode:latest
+  register: dev_image_after
+  changed_when: dev_image_after.stdout != dev_image_before.stdout
   become: true
   delegate_to: "{{ dep.host }}"
   when: not ansible_check_mode

@@ -209,6 +209,7 @@
       tunnel_secret: "{{ cf_tunnel_secret }}"
       config_src: local
   register: cf_tunnel_new
+  changed_when: cf_tunnel_new.status | default(0) in [200, 201] and cf_tunnel_new.json.success | default(false)
   delegate_to: localhost
   when: cf_tunnel_id is not defined
   # failed_when: false + print the body + assert, the pattern for a no_log write that can

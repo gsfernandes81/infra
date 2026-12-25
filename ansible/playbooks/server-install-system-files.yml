@@ -140,7 +140,7 @@
         chdir: "{{ infra_checkout }}"
       register: dry
       loop: "{{ files }}"
-      changed_when: "'Nothing to do' not in dry.stdout"
+      changed_when: "ansible_check_mode and dry.rc == 0 and 'Nothing to do' not in dry.stdout"
       failed_when: false
       become: true
       check_mode: false

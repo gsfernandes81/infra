@@ -771,7 +771,8 @@ fi
 cp "$work/repos.good.json" "$work/repos.json"
 control '{"action":"set_repo","full_name":"acme/private-a","id":999}'
 if one --check; then fail "ran with a mismatched repository id"; else
-	says "$work/one-play.log" "does not match GitHub's id" && pass "refused repository id mismatch" || fail "id mismatch not refused"
+	says "$work/one-play.log" "repository id 101 does not match" && says "$work/one-play.log" "id 999;" &&
+		pass "refused repository id mismatch" || fail "id mismatch not refused"
 fi
 control '{"action":"set_repo","full_name":"acme/private-a","id":101}'
 [ "$(token_requests)" = 4 ] && [ "$(reg_writes)" = 4 ] && pass "repo refusals requested no token and changed nothing" || fail "repo refusals mutated"

@@ -23,6 +23,11 @@
 
   vars:
     dev_dir: "{{ infra_checkout }}/dev"
+    # Read only identifiers and states. Compose's rendered config contains credentials.
+    devc_state: |
+      set -e
+      docker image ls --no-trunc --quiet infra-opencode:latest
+      docker ps --all --no-trunc --filter label=com.docker.compose.project=dev --format '{{ "{{.ID}} {{.State}}" }}'
 
   tasks:
     - name: Read whether {{ inventory_hostname }} has dev/Makefile
@@ -47,14 +52,28 @@
       failed_when: false
       check_mode: false
 
+    - name: Read the dev image and containers before make up
+      ansible.builtin.shell: "{{ devc_state }}"
+      register: devc_before
+      changed_when: false
+      become: true
+      when: not ansible_check_mode
+
     - name: Run make up in dev/ as root
       ansible.builtin.command:
         argv: [sh, -c, 'cd "$1" && exec make up 2>&1', make-up, "{{ dev_dir }}"]
       register: devc_up
-      changed_when: true
+      changed_when: false
       failed_when: false
       async: 14400
       poll: 15
+      become: true
+      when: not ansible_check_mode
+
+    - name: Report changes to the dev image and containers
+      ansible.builtin.shell: "{{ devc_state }}"
+      register: devc_after
+      changed_when: devc_after.stdout_lines | sort != devc_before.stdout_lines | sort
       become: true
       when: not ansible_check_mode
 

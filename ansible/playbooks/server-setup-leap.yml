@@ -459,8 +459,15 @@
       become: true
 
     - name: Restart each running unit whose file changed
-      ansible.builtin.command: systemctl try-restart {{ item }}
-      changed_when: true
+      # try-restart also succeeds for a stopped unit. Only a new invocation counts.
+      ansible.builtin.shell: |
+        set -e
+        unit={{ item | quote }}
+        systemctl show --all --property=InvocationID "$unit"
+        systemctl try-restart "$unit"
+        systemctl show --all --property=InvocationID "$unit"
+      register: setup_unit
+      changed_when: setup_unit.stdout_lines | select('match', '^InvocationID=') | unique | length > 1
       loop: "{{ setup_restart }}"
       when: not ansible_check_mode
       become: true
