@@ -27,7 +27,7 @@ on:
       - 'ansible/host_vars/localhost.yml'
       - 'ansible/inventory'
       - 'ansible/ansible.cfg'
-      - 'ansible/callback_plugins/**'
+      - 'sim/test-ansible-output.py'
       - '.github/workflows/client-sim.yml'
   pull_request:
     paths:
@@ -42,7 +42,7 @@ on:
       - 'ansible/host_vars/localhost.yml'
       - 'ansible/inventory'
       - 'ansible/ansible.cfg'
-      - 'ansible/callback_plugins/**'
+      - 'sim/test-ansible-output.py'
       - '.github/workflows/client-sim.yml'
   workflow_dispatch:
 
@@ -66,6 +66,9 @@ jobs:
         run: |
           pipx install ansible-core
           ansible --version
+
+      - name: Verify Ansible output and change counts on localhost
+        run: python3 sim/test-ansible-output.py
 
       - name: Run the client play's ssh half and read the block with ssh -G
         run: sim/client/run-fleet-ssh.sh
