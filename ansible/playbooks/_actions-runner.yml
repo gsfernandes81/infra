@@ -146,16 +146,12 @@
   failed_when: false
   register: runner_config_res
 
-- name: Print why the allowlist was refused
-  ansible.builtin.debug:
-    msg: "{{ runner_config_res.stderr | default('') }}"
-  run_once: true
-  when: runner_config_res.rc | default(1) != 0
-
 - name: Check the repository allowlist is valid
   ansible.builtin.assert:
     that: runner_config_res.rc | default(1) == 0
-    fail_msg: "the runner allowlist was refused; the reason is above. Nothing was changed."
+    fail_msg: |
+      The runner allowlist was refused. Nothing was changed.
+      {{ runner_config_res.stderr | default('') }}
     success_msg: "allowlist validated"
   run_once: true
 
@@ -188,19 +184,12 @@
   failed_when: false
   register: runner_state_res
 
-- name: Print why GitHub state could not be read
-  ansible.builtin.debug:
-    msg: "{{ runner_state_res.stderr | default('') }}"
-  run_once: true
-  when: runner_state_res.rc | default(1) != 0
-
 - name: Check GitHub accepted the token and private repositories
   ansible.builtin.assert:
     that: runner_state_res.rc | default(1) == 0
-    fail_msg: >-
-      GitHub state could not be read for the allowlisted repositories; the reason is
-      above. Public, unlisted, mismatched-id or busy/ambiguous state is refused before
-      any change. Nothing was changed.
+    fail_msg: |
+      GitHub state could not be read for the allowlisted repositories. Nothing was changed.
+      {{ runner_state_res.stderr | default('') }}
     success_msg: "remote runner state read"
   run_once: true
 
@@ -236,15 +225,12 @@
   failed_when: false
   register: runner_plan_res
 
-- name: Print why the runner plan was refused
-  ansible.builtin.debug:
-    msg: "{{ runner_plan_res.stderr | default('') }}"
-  when: runner_plan_res.rc | default(1) != 0
-
 - name: Check the runner plan is valid
   ansible.builtin.assert:
     that: runner_plan_res.rc | default(1) == 0
-    fail_msg: "the runner plan refused; the reason is above. Nothing was changed."
+    fail_msg: |
+      The runner plan was refused. Nothing was changed.
+      {{ runner_plan_res.stderr | default('') }}
     success_msg: "runner plan is valid"
   run_once: true
 
@@ -348,18 +334,12 @@
     - not ansible_check_mode
     - (actions_runner_action | default('install')) != 'status'
 
-- name: Print why the runner apply was refused
-  ansible.builtin.debug:
-    msg: "{{ runner_apply_res.stderr | default('') }}"
-  when:
-    - not ansible_check_mode
-    - (actions_runner_action | default('install')) != 'status'
-    - runner_apply_res.rc | default(1) != 0
-
 - name: Check the runner apply succeeded
   ansible.builtin.assert:
     that: runner_apply_res.rc | default(1) == 0
-    fail_msg: "the runner apply refused; the reason is above."
+    fail_msg: |
+      The runner apply was refused.
+      {{ runner_apply_res.stderr | default('') }}
     success_msg: "runner apply completed"
   when:
     - not ansible_check_mode

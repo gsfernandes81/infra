@@ -325,6 +325,10 @@
       when: cf_st_w is not skipped
 
     - name: "If the policy exists: add {{ st_name }} to it"
+      vars:
+        add_token: >-
+          {{ cf_st_w.json.result.id not in (cf_fpol.include | default([]) |
+             selectattr('service_token', 'defined') | map(attribute='service_token.token_id') | list) }}
       # Read-modify-write: every token already admitted stays admitted. Only the fields this
       # repo sets are sent back, which is everything server-create-fleet-ssh-access.yml gave
       # it.
@@ -342,17 +346,11 @@
           include: >-
             {{ (cf_fpol.include | default([]))
                + ([{'service_token': {'token_id': cf_st_w.json.result.id}}]
-                  if cf_st_w.json.result.id not in
-                     ((cf_fpol.include | default([])) | selectattr('service_token', 'defined')
-                      | map(attribute='service_token.token_id') | list)
-                  else []) }}
+                  if add_token else []) }}
       register: cf_fpol_w
       changed_when:
         - cf_fpol_w.status | default(0) == 200 and cf_fpol_w.json.success | default(false)
-        - >-
-          cf_fpol.decision | default('') != 'non_identity' or
-          cf_st_w.json.result.id not in (cf_fpol.include | default([]) |
-          selectattr('service_token', 'defined') | map(attribute='service_token.token_id') | list)
+        - cf_fpol.decision | default('') != 'non_identity' or add_token
       failed_when: false
       no_log: true
       when: (cf_st_w is not skipped) and (cf_fpol | length > 0)

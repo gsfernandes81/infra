@@ -100,6 +100,15 @@
   vars:
     deploy_excluded:
       ionic-traces: excluded here, since up would start it if it is stopped
+    deploy_keep: >-
+      {{ deploy_composes.results | selectattr('stat.exists') | map(attribute='item')
+         | selectattr('host', 'in', groups['containerized'])
+         | rejectattr('name', 'in', deploy_excluded) | list }}
+    # Explicit rollout order: zero goes last because an outage there costs most.
+    deploy_targets: >-
+      {{ (deploy_keep | selectattr('host', 'eq', 'one') | sort(attribute='name'))
+         + (deploy_keep | selectattr('host', 'eq', 'three') | sort(attribute='name'))
+         + (deploy_keep | selectattr('host', 'eq', 'zero') | sort(attribute='name')) }}
   tasks:
     - name: Check what to redeploy was named
       ansible.builtin.assert:
@@ -141,39 +150,17 @@
         label: "{{ item.host }}/{{ item.name }}"
       register: deploy_composes
 
-    - name: Note the deployments this play may redeploy
-      ansible.builtin.set_fact:
-        deploy_keep: "{{ (deploy_keep | default([])) + [item.item] }}"
-      loop: "{{ deploy_composes.results }}"
-      loop_control:
-        label: "{{ item.item.host }}/{{ item.item.name }}"
-      when:
-        - item.stat.exists
-        - item.item.host in groups['containerized']
-        - item.item.name not in deploy_excluded
-
     - name: Note why each of the others is left alone
       ansible.builtin.set_fact:
         deploy_left: >-
           {{ (deploy_left | default([]))
-             + [item.item.host ~ '/' ~ item.item.name ~ ': '
-                ~ (deploy_excluded[item.item.name] if item.item.name in deploy_excluded else
-                   'not a docker host' if item.item.host not in groups['containerized'] else
+             + [item.host ~ '/' ~ item.name ~ ': '
+                ~ (deploy_excluded[item.name] if item.name in deploy_excluded else
+                   'not a docker host' if item.host not in groups['containerized'] else
                    'no compose.yaml')] }}
-      loop: "{{ deploy_composes.results }}"
+      loop: "{{ deploy_candidates | default([]) | reject('in', deploy_keep) | list }}"
       loop_control:
-        label: "{{ item.item.host }}/{{ item.item.name }}"
-      when: item.item not in (deploy_keep | default([]))
-
-    - name: Order them, one and three before zero, by name
-      # Written out, so a new container host has to be added here: one left out is dropped
-      # without a word, as three's Syncthing was in its first simulated plan. zero is last,
-      # being the box whose failure costs most.
-      ansible.builtin.set_fact:
-        deploy_targets: >-
-          {{ ((deploy_keep | default([])) | selectattr('host', 'eq', 'one') | sort(attribute='name') | list)
-             + ((deploy_keep | default([])) | selectattr('host', 'eq', 'three') | sort(attribute='name') | list)
-             + ((deploy_keep | default([])) | selectattr('host', 'eq', 'zero') | sort(attribute='name') | list) }}
+        label: "{{ item.host }}/{{ item.name }}"
 
     - name: Pick what this run covers
       ansible.builtin.set_fact:
@@ -196,10 +183,6 @@
         anchor_paths: [deployments, hosts]
         anchor_untouched: Nothing has been touched on any host.
 
-    - name: Note the commit the hosts must be on
-      ansible.builtin.set_fact:
-        deploy_ctl_head: "{{ anchor_head_raw.stdout | trim }}"
-
     - name: Print the order, and what is left alone
       ansible.builtin.debug:
         msg:
@@ -215,6 +198,9 @@
     # no later deployment is started. A "no" is not a failure and goes on to the next.
     - name: Go through the deployments one at a time
       ansible.builtin.include_tasks: _deploy-compose-one.yml
+      vars:
+        dep_dir: "{{ hostvars[dep.host].infra_checkout }}/deployments/{{ dep.name }}"
+        dep_recreate: "{{ 'always' if (recreate | default(false) | bool) else 'auto' }}"
       loop: "{{ deploy_run }}"
       loop_control:
         loop_var: dep

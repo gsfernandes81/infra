@@ -566,6 +566,10 @@
 
     - name: "New token only: write the token into the policy"
       tags: [access]
+      vars:
+        add_token: >-
+          {{ cf_st_w.json.result.id not in (cf_pol.include | default([]) |
+             selectattr('service_token', 'defined') | map(attribute='service_token.token_id') | list) }}
       # Read-modify-write, so every token already admitted stays admitted: the phone's
       # survives the laptop being set up, and the shared `<alias>` token every client held
       # before 2026-10-04 keeps working until it is removed by hand. decision:
@@ -588,16 +592,11 @@
           include: >-
             {{ (cf_pol.include | default([]))
                + ([{'service_token': {'token_id': cf_st_w.json.result.id}}]
-                  if cf_st_w.json.result.id not in
-                     ((cf_pol.include | default([])) | selectattr('service_token', 'defined')
-                      | map(attribute='service_token.token_id') | list)
-                  else []) }}
+                  if add_token else []) }}
       register: cf_pol_w
       changed_when:
         - cf_pol_w.status | default(0) in [200, 201] and cf_pol_w.json.success | default(false)
-        - >-
-          cf_st_w.json.result.id not in (cf_pol.include | default([]) |
-          selectattr('service_token', 'defined') | map(attribute='service_token.token_id') | list)
+        - add_token
       failed_when: false
       no_log: true
       when: cf_st_w is not skipped

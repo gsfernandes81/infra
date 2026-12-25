@@ -426,6 +426,11 @@
           # Every fleet token, plus any token id already in it, so a write here never takes a
           # client out. decision: non_identity, because `allow` expects an identity and
           # sends a headless client to a login page.
+          vars:
+            admitted: >-
+              {{ fleet_pol.include | default([]) | selectattr('service_token', 'defined')
+                 | map(attribute='service_token.token_id') | list }}
+            additions: "{{ fleet_include | rejectattr('service_token.token_id', 'in', admitted) | list }}"
           ansible.builtin.uri:
             url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/policies{{ ('/' ~ fleet_pol.id) if fleet_pol else '' }}"
             method: "{{ 'PUT' if fleet_pol else 'POST' }}"
@@ -437,19 +442,11 @@
               decision: non_identity
               exclude: "{{ fleet_pol.exclude | default([]) }}"
               require: "{{ fleet_pol.require | default([]) }}"
-              include: >-
-                {{ (fleet_pol.include | default([]))
-                   + (fleet_include | rejectattr('service_token.token_id', 'in',
-                        (fleet_pol.include | default([]) | selectattr('service_token', 'defined')
-                         | map(attribute='service_token.token_id') | list)) | list) }}
+              include: "{{ (fleet_pol.include | default([])) + additions }}"
           register: fleet_pol_w
           changed_when:
             - fleet_pol_w.status | default(0) in [200, 201] and fleet_pol_w.json.success | default(false)
-            - >-
-              fleet_pol.decision | default('') != 'non_identity' or
-              fleet_include | map(attribute='service_token.token_id') |
-              difference(fleet_pol.include | default([]) | selectattr('service_token', 'defined') |
-                         map(attribute='service_token.token_id') | list) | length > 0
+            - fleet_pol.decision | default('') != 'non_identity' or additions | length > 0
           failed_when: false
           no_log: true
 
