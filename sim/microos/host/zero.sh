@@ -214,11 +214,11 @@ sim_before_checks() {
 	fi
 	: > locked-boot-seen
 	echo "===== the array as the boot left it: closed, nothing waiting"
-	root_sh 'test ! -e /dev/mapper/data-4 && test ! -e /dev/mapper/WX12D96442JJ && ! mountpoint -q /media/immich && ! mountpoint -q /media/syncthing' &&
+	root_sh 'test ! -e /dev/mapper/WXB2D76H9RCN && test ! -e /dev/mapper/WX12D96442JJ && ! mountpoint -q /media/immich && ! mountpoint -q /media/syncthing' &&
 		echo "PASS neither member is open and neither /media mount is mounted" ||
 		echo "FAIL a member is open or a /media mount is mounted at boot"
 	# shellcheck disable=SC2016  # the box's shell expands it
-	root_sh 'for u in "systemd-cryptsetup@data\x2d4.service" systemd-cryptsetup@WX12D96442JJ.service; do [ "$(systemctl show -p ActiveState --value "$u")" = inactive ] || exit 1; done; ! ls /run/systemd/ask-password/ask.* 2> /dev/null' &&
+	root_sh 'for u in "systemd-cryptsetup@WXB2D76H9RCN.service" systemd-cryptsetup@WX12D96442JJ.service; do [ "$(systemctl show -p ActiveState --value "$u")" = inactive ] || exit 1; done; ! ls /run/systemd/ask-password/ask.* 2> /dev/null' &&
 		echo "PASS both LUKS units are inactive and no passphrase request waits" ||
 		echo "FAIL a LUKS unit was started at boot, or a request waits for a passphrase"
 	root_sh 'systemctl is-active docker' > /dev/null &&
@@ -243,14 +243,14 @@ sim_before_checks() {
 		echo "PASS --check exits 0 and asks for nothing" ||
 		echo "FAIL --check exited $unlock_rc, asked for '${unlock_prompts:-nothing}'"
 	zero_says check "zero /media/immich: DRY RUN: locked" "--check finds the array's one mount and reads it as locked"
-	root_sh 'test ! -e /dev/mapper/data-4 && test ! -e /dev/mapper/WX12D96442JJ' &&
+	root_sh 'test ! -e /dev/mapper/WXB2D76H9RCN && test ! -e /dev/mapper/WX12D96442JJ' &&
 		echo "PASS --check leaves both members closed" || echo "FAIL --check opened a member"
 	zero_play first
 	[ "$unlock_rc" = 0 ] && [ "$unlock_prompts" = "/media/immich on zero" ] &&
 		echo "PASS the play exits 0, asking once for the array's two members" ||
 		echo "FAIL the play exited $unlock_rc, asked for '${unlock_prompts:-nothing}'"
 	zero_says first "zero /media/immich: unlocked, and mounted" "the play opens both members and mounts the array"
-	zero_says first ".*volumes data-4, WX12D96442JJ" "the summary names both volumes of the one mount"
+	zero_says first ".*volumes WXB2D76H9RCN, WX12D96442JJ" "the summary names both volumes of the one mount"
 	root_sh 'mountpoint -q /media/syncthing' &&
 		echo "PASS /media/syncthing came in with /media/immich, by its wanted-by" ||
 		echo "FAIL /media/syncthing was not mounted by the play's mount of /media/immich"

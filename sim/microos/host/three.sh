@@ -64,7 +64,7 @@ make_disks() {
 }
 disk_args=(
 	-drive file="$PWD/backup.img",if=none,id=backup,format=raw
-	-device usb-storage,bus=xhci.0,drive=backup
+	-device usb-storage,bus=xhci.0,drive=backup,serial=WD-WXB2D76N8PYJ
 )
 
 luks_password=$(openssl rand -hex 12)
@@ -75,7 +75,7 @@ sim_unlock() {
 	if SIM_SUDO_PW=$password SIM_LUKS_PW=$luks_password python3 -I "$here/host/unlock.py" \
 		-i key -p "$(cat port)" -o StrictHostKeyChecking=no -o UserKnownHostsFile=known \
 		-o BatchMode=yes gavin@127.0.0.1 \
-		-- "sudo systemctl start systemd-cryptsetup@backup.service; and sudo systemctl start media-backup.mount" \
+		-- "sudo systemctl start systemd-cryptsetup@WXB2D76N8PYJ.service; and sudo systemctl start media-backup.mount" \
 		> unlock.log 2>&1; then
 		echo "PASS the README's command unlocks and mounts the array"
 	else
@@ -148,7 +148,7 @@ TUNNEL
 	if { printf '%s\n' "$password" "$dev"; } |
 		ssh_as gavin@127.0.0.1 "sudo -S -p '' bash /tmp/make-backup $dev" > make-backup-again.log 2>&1; then
 		echo "FAIL make-backup erased a drive that already holds the array"
-	elif grep -q 'not new\|backup-luks exists' make-backup-again.log; then
+	elif grep -q 'not new\|WXB2D76N8PYJ exists' make-backup-again.log; then
 		echo "PASS make-backup refuses a drive that is not new"
 	else
 		echo "FAIL make-backup refused for another reason: $(tail -n 1 make-backup-again.log)"
@@ -289,7 +289,7 @@ INV
 	unlock_asked check "" "--check asks for nothing"
 	unlock_says check "three /media/backup: DRY RUN: locked" "--check finds the array and reads it as locked"
 	unlock_says check "three-b /var/simextra: DRY RUN: locked" "--check finds simextra's two volumes under one mount"
-	locked_check backup "--check leaves the array locked"
+	locked_check WXB2D76N8PYJ "--check leaves the array locked"
 
 	echo "-- no -K: sudo is checked, and refused readably, before any prompt"
 	unlock_become=()
@@ -306,13 +306,13 @@ INV
 	grep -q 'output has been hidden' unlock-nosudo.log &&
 		echo "FAIL the only word on the sudo failure is that output was hidden" ||
 		echo "PASS the sudo failure is not hidden by no_log"
-	locked_check backup "with no sudo password the array stays locked"
+	locked_check WXB2D76N8PYJ "with no sudo password the array stays locked"
 
 	echo "-- the array's passphrase, and a wrong one for simextra; sim-gone unreachable"
 	unlock_run first "$wrong"
 	unlock_asked first "/media/backup on three,/var/simextra on three-b" "the play asks once for each locked mount, across both hosts, naming each"
 	unlock_says first "three /media/backup: unlocked, and mounted" "the array is unlocked"
-	open_check backup /media/backup "the array is mounted from /dev/mapper/backup, nosuid and nodev, and systemd-cryptsetup@backup.service is active"
+	open_check WXB2D76N8PYJ /media/backup "the array is mounted from /dev/mapper/WXB2D76N8PYJ, nosuid and nodev, and systemd-cryptsetup@WXB2D76N8PYJ.service is active"
 	unlock_says first "three-b /var/simextra: failed: simextra1: wrong passphrase; still locked; simextra2: wrong passphrase; still locked; not mounted" "a wrong passphrase is reported for each volume, and nothing mounted"
 	locked_check simextra1 "a wrong passphrase leaves simextra1 locked, its unit not failed, nothing waiting"
 	locked_check simextra2 "a wrong passphrase leaves simextra2 locked, its unit not failed, nothing waiting"
@@ -341,13 +341,13 @@ INV
 		echo "FAIL the README's lock command did not print locked:"
 		tail -n 8 lock.log | sed 's/^/    /'
 	fi
-	locked_check backup "the array is closed after the lock"
+	locked_check WXB2D76N8PYJ "the array is closed after the lock"
 	box_check "Docker stopped with the mount" '! systemctl is-active --quiet docker'
 	unlock_run again "$right" -l three,three-b
 	unlock_asked again "/media/backup on three,/var/simextra on three-b" "the play asks once for each locked mount"
 	unlock_says again "three /media/backup: unlocked" "the array is unlocked again"
 	unlock_says again "three-b /var/simextra: unlocked, and mounted, systemd's cached passphrase opening simextra2" "simextra's two volumes open on one typing, the second from systemd's cache, then the mount"
-	open_check backup /media/backup "the array is open and mounted, nosuid and nodev, its unit active"
+	open_check WXB2D76N8PYJ /media/backup "the array is open and mounted, nosuid and nodev, its unit active"
 	box_check "simextra is mounted from one of its volumes, nosuid and nodev, both units active" "
 		systemctl is-active systemd-cryptsetup@simextra1.service systemd-cryptsetup@simextra2.service || exit 1
 		o=\$(findmnt -no SOURCE,OPTIONS /var/simextra); echo \"\$o\"

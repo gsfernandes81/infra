@@ -20,7 +20,7 @@ mode=${1:-first}
 
 echo "-- the array, unlocked"
 check "the array is LUKS2 with Adiantum" sh -c '
-	s=$(cryptsetup status backup); echo "$s"
+	s=$(cryptsetup status WXB2D76N8PYJ); echo "$s"
 	echo "$s" | grep -qE "type: +LUKS2" && echo "$s" | grep -qE "cipher: +xchacha12,aes-adiantum-plain64"'
 check "it is mounted at /media/backup with the container context, nosuid and nodev" sh -c '
 	o=$(findmnt -no SOURCE,OPTIONS /media/backup); echo "$o"
@@ -49,7 +49,7 @@ echo "-- the fan, with the array's drive attached"
 # the drive's temperature reads unknown: the unit sets the fan to the top, says why, and
 # runs.
 check "argon-fan finds the drive by its LUKS label, and runs" sh -c '
-	d=$(basename "$(readlink -f /dev/disk/by-label/backup-luks)")
+	d=$(basename "$(readlink -f /dev/disk/by-label/WXB2D76N8PYJ)")
 	for i in $(seq 1 12); do
 		journalctl -b --no-pager -u argon-fan | grep -q "drive found at /dev/$d," && break; sleep 5
 	done
