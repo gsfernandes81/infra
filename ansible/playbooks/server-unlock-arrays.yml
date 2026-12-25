@@ -234,7 +234,7 @@
         - not ansible_check_mode
         - unlock_given[inventory_hostname ~ '/' ~ item.g] | default('') | length > 0
       register: unlock_tried
-      changed_when: true
+      changed_when: "'result=unlocked' in (unlock_tried.stdout_lines | default([]))"
       failed_when: false
       no_log: true
       become: true
@@ -280,7 +280,7 @@
         label: "{{ item.g }}"
       when: not ansible_check_mode
       register: unlock_mounted
-      changed_when: true
+      changed_when: "'result=mounted' in (unlock_mounted.stdout_lines | default([]))"
       failed_when: false
       become: true
 
@@ -369,7 +369,6 @@
           {%- endfor -%}
           {{ lines }}
       run_once: true
-      changed_when: true
 
     - name: Check no mount on {{ inventory_hostname }} failed
       ansible.builtin.assert:

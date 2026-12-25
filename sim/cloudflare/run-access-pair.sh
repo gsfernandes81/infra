@@ -47,8 +47,7 @@ play() {
 	return $rc
 }
 says() {
-	python3 -I -c 'import re, sys; print(re.sub(r"\s+", " ", open(sys.argv[1]).read().replace("↪", " ")))' "$log" \
-		| grep -qF -- "$1"
+	python3 -I -c 'import sys; sys.exit(sys.argv[2] not in " ".join(open(sys.argv[1]).read().split()))' "$log" "$1"
 }
 mark() { jq_state 'len(s["access_writes"])'; }
 # Writes since a mark, per domain: ['pairsim.gsrpi.uk POST app', ...].
@@ -77,9 +76,7 @@ m=$(mark)
 if play; then pass "re-run exits 0"; else fail "re-run failed"; fi
 got=$(since "$m")
 [ "$got" = "[]" ] && pass "no PUT or POST to either application or policy" || fail "a converged re-run wrote Access: $got"
-says 'if it differs, write the' && fail "a converged re-run printed an Access write" || pass "no Access write task ran, so none reads CHANGED"
-# The driver is nothing but the two imports, so its recap is theirs: no changed line at all.
-grep -qE '~ [0-9]+ changed' "$log" && fail "the re-run's recap counts a change" || pass "the re-run's recap counts no change"
+grep -qE '^localhost +: .*changed=0 +' "$log" && pass "the re-run reports zero changes" || fail "expected changed=0 in the re-run recap"
 
 echo "== the no-login path changed by hand, then the login"
 control '{"edit_apps": {"session_duration": "24h"}}'

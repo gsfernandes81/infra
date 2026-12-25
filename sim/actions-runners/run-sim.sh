@@ -37,7 +37,7 @@ cleanup() {
 	[ -n "${mock_pid-}" ] && kill "$mock_pid" 2>/dev/null
 	[ -n "${dl_pid-}" ] && kill "$dl_pid" 2>/dev/null
 	rm -f "$repo/ansible/inventory.actions-sim"
-	rm -rf "$repo/bin/__pycache__" "$repo/sim/actions-runners/__pycache__" "$repo/ansible/callback_plugins/__pycache__"
+	rm -rf "$repo/bin/__pycache__" "$repo/sim/actions-runners/__pycache__"
 	rm -rf "$work"
 }
 trap cleanup EXIT
@@ -268,14 +268,14 @@ play_machine() { # <one|g14> <playbook> <logfile> <path-extra...> <-- ansible ar
 }
 one() { play_machine one playbooks/server-actions-runners.yml one-play.log "$@"; }
 g14() { play_machine g14 playbooks/client-laptop-actions-runner.yml g14-play.log "$@"; }
-# same run through the default callback at -vv (catches a missing no_log on stdin/register)
+# Check full task results for leaks at -vv.
 play_machine_verbose() {
 	local machine=$1 book=$2 logname=$3
 	shift 3
-	ANSIBLE_STDOUT_CALLBACK=default play_machine "$machine" "$book" "$logname" -vv "$@"
+	play_machine "$machine" "$book" "$logname" -vv "$@"
 }
 says() { # <logfile> <text>
-	python3 -I -c 'import re,sys; print(re.sub(r"\s+", " ", open(sys.argv[1]).read().replace("↪", " ")))' "$1" | grep -qF -- "$2"
+	python3 -I -c 'import sys; sys.exit(sys.argv[2] not in " ".join(open(sys.argv[1]).read().split()))' "$1" "$2"
 }
 calls() { # <sim-dir> <command-name> <matching-substring> count
 	grep -c "\"cmd\": \"$2\".*$3" "$1/commands.log" 2>/dev/null || true
@@ -771,7 +771,8 @@ fi
 cp "$work/repos.good.json" "$work/repos.json"
 control '{"action":"set_repo","full_name":"acme/private-a","id":999}'
 if one --check; then fail "ran with a mismatched repository id"; else
-	says "$work/one-play.log" "does not match GitHub's id" && pass "refused repository id mismatch" || fail "id mismatch not refused"
+	says "$work/one-play.log" "repository id 101 does not match" && says "$work/one-play.log" "id 999;" &&
+		pass "refused repository id mismatch" || fail "id mismatch not refused"
 fi
 control '{"action":"set_repo","full_name":"acme/private-a","id":101}'
 [ "$(token_requests)" = 4 ] && [ "$(reg_writes)" = 4 ] && pass "repo refusals requested no token and changed nothing" || fail "repo refusals mutated"
@@ -1187,7 +1188,7 @@ else
 	pass "no secret marker in fake command logs"
 fi
 rm -f "$repo/ansible/inventory.actions-sim"
-rm -rf "$repo/bin/__pycache__" "$repo/sim/actions-runners/__pycache__" "$repo/ansible/callback_plugins/__pycache__"
+rm -rf "$repo/bin/__pycache__" "$repo/sim/actions-runners/__pycache__"
 checkout_after=$(git -C "$repo" status --porcelain --untracked-files=all)
 if [ "$checkout_after" = "$checkout_before" ]; then
 	pass "simulation left the checkout clean (no new untracked files)"

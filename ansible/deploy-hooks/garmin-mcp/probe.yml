@@ -193,7 +193,6 @@
       - "   --name, because `compose run` would otherwise reuse the running server's container name."
       - "   The restart is not optional: a failed login is final for the running server."
       - "3. come back here and press Enter. This run then waits up to five minutes for /readyz to say ready."
-  changed_when: true
   when: garmin_login != 'ready'
 
 - name: "If not logged in: wait for the login block to be run"
@@ -251,4 +250,3 @@
       - "consent secret {{ garmin_consent_file }} on this control node; paste it on the consent page"
       - "tools          {{ garmin_served_tools | length }}: reads, plus {{ garmin_allowed_writes | join(', ') }}"
       - "memory         {{ garmin_stats.stdout_lines | default(['(not read)']) | join(' · ') }}"
-  changed_when: true

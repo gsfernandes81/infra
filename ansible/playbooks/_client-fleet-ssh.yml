@@ -288,7 +288,6 @@
           {{ ssh_config }} has CRLF line endings. A real run converts it to LF first; this
           dry run cannot, so the diffs below show the fleet and laptop blocks ADDED beside
           the existing ones. The real run edits them in place.
-      changed_when: true
       when:
         - ansible_check_mode
         - posix_crlf.rc == 0
@@ -401,7 +400,6 @@
           {{ windows_ssh_config }} has CRLF line endings. A real run converts it to LF
           first; this dry run cannot, so the diff below shows the fleet block ADDED under
           the existing one. The real run edits it in place.
-      changed_when: true
       when:
         - ansible_check_mode
         - on_windows_client | bool
@@ -515,4 +513,3 @@
             {{ fleet_boxes | reject('in', tailnet_addresses) | join(', ') | default('none', true) }}
             without, having no address in tailnet_addresses (group_vars/all.yml)
           - "verify with: ssh -G two-zero | grep -E 'proxycommand|hostname|user'"
-      changed_when: true

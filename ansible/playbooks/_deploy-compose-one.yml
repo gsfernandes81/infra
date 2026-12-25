@@ -6,13 +6,6 @@
 # delegated task reads `ansible_*` connection variables from the target but NOT its other
 # group variables, which is why `infra_checkout` is taken from hostvars below.
 
-- name: Note where {{ dep.name }} lives on {{ dep.host }}
-  ansible.builtin.set_fact:
-    dep_dir: "{{ hostvars[dep.host].infra_checkout }}/deployments/{{ dep.name }}"
-    # -e recreate=true makes the plan and the `up` recreate every container, so a deployment
-    # whose files did not change can still be put through the question, `up` and its probe.
-    dep_recreate: "{{ 'always' if (recreate | default(false) | bool) else 'auto' }}"
-
 # ── the host's checkout, pulled to the commit this control node reviewed ────
 - name: Pull the host's checkout, check its commit
   ansible.builtin.import_tasks: _sync-host-checkout.yml
@@ -22,7 +15,7 @@
     # containers' project lives, and a pathspec through a link checks only the link itself.
     sync_paths: >-
       {{ [((control_checkout ~ '/deployments/' ~ dep.name) | realpath | relpath(control_checkout)) ~ '/'] }}
-    anchor_head: "{{ deploy_ctl_head }}"
+    anchor_head: "{{ anchor_head_raw.stdout | trim }}"
 
 # ── what must be true first ──────────────────────────────────────────────────
 # COMPOSE 5.5.0 OR NEWER, because `one` and `zero` are on the containerd image store, where a
@@ -102,12 +95,15 @@
   # up", so a deploy whose container came up healthy was reported as failed. Only lines
   # shaped like a container name are kept, so a line that is not a name
   # (sudo's line break, a diagnostic merged in by `-tt`) is dropped, since it would
-  # otherwise become a one-shot that "did not run". Both facts repeat the filter, because
-  # one set_fact cannot read a variable it is setting.
+  # otherwise become a one-shot that "did not run".
+  vars:
+    names: >-
+      {{ dep_oneshot_out.stdout_lines | default([]) | map('trim')
+         | select('match', '^[A-Za-z0-9][A-Za-z0-9_.-]*$') | list }}
   ansible.builtin.set_fact:
-    dep_oneshot: "{{ dep_oneshot_out.stdout_lines | default([]) | map('trim') | select | select('match', '^[A-Za-z0-9][A-Za-z0-9_.-]*$') | list }}"
+    dep_oneshot: "{{ names }}"
     dep_oneshot_done_re: >-
-      {% set names = dep_oneshot_out.stdout_lines | default([]) | map('trim') | select | select('match', '^[A-Za-z0-9][A-Za-z0-9_.-]*$') | list %}{{ '^(' ~ (names | map('regex_escape') | join('|')) ~ ') Exited [(]0[)]' if names | length > 0 else '(?!)' }}
+      {{ '^(' ~ (names | map('regex_escape') | join('|')) ~ ') Exited [(]0[)]' if names else '(?!)' }}
 
 - name: Read the variable names in .env for {{ dep.name }}
   # Names only: sed prints the part before the `=`, so a value never reaches a register or a
@@ -147,7 +143,6 @@
     msg: >-
       --check of a first bring-up: the plan for {{ dep.name }} needs the tunnel keys that
       a real run writes to .env before this step, so it is skipped. Everything above ran.
-  changed_when: true
   when: ansible_check_mode and (bringup | default(false) | bool)
 
 - name: Plan, ask, redeploy and check
@@ -253,6 +248,8 @@
         state: present
       check_mode: true
       register: dep_plan
+      # Only the filtered plan below predicts changes, and only in check mode.
+      changed_when: false
       become: true
       delegate_to: "{{ dep.host }}"
       when: dep_unplannable | length == 0
@@ -278,13 +275,13 @@
     - name: Note whether the plan changes {{ dep.name }}
       ansible.builtin.set_fact:
         dep_plan_changed: "{{ (dep_unplannable | length > 0) or (dep_plan_lines | length > 0) }}"
+      changed_when: ansible_check_mode and dep_plan_lines | length > 0
 
     - name: Print what up would do to {{ dep.name }}
       ansible.builtin.debug:
         msg: >-
           {{ dep.name }} on {{ dep.host }}:
           {{ 'would change: ' ~ (dep_plan_lines | join('; ')) if dep_plan_changed | bool else 'nothing to change.' }}
-      changed_when: true
 
     # ── ask ──────────────────────────────────────────────────────────────────────
     - name: "If changes and not --check: ask about {{ dep.name }}"
@@ -440,7 +437,6 @@
                | rejectattr('value', 'in', dep_before.values()) | map(attribute='key') | list or 'none' }};
           unchanged {{ dep_after | dict2items | selectattr('value', 'in', dep_before.values())
                | map(attribute='key') | list or 'none' }}
-      changed_when: true
       when: dep_go | bool
 
     - name: "If declined: note it for the closing line"

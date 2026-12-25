@@ -224,6 +224,7 @@
         status_code: [200, 202, 204]
         headers: { Authorization: "Bearer {{ cf_token }}" }
       register: fleet_del
+      changed_when: fleet_del.status | default(0) in [200, 202, 204] and fleet_del.json.success | default(true)
       failed_when: false
       no_log: true
       when: fleet_remove and (fleet_app | length > 0) and not ansible_check_mode
@@ -244,7 +245,6 @@
           {{ ('--check: would delete ' ~ fleet_app_name) if ansible_check_mode and fleet_app
              else ('no ' ~ fleet_app_name ~ ' to delete; ' ~ fleet_hostname ~ ' is not gated by this play')
              if not fleet_app else (fleet_app_name ~ ' deleted') }}.
-      changed_when: true
       when: fleet_remove
 
     - name: "If removing: stop here"
@@ -398,7 +398,6 @@
           {{ fleet_tokens | map(attribute='name') | list }}, then wait for the hostname to
           refuse an unauthenticated request and ssh {{ fleet_host }} through it.
           Nothing was written.
-      changed_when: true
       when: ansible_check_mode
 
     # ── the write, the proof, and the undo if the proof fails ────────────────
@@ -427,6 +426,11 @@
           # Every fleet token, plus any token id already in it, so a write here never takes a
           # client out. decision: non_identity, because `allow` expects an identity and
           # sends a headless client to a login page.
+          vars:
+            admitted: >-
+              {{ fleet_pol.include | default([]) | selectattr('service_token', 'defined')
+                 | map(attribute='service_token.token_id') | list }}
+            additions: "{{ fleet_include | rejectattr('service_token.token_id', 'in', admitted) | list }}"
           ansible.builtin.uri:
             url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/policies{{ ('/' ~ fleet_pol.id) if fleet_pol else '' }}"
             method: "{{ 'PUT' if fleet_pol else 'POST' }}"
@@ -438,12 +442,11 @@
               decision: non_identity
               exclude: "{{ fleet_pol.exclude | default([]) }}"
               require: "{{ fleet_pol.require | default([]) }}"
-              include: >-
-                {{ (fleet_pol.include | default([]))
-                   + (fleet_include | rejectattr('service_token.token_id', 'in',
-                        (fleet_pol.include | default([]) | selectattr('service_token', 'defined')
-                         | map(attribute='service_token.token_id') | list)) | list) }}
+              include: "{{ (fleet_pol.include | default([])) + additions }}"
           register: fleet_pol_w
+          changed_when:
+            - fleet_pol_w.status | default(0) in [200, 201] and fleet_pol_w.json.success | default(false)
+            - fleet_pol.decision | default('') != 'non_identity' or additions | length > 0
           failed_when: false
           no_log: true
 
@@ -497,6 +500,7 @@
               app_launcher_visible: false
               policies: [{ id: "{{ fleet_pol_w.json.result.id }}", precedence: 1 }]
           register: fleet_app_w
+          changed_when: fleet_app_w.status | default(0) in [200, 201] and fleet_app_w.json.success | default(false)
           failed_when: false
           no_log: true
           when: not fleet_app
@@ -592,6 +596,7 @@
             status_code: [200, 202, 204]
             headers: { Authorization: "Bearer {{ cf_token }}" }
           register: fleet_undo
+          changed_when: fleet_undo.status | default(0) in [200, 202, 204] and fleet_undo.json.success | default(true)
           failed_when: false
           no_log: true
           when: fleet_created_id is defined
@@ -615,5 +620,4 @@
           - "{{ fleet_hostname }} is gated by {{ fleet_app_name }}, admitting {{ fleet_tokens | map(attribute='name') | join(', ') }}."
           - "Now check the laptop before the next host: in WSL `ssh -S none {{ fleet_host }} true`, and from Windows `ssh {{ fleet_host }}`."
           - "Undo: -e host={{ fleet_host }} -e remove=true, or delete {{ fleet_app_name }} in Zero Trust -> Access -> Applications."
-      changed_when: true
       when: not ansible_check_mode

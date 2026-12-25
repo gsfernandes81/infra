@@ -84,7 +84,6 @@
 - name: "If no allowlist: print how to configure runners"
   ansible.builtin.debug:
     msg: "{{ actions_runner_config_howto }}"
-  changed_when: true
   run_once: true
   when: not runner_repos_file.stat.exists
 
@@ -107,7 +106,6 @@
 - name: "If no admin token: print how to create one"
   ansible.builtin.debug:
     msg: "{{ actions_runner_config_howto }}"
-  changed_when: true
   run_once: true
   when: not runner_token_file.stat.exists
 
@@ -148,17 +146,12 @@
   failed_when: false
   register: runner_config_res
 
-- name: Print why the allowlist was refused
-  ansible.builtin.debug:
-    msg: "{{ runner_config_res.stderr | default('') }}"
-  changed_when: true
-  run_once: true
-  when: runner_config_res.rc | default(1) != 0
-
 - name: Check the repository allowlist is valid
   ansible.builtin.assert:
     that: runner_config_res.rc | default(1) == 0
-    fail_msg: "the runner allowlist was refused; the reason is above. Nothing was changed."
+    fail_msg: |
+      The runner allowlist was refused. Nothing was changed.
+      {{ runner_config_res.stderr | default('') }}
     success_msg: "allowlist validated"
   run_once: true
 
@@ -191,20 +184,12 @@
   failed_when: false
   register: runner_state_res
 
-- name: Print why GitHub state could not be read
-  ansible.builtin.debug:
-    msg: "{{ runner_state_res.stderr | default('') }}"
-  changed_when: true
-  run_once: true
-  when: runner_state_res.rc | default(1) != 0
-
 - name: Check GitHub accepted the token and private repositories
   ansible.builtin.assert:
     that: runner_state_res.rc | default(1) == 0
-    fail_msg: >-
-      GitHub state could not be read for the allowlisted repositories; the reason is
-      above. Public, unlisted, mismatched-id or busy/ambiguous state is refused before
-      any change. Nothing was changed.
+    fail_msg: |
+      GitHub state could not be read for the allowlisted repositories. Nothing was changed.
+      {{ runner_state_res.stderr | default('') }}
     success_msg: "remote runner state read"
   run_once: true
 
@@ -240,16 +225,12 @@
   failed_when: false
   register: runner_plan_res
 
-- name: Print why the runner plan was refused
-  ansible.builtin.debug:
-    msg: "{{ runner_plan_res.stderr | default('') }}"
-  changed_when: true
-  when: runner_plan_res.rc | default(1) != 0
-
 - name: Check the runner plan is valid
   ansible.builtin.assert:
     that: runner_plan_res.rc | default(1) == 0
-    fail_msg: "the runner plan refused; the reason is above. Nothing was changed."
+    fail_msg: |
+      The runner plan was refused. Nothing was changed.
+      {{ runner_plan_res.stderr | default('') }}
     success_msg: "runner plan is valid"
   run_once: true
 
@@ -261,7 +242,6 @@
 - name: Print the runner plan summary
   ansible.builtin.debug:
     msg: "{{ runner_plan.summary | default([]) | join('\n') }}"
-  changed_when: true
   when:
     - runner_plan.summary | default([]) | length > 0
     - ansible_check_mode or (actions_runner_action | default('install')) in ['status', 'update'] or (runner_plan.changed | default(false))
@@ -299,27 +279,20 @@
     - (actions_runner_action | default('install')) != 'status'
     - (runner_plan.needs_tokens | default([])) | length > 0
 
-- name: Print why a short-lived token was refused
-  ansible.builtin.debug:
-    msg: "{{ item.item | default({}) | to_json }}: {{ item.stderr | default('') }}"
-  changed_when: true
-  run_once: true
-  when:
-    - not ansible_check_mode
-    - (actions_runner_action | default('install')) != 'status'
-    - (runner_plan.needs_tokens | default([])) | length > 0
-    - not (item.skipped | default(false))
-    - item.rc | default(1) != 0
-  loop: "{{ runner_token_results.results | default([]) }}"
-  loop_control:
-    label: "repo {{ item.item.repo_id | default('?') }}"
-
 - name: Check every needed short-lived token was obtained
+  # A verbose callback prints even skipped loop items, including stdout with the token.
+  # Format only the failed requests' metadata and diagnostics inside the assertion.
+  vars:
+    runner_refused: >-
+      {{ runner_token_results.results | default([]) | selectattr('rc', 'defined')
+         | rejectattr('rc', 'equalto', 0) | list }}
   ansible.builtin.assert:
-    that: >-
-      (runner_token_results.results | default([])
-       | selectattr('rc', 'defined') | rejectattr('rc', 'equalto', 0) | list | length) == 0
-    fail_msg: "a short-lived runner token could not be obtained; the reason is above. Nothing was changed."
+    that: runner_refused | length == 0
+    fail_msg: |
+      A short-lived runner token could not be obtained. Nothing was changed.
+      {% for request in runner_refused %}
+      {{ request.item | default({}) | to_json }}: {{ request.stderr | default('') }}
+      {% endfor %}
     success_msg: "short-lived tokens obtained"
   run_once: true
   when:
@@ -361,19 +334,12 @@
     - not ansible_check_mode
     - (actions_runner_action | default('install')) != 'status'
 
-- name: Print why the runner apply was refused
-  ansible.builtin.debug:
-    msg: "{{ runner_apply_res.stderr | default('') }}"
-  changed_when: true
-  when:
-    - not ansible_check_mode
-    - (actions_runner_action | default('install')) != 'status'
-    - runner_apply_res.rc | default(1) != 0
-
 - name: Check the runner apply succeeded
   ansible.builtin.assert:
     that: runner_apply_res.rc | default(1) == 0
-    fail_msg: "the runner apply refused; the reason is above."
+    fail_msg: |
+      The runner apply was refused.
+      {{ runner_apply_res.stderr | default('') }}
     success_msg: "runner apply completed"
   when:
     - not ansible_check_mode

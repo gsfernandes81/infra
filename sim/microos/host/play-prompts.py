@@ -31,7 +31,7 @@ escapes = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[78=>]|\x1
 
 pid, fd = pty.fork()
 if pid == 0:
-    # A wide terminal, so the repo's callback wraps none of the lines the caller greps for.
+    # Keep task headings on one line.
     fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 400, 0, 0))
     os.environ["COLUMNS"] = "400"
     os.execvp(sys.argv[1], sys.argv[1:])

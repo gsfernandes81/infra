@@ -116,10 +116,8 @@ play() {
 	tail -n 12 "$log" | sed 's/^/    | /'
 	return $rc
 }
-# The repo's callback wraps a long message onto continuation lines marked ↪.
 says() {
-	python3 -I -c 'import re, sys; print(re.sub(r"\s+", " ", open(sys.argv[1]).read().replace("↪", " ")))' "$log" \
-		| grep -qF -- "$1"
+	python3 -I -c 'import sys; sys.exit(sys.argv[2] not in " ".join(open(sys.argv[1]).read().split()))' "$log" "$1"
 }
 apps() { jq_state 'len(s["apps"])'; }
 web_records() { jq_state "len([r for r in s['records'].values() if r['name'] == '$web'])"; }
@@ -128,10 +126,6 @@ requests() { jq_state 'len(s["requests"])'; }
 # Application and policy writes on syncthing-three since a mark: ['POST app', 'PUT policy'].
 access_mark() { jq_state 'len(s["access_writes"])'; }
 access_since() { jq_state "[w['method'] + ' ' + w['kind'] for w in s['access_writes'][$1:] if w['domain'] == '$web']"; }
-# Whether a task line is in the log: skipped tasks are not printed, so a write that did not
-# happen leaves no line, and one that did reads CHANGED.
-wrote_app() { says 'if it differs, write the application'; }
-wrote_policy() { says 'if it differs, write the allow policy'; }
 # The application and its policy as the stand-in holds them, for a check after a repair.
 app_now() { jq_state "[(a['session_duration'], a['allowed_idps'], a['app_launcher_visible']) for a in s['apps'].values() if a['domain'] == '$web']"; }
 pol_now() { jq_state "[(p['name'], sorted(i['email']['email'] for i in p['include']), p['require']) for a in s['apps'].values() if a['domain'] == '$web' for p in a['policies']]"; }
@@ -236,7 +230,7 @@ mark=$(access_mark)
 if play -e host=three -e subdomain=syncthing-three; then pass "re-run exits 0"; else fail "re-run failed"; fi
 got=$(access_since "$mark")
 [ "$got" = "[]" ] && pass "no PUT or POST to the application or its policy" || fail "a converged re-run wrote Access: $got"
-wrote_app || wrote_policy && fail "a converged re-run printed an Access write" || pass "no Access write task ran, so none reads CHANGED"
+grep -qE '^localhost +: .*changed=0 +' "$log" && pass "the re-run reports zero changes" || fail "expected changed=0 in the re-run recap"
 [ "$(jq_state "len([r for r in s['requests'][$before:] if r.startswith('GET') and r.endswith('/policies')])")" -ge 2 ] && pass "the policies were still read, and read back" || fail "the re-run skipped the policy read-back"
 [ "$(apps)" = 1 ] && [ "$(jq_state 'sum(len(a["policies"]) for a in s["apps"].values())')" = 1 ] && pass "no second application or policy" || fail "re-run duplicated Access"
 [ "$(jq_state "len([r for r in s['requests'][$before:] if '/dns_records' in r and not r.startswith('GET')])")" = 0 ] && pass "the record was left as it was" || fail "re-run rewrote the record"

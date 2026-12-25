@@ -265,7 +265,6 @@
           {{ 'containers ' if (audit_containers.rc | default(0)) not in [0] else '' }}
           {{ 'btrfs ' if audit_btrfs.rc | default(1) != 0 or '== unreadable' in audit_btrfs.stdout | default('') else '' }}
           — the report will show this as UNREADABLE, not as empty.
-      changed_when: true
       when: >-
         audit_sockets.rc | default(1) != 0
         or (audit_containers.rc | default(0)) not in [0]
@@ -304,7 +303,6 @@
           Not committed: {{ groups['fleet'] | difference(ansible_play_hosts) | join(', ') }}
           {{ 'was' if (groups['fleet'] | difference(ansible_play_hosts) | length) == 1 else 'were' }}
           left out or did not answer, and a partial report is never committed.
-      changed_when: true
       delegate_to: localhost
       run_once: true
       when: inventory_commit and not inventory_full and not ansible_check_mode
@@ -323,7 +321,6 @@
     - name: "If nothing changed: say there is nothing to commit"
       ansible.builtin.debug:
         msg: Unchanged since its last commit apart from the Generated line, so nothing is committed.
-      changed_when: true
       delegate_to: localhost
       run_once: true
       when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length == 0
@@ -376,7 +373,6 @@
     - name: "If committed: show what would be pushed"
       ansible.builtin.debug:
         msg: "{{ inventory_show.stdout_lines }}"
-      changed_when: true
       delegate_to: localhost
       run_once: true
       when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0
@@ -409,7 +405,6 @@
           {{ 'pushed to origin/main' if (inventory_push.rc | default(1)) == 0 else
              ('push FAILED, the commit is local: ' ~ (inventory_push.stderr | default('')) | trim) if inventory_push is not skipped else
              'not pushed: the commit is local; `git push` when ready' }}
-      changed_when: true
       delegate_to: localhost
       run_once: true
       when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0

@@ -32,7 +32,6 @@
 - name: "If immich_dump=false: say no dump is taken"
   ansible.builtin.debug:
     msg: "-e immich_dump=false: NO database dump before this redeploy. The newest one in {{ immich_dump_dir }} on {{ dep.host }} is the way back."
-  changed_when: true
   when: not (immich_dump | default(true) | bool)
 
 - name: Dump the database unless immich_dump=false
@@ -223,4 +222,3 @@
         msg:
           - "dump    {{ dep.host }}:{{ immich_dump_path }} ({{ (immich_dump_stat.stat.size / 1048576) | round(1) }} MiB)"
           - "kept    {{ [immich_dumps.files | rejectattr('path', 'equalto', immich_dump_path) | list | length, (immich_dump_keep | int) - 1] | min + 1 }} in {{ immich_dump_dir }}; restore from a dump with the matching server version"
-      changed_when: true

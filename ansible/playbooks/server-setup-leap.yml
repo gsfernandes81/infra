@@ -127,7 +127,6 @@
         msg: >-
           Missing, to go in a new snapshot, with a reboot into it
           {{ 'before anything else' if setup_early | bool else 'at the end' }}: {{ setup_lacks | join(' ') }}.
-      changed_when: true
       when: setup_snapshot | bool
 
     - name: "If needed first: build the package snapshot"
@@ -163,7 +162,6 @@
         msg: >-
           On no list{{ '' if setup_extras.stdout_lines[0] == 'baseline' else " (no baseline, so the image's own too)" }}:
           {{ setup_extras.stdout_lines[1:] | join(' ') or 'none' }}. Removing one is the owner's call.
-      changed_when: true
 
     - name: Read the versions and leap/pins
       ansible.builtin.import_tasks: _leap-pins-read.yml
@@ -461,8 +459,15 @@
       become: true
 
     - name: Restart each running unit whose file changed
-      ansible.builtin.command: systemctl try-restart {{ item }}
-      changed_when: true
+      # try-restart also succeeds for a stopped unit. Only a new invocation counts.
+      ansible.builtin.shell: |
+        set -e
+        unit={{ item | quote }}
+        systemctl show --all --property=InvocationID "$unit"
+        systemctl try-restart "$unit"
+        systemctl show --all --property=InvocationID "$unit"
+      register: setup_unit
+      changed_when: setup_unit.stdout_lines | select('match', '^InvocationID=') | unique | length > 1
       loop: "{{ setup_restart }}"
       when: not ansible_check_mode
       become: true
@@ -544,7 +549,6 @@
       changed_when: false
       when: not ansible_check_mode
 
-    # changed_when: true, or display_ok_hosts = False hides the report (ansible.cfg).
     - name: Print what changed, and what is next
       ansible.builtin.debug:
         msg:
@@ -558,7 +562,6 @@
           - "Tailnet to {{ tailnet_peer }}: {{ setup_tailnet }}."
           - "Failed units: {{ setup_bad | join(', ') or 'none' }}."
           - "Array: {{ 'locked; server-unlock-arrays.yml unlocks it' if setup_now.array | default('') == 'locked' else 'none locked' }}."
-      changed_when: true
 
     - name: Check the files, ways in, units and pins
       ansible.builtin.assert:

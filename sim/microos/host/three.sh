@@ -192,7 +192,7 @@ unlock_run() {
 			sed -i "s/$s/<secret>/g" "unlock-$label.log"
 		fi
 	done
-	grep -vE '^prompted: ' "unlock-$label.log" | grep -E '^ +(three|three-b|sim-gone)( \S+)?: |Error|FAIL' | sed 's/^/    | /'
+	grep -E "^ +- '(three|three-b|sim-gone)( \S+)?: |Error|FAIL" "unlock-$label.log" | sed 's/^/    | /'
 	unlock_prompts=$(sed -n 's/^prompted: //p' "unlock-$label.log" | paste -sd, -)
 	echo "    exit $unlock_rc; asked for: ${unlock_prompts:-nothing}"
 	case "$label" in
@@ -202,7 +202,7 @@ unlock_run() {
 }
 # A line of the play's summary: <label> <line> <what it proves>.
 unlock_says() {
-	if grep -qE "^ +$2" "unlock-$1.log"; then echo "PASS $3"; else echo "FAIL $3: no '$2' in its summary"; fi
+	if unlock_summary "unlock-$1.log" | grep -E "^$2" >/dev/null; then echo "PASS $3"; else echo "FAIL $3: no '$2' in its summary"; fi
 }
 unlock_asked() { # <label> <mounts, comma-separated> <what it proves>
 	if [ "$unlock_prompts" = "$2" ]; then echo "PASS $3"; else echo "FAIL $3: it asked for '${unlock_prompts:-nothing}'"; fi
@@ -296,7 +296,8 @@ INV
 	unlock_run nosudo "$right" -l three
 	unlock_become=(-e "@$unlock_vars")
 	unlock_asked nosudo "" "with no sudo password the play asks for no passphrase"
-	if [ "$unlock_rc" != 0 ] && grep -qE 'Check sudo answers on three .*FAILED' unlock-nosudo.log &&
+	if [ "$unlock_rc" != 0 ] && sed -n '/^TASK \[Check sudo answers on three\]/,/^TASK /p' unlock-nosudo.log |
+		grep -qE '^fatal: \[three\]: FAILED!' &&
 		grep -qiE 'sudo password|password is required' unlock-nosudo.log; then
 		echo "PASS with no sudo password the play stops at its sudo check, saying why"
 	else

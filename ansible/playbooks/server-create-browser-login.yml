@@ -306,7 +306,6 @@
           {{ cf_access_emails | length }} address(es) in {{ cf_access_emails_file }}, read it
           back, then point {{ web_hostname }} at tunnel {{ web_tunnel_id }}, proxied, and
           wait for it to redirect to the login. Nothing was written.
-      changed_when: true
       when: ansible_check_mode
 
     # ── 1  the login: application and policy, read back ─────────────────────
@@ -422,6 +421,7 @@
             status_code: [200, 202, 204, 404]
             headers: { Authorization: "Bearer {{ cf_token }}" }
           register: web_undo
+          changed_when: web_undo.status | default(0) in [200, 202, 204] and web_undo.json.success | default(true)
           failed_when: false
           no_log: true
           when:
@@ -434,7 +434,6 @@
             msg: >-
               delete {{ web_hostname }}: HTTP {{ web_undo.status | default('?') }}:
               {{ web_undo.json.errors | default(web_undo.msg) | default('no detail') }}
-          changed_when: true
           when:
             - web_undo is defined
             - web_undo is not skipped
@@ -462,5 +461,4 @@
           - "https://{{ web_hostname }}/ is behind the Access login {{ web_sub }}."
           - "Admitted: the {{ cf_access_emails | length }} address(es) in {{ cf_access_emails_file }}, for {{ web_session }} a login."
           - "Undo: delete the CNAME first (DNS -> Records), then the application (Zero Trust -> Access -> Applications)."
-      changed_when: true
       when: not ansible_check_mode

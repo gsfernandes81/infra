@@ -24,6 +24,16 @@ cd "$work"
 . "$here/lib.sh"
 # shellcheck source=sim/microos/host/one.sh
 . "$here/host/$host.sh"
+
+# The stock YAML callback folds long single-quoted list items and doubles apostrophes.
+unlock_summary() {
+	python3 -I - "$1" <<'PY'
+import re, sys
+with open(sys.argv[1]) as log:
+    for item in re.findall(r"^ +- '((?:[^']|'')*)'$", log.read(), re.M):
+        print(" ".join(item.replace("''", "'").split()))
+PY
+}
 # A host with no tunnel config yet is new: its stick is make-stick --new's, which carries
 # no tunnel credentials, .env, secrets directory or volume.
 new_host=no
@@ -274,8 +284,7 @@ INV
 install -d -m 700 "$HOME/.ssh/cp"
 # One run: setup_run <label> [ansible-playbook argument]... Its log is setup-<label>.log
 # and its exit status setup_rc. No terminal, so a question the run does not answer with
-# confirm=yes is refused, as a no would refuse it. The wide COLUMNS keeps the repo's
-# callback from wrapping a line the checks look for.
+# confirm=yes is refused, as a no would refuse it.
 setup_run() {
 	local label=$1
 	shift
@@ -569,8 +578,7 @@ INV
 		fi
 		tail -n 30 "deploy-$dep.log" | sed 's/^/    | /'
 		[ "$rc" = 0 ] && echo "PASS the deploy play plans $dep" || echo "FAIL the deploy play could not plan $dep"
-		# How far the plan got, in the play's own sentence, which prints whether or not it
-		# reached Compose's dry run (the repo's callback hides a skipped task altogether).
+		# Look for the plan itself, since skipped tasks also have headings.
 		line=$(grep -m1 -oE "$dep on $host: (would change|nothing to change)[^|]*" "deploy-$dep.log" || true)
 		echo "    plan: ${line:-no plan sentence in the log}"
 	done

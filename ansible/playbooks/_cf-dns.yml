@@ -54,7 +54,6 @@
 - name: "If correct: print that the CNAME is left as it is"
   ansible.builtin.debug:
     msg: "{{ cf_hostname }} already CNAMEs to this tunnel, proxied — leaving it"
-  changed_when: true
   when: cf_dns_ok
 
 - name: "If wrong or missing: check the comment fits"
@@ -102,7 +101,6 @@
     msg: >-
       {{ cf_hostname }}: HTTP {{ cf_dns_w.status | default('?') }}:
       {{ cf_dns_w.json.errors | default(cf_dns_w.msg) | default('no detail') }}
-  changed_when: true
   when:
     - cf_dns_w is not skipped
     - (cf_dns_w.status | default(0) not in [200, 201]) or not (cf_dns_w.json.success | default(false))

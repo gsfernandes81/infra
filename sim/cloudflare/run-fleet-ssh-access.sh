@@ -127,10 +127,8 @@ play() {
 	tail -n 12 "$log" | sed 's/^/    | /'
 	return $rc
 }
-# The repo's callback wraps a long message onto continuation lines marked ↪.
 says() {
-	python3 -I -c 'import re, sys; print(re.sub(r"\s+", " ", open(sys.argv[1]).read().replace("↪", " ")))' "$log" \
-		| grep -qF "$1"
+	python3 -I -c 'import sys; sys.exit(sys.argv[2] not in " ".join(open(sys.argv[1]).read().split()))' "$log" "$1"
 }
 apps() { jq_state 'len(s["apps"])'; }
 
@@ -160,6 +158,7 @@ else fail "three: dry run failed"; fi
 
 echo "== the real run"
 if play -e host=three; then pass "real run exits 0"; else fail "real run failed"; fi
+grep -qE '^localhost +: .*changed=2 +' "$log" && pass "created a policy and an application" || fail "expected changed=2 on creation"
 says 'ssh-three.gsrpi.uk is gated by fleet ssh three, admitting fleet-sim, fleet-laptop' && pass "printed the final message" || fail "no final message"
 got=$(jq_state '[(a["name"], a["domain"]) for a in s["apps"].values()]')
 [ "$got" = "[('fleet ssh three', 'ssh-three.gsrpi.uk')]" ] && pass "one application, fleet ssh three, on ssh-three" || fail "applications: $got"
@@ -170,10 +169,12 @@ jq_state '[a["domain"] for a in s["apps"].values()]' | grep -q syncthing-three &
 
 echo "== a re-run"
 if play -e host=three; then pass "re-run exits 0"; else fail "re-run failed"; fi
+grep -qE '^localhost +: .*changed=0 +' "$log" && pass "unchanged policy reports zero changes" || fail "expected changed=0 on re-run"
 [ "$(apps)" = 1 ] && [ "$(jq_state 'len(s["policies"])')" = 1 ] && pass "re-run made no second application or policy" || fail "re-run duplicated something"
 
 echo "== the undo"
 if play -e host=three -e remove=true; then pass "remove exits 0"; else fail "remove failed"; fi
+grep -qE '^localhost +: .*changed=1 +' "$log" && pass "reported application removal" || fail "expected changed=1 on removal"
 [ "$(apps)" = 0 ] && pass "the application is gone" || fail "the application is still there"
 [ "$(jq_state 'len(s["policies"])')" = 1 ] && pass "the policy is kept" || fail "the policy went with it"
 

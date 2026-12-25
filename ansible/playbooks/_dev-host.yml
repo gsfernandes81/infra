@@ -83,4 +83,3 @@
         msg:
           - "Check OR3_SECRETS and both client key lists."
           - "Deploy with server-deploy-compose.yml -e deployment=dev; the HUB_* names are legacy and stay."
-      changed_when: true
