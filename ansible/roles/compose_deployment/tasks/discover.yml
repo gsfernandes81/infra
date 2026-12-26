@@ -1,37 +1,36 @@
 ---
-# Build the placement list on the controller for start, stop and deploy.
-- name: Clear previous discovery results
-  ansible.builtin.set_fact:
-    compose_deployment_candidates: []
+- name: Require an explicit list on each Docker host
+  ansible.builtin.assert:
+    that:
+      - item in groups['fleet']
+      - hostvars[item].compose_deployments is defined
+      - hostvars[item].compose_deployments is sequence
+      - hostvars[item].compose_deployments is not string
+      - hostvars[item].compose_deployments is not mapping
+    fail_msg: "Check compose_deployments in host_vars/{{ item }}.yml."
+    quiet: true
+  loop: "{{ groups['containerized'] }}"
 
-- name: Find the hosts/<host>/<name> symlinks
-  ansible.builtin.find:
-    paths: "{{ control_checkout }}/hosts"
-    patterns: "*"
-    file_type: link
-    recurse: true
-    depth: 2
-  register: compose_deployment_links
-
-- name: Note the host and name of each symlink
-  ansible.builtin.set_fact:
-    compose_deployment_candidates: >-
-      {{ compose_deployment_candidates
-         + [{'host': item.path.split('/')[-2], 'name': item.path.split('/')[-1]}] }}
-  loop: "{{ compose_deployment_links.files }}"
-  loop_control:
-    label: "{{ item.path }}"
-
-- name: Find each candidate's compose.yaml
-  ansible.builtin.stat:
-    path: "{{ control_checkout }}/deployments/{{ item.name }}/compose.yaml"
-  loop: "{{ compose_deployment_candidates }}"
-  loop_control:
-    label: "{{ item.host }}/{{ item.name }}"
-  register: compose_deployment_composes
-
-- name: Note the docker deployments, by host and name
+- name: Resolve inventory placement without connecting to the hosts
   ansible.builtin.set_fact:
     compose_deployment_known: >-
-      {{ compose_deployment_composes.results | selectattr('stat.exists') | map(attribute='item')
-         | selectattr('host', 'in', groups['containerized']) | sort(attribute='host,name') | list }}
+      {%- set placements = [] -%}
+      {%- for host in groups['containerized'] | sort -%}
+        {%- for name in hostvars[host].compose_deployments -%}
+          {%- set _ = placements.append({'host': host, 'name': name}) -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ placements }}
+
+- name: Require a single owner and a Compose file for each assignment
+  ansible.builtin.assert:
+    that:
+      - item.name is string and item.name is match('^[a-z0-9][a-z0-9-]*$')
+      - item.name != 'all'
+      - compose_deployment_known | selectattr('name', 'eq', item.name) | list | length == 1
+      - (control_checkout ~ '/deployments/' ~ item.name ~ '/compose.yaml') is file
+    fail_msg: >-
+      Invalid placement for {{ item.name }}. Check that exactly one Docker host lists
+      it in compose_deployments and deployments/{{ item.name }}/compose.yaml exists.
+    quiet: true
+  loop: "{{ compose_deployment_known }}"

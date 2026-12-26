@@ -10,14 +10,14 @@
   vars:
     required_group: fleet
 
-- name: Check {{ deployment }} and find the host it runs on
+- name: Check deployment settings and find the owner
   hosts: localhost
   gather_facts: false
   tasks:
     # Every success_msg below reads only what is already proven to exist. Ansible renders
     # success_msg BEFORE it evaluates `that`, so a success message that reads the value
     # under test turns the written fail_msg into a raw "is undefined".
-    - name: Check {{ deployment }} is a valid hostname
+    - name: Require a single deployment name
       ansible.builtin.assert:
         that:
           - deployment is defined
@@ -83,31 +83,19 @@
           ignored: {{ deployment_edge }}
         success_msg: "edge.yml: {{ deployment_edge }}"
 
-    - name: Find the hosts/<host>/{{ deployment }} symlink
-      ansible.builtin.find:
-        paths: "{{ control_checkout }}/hosts"
-        patterns: "{{ deployment }}"
-        file_type: link
-        recurse: true
-        depth: 2
-      register: deployment_links
+    - name: Resolve placement from the Docker inventory
+      ansible.builtin.import_role:
+        name: compose_deployment
+        tasks_from: discover
 
-    - name: Check {{ deployment }} is placed on one host only
-      # One sidecar means one tunnel, and two connectors on one tunnel are replicas: the edge
-      # would split requests between two hosts. Not a state to create by accident.
+    - name: Require exactly one connector host
       ansible.builtin.assert:
-        that:
-          - deployment_links.files | length == 1
-          - (deployment_links.files[0].path | dirname | basename) in groups['fleet']
-        fail_msg: >-
-          Expected exactly one hosts/<host>/{{ deployment }} symlink, on a host in the
-          inventory; found {{ deployment_links.files | map(attribute='path') | list }}.
-          `ln -s ../../deployments/{{ deployment }} hosts/<host>/{{ deployment }}` places it.
-        success_msg: "placed: {{ deployment_links.files | map(attribute='path') | list }}"
+        that: compose_deployment_known | selectattr('name', 'eq', deployment) | list | length == 1
+        fail_msg: "Assign {{ deployment }} to one Docker host in host_vars first."
 
     - name: Read deployments/{{ deployment }}/cloudflared.yml
       ansible.builtin.set_fact:
-        deployment_host: "{{ deployment_links.files[0].path | dirname | basename }}"
+        deployment_host: "{{ (compose_deployment_known | selectattr('name', 'eq', deployment) | first).host }}"
         deployment_hostname: "{{ deployment_edge.subdomain | default(deployment) ~ '.' ~ dns_zone }}"
         deployment_ingress: "{{ lookup('file', control_checkout ~ '/deployments/' ~ deployment ~ '/cloudflared.yml') | from_yaml }}"
 
@@ -129,12 +117,12 @@
 
     # The control node's HEAD is what was reviewed; the host's checkout is the delivery
     # vehicle, pulled by the next play and then REQUIRED to be on exactly this commit.
-    - name: Check this checkout's {{ deployment }} files are committed
+    - name: Check placement and deployment files are committed
       ansible.builtin.import_role:
         name: host_checkout
         tasks_from: review
       vars:
-        host_checkout_paths: ["deployments/{{ deployment }}/"]
+        host_checkout_paths: [ansible/host_vars/, "deployments/{{ deployment }}/"]
         host_checkout_untouched: Nothing has been touched on any host.
 
     - name: Note {{ deployment_host }} as the host to provision
@@ -244,7 +232,7 @@
         mode: "0700"
 
     # ── 0–2  the zone and account, the tunnel, the DNS record ──────────────
-    - name: Create the {{ deployment }} tunnel and its DNS record
+    - name: Create the deployment tunnel and its DNS record
       ansible.builtin.import_role:
         name: cloudflare
         tasks_from: tunnel

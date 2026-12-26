@@ -45,7 +45,7 @@ start preview will still refuse it.
 | Apply a reviewed Compose edit or image pin, or create missing containers | [Deploy](playbooks/server-deploy-compose.yml) | Plans Compose `up`. Can pull, build, start, create or recreate containers. Asks for each changed deployment. A stopped service may start. |
 | Provision a deployment with its own Cloudflare tunnel for the first time | [Bring up](playbooks/server-bring-up-deployment.yml) | Runs tunnel provisioning **before** the deploy prompt. Can change DNS, Access, credentials and host `.env` even if you decline the deploy. |
 
-Use `-e deployment=<name>` for one deployment. Its [placement](../hosts/)
+Use `-e deployment=<name>` for one deployment. Its [placement](host_vars/)
 selects the host. **Omit `--limit`**: these plays discover targets on localhost.
 A limit that excludes localhost can skip the whole operation with a successful
 exit. An empty recap does not verify anything.
@@ -158,6 +158,17 @@ local credential files before retrying.
 | [Set up Emacs](playbooks/client-home-emacs.yml) | Run locally on Termux or Arch (`-K` on Arch). Installs packages and configures the client. |
 | [Server runners](playbooks/server-actions-runners.yml) | Fixed to one. `-e actions_runner_action=status -K` inspects. Default **install** applies to the allowlist. Requires a verified checkout. |
 | [Laptop runners](playbooks/client-laptop-actions-runner.yml) | Run locally on g14 under WSL. Same selectors and install default. See [runner operations](../docs/github-actions-runners.md) for prerequisites, filters and removal. |
+
+## Assigning a deployment
+
+Each Docker host has a `compose_deployments` list at the end of its
+[host_vars file](host_vars/). Use one plain name per line. The Leap stick builder
+reads this block to carry deployment `.env` files from the old system. Keep it
+last and use the same format. Each name must have a `deployments/<name>/compose.yaml`
+and exactly one owner. Unassigned directories are inactive.
+
+Changing ownership here does not migrate data, secrets, volumes or containers.
+Plan the transfer and shutdown on the old host before starting the new copy.
 
 ## Maintaining the plays
 

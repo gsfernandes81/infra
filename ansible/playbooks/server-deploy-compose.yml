@@ -47,18 +47,6 @@
         name: compose_deployment
         tasks_from: discover
 
-    - name: Note why each of the others is left alone
-      ansible.builtin.set_fact:
-        deploy_left: >-
-          {{ (deploy_left | default([]))
-             + [item.host ~ '/' ~ item.name ~ ': '
-                ~ (deploy_excluded[item.name] if item.name in deploy_excluded else
-                   'not a docker host' if item.host not in groups['containerized'] else
-                   'no compose.yaml')] }}
-      loop: "{{ compose_deployment_candidates | reject('in', deploy_keep) | list }}"
-      loop_control:
-        label: "{{ item.host }}/{{ item.name }}"
-
     - name: Pick what this run covers
       ansible.builtin.set_fact:
         deploy_run: >-
@@ -71,9 +59,8 @@
           - deploy_run | length > 0
           - deployment == 'all' or deploy_run | length == 1
         fail_msg: >-
-          No unambiguous deployment plan for "{{ deployment }}". Left alone, and why:
-          {{ deploy_left | default([]) | join('; ') }}. Otherwise it needs a
-          hosts/<host>/{{ deployment }} symlink on a docker host and a compose.yaml.
+          No unambiguous deployment plan for "{{ deployment }}".
+          Check compose_deployments in host_vars. Eligible: {{ deploy_targets | map(attribute='name') | join(', ') }}.
         success_msg: "{{ deploy_run | map(attribute='name') | join(', ') }}"
 
     - name: Check this checkout is committed and note its commit
@@ -81,7 +68,7 @@
         name: host_checkout
         tasks_from: review
       vars:
-        host_checkout_paths: [deployments, hosts]
+        host_checkout_paths: [deployments, ansible/host_vars/]
         host_checkout_untouched: Nothing has been touched on any host.
 
     - name: Show the scope and effects before touching hosts
@@ -99,7 +86,7 @@
       ansible.builtin.debug:
         msg:
           - "In turn: {{ deploy_run | map(attribute='host') | zip(deploy_run | map(attribute='name')) | map('join', '/') | join(', ') }}"
-          - "Left alone: {{ deploy_left | default(['nothing']) | join('; ') }}"
+          - "Left alone: {{ deploy_excluded | list | join('; ') }}"
       when: deployment == 'all'
 
 - name: Redeploy each in turn, asking before each

@@ -11,3 +11,11 @@ leap_groups:
   - name: devstack
     gid: 1001
     members: [gavin]
+
+# One name per line: leap/make-stick reads this list before Ansible is available.
+compose_deployments:
+  - calibre-web
+  - dev
+  - garmin-mcp
+  - send2ereader
+  - torrents

@@ -1,7 +1,7 @@
 ---
 argument_specs:
   discover:
-    short_description: Populate compose_deployment_known and compose_deployment_candidates on localhost
+    short_description: Validate inventory assignments and populate compose_deployment_known
   lifecycle:
     short_description: Start or stop existing containers in a validated selection
     options:

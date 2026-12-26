@@ -26,3 +26,8 @@ leap_firewalld_services:
 # immich's hourly snapshot, snapper --no-dbus from zero's own timer.
 leap_extra_units_enabled:
   - snapper-immich.timer
+
+# One name per line: leap/make-stick reads this list before Ansible is available.
+compose_deployments:
+  - immich
+  - syncthing

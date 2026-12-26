@@ -1,7 +1,7 @@
 # infra
 
-Configuration for four Raspberry Pis. Each host directory links to the
-deployments it runs.
+Configuration for four Raspberry Pis. Each Docker host lists its Compose deployments
+in [host_vars](ansible/host_vars/).
 
 | Host | Role |
 | --- | --- |

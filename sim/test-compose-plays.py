@@ -11,6 +11,30 @@ import unittest
 ANSIBLE = Path(__file__).resolve().parents[1] / "ansible"
 
 
+class Placement(unittest.TestCase):
+    def test_stick_and_inventory_agree(self):
+        inventory = json.loads(subprocess.check_output(
+            ["ansible-inventory", "--list"], cwd=ANSIBLE))
+        assigned = set()
+        for host in inventory["containerized"]["hosts"]:
+            names = inventory["_meta"]["hostvars"][host]["compose_deployments"]
+            carried = subprocess.check_output(
+                ["awk", "-f", "../leap/compose-deployments.awk", f"host_vars/{host}.yml"],
+                cwd=ANSIBLE, text=True).splitlines()
+            self.assertEqual(names, carried)
+            for name in names:
+                self.assertNotIn(name, assigned)
+                self.assertTrue((ANSIBLE.parent / "deployments" / name / "compose.yaml").is_file(), name)
+                assigned.add(name)
+
+    def test_stick_refuses_invalid_placement(self):
+        for text in ("", "compose_deployments: [dev]", "compose_deployments:\n  - ../other",
+                     "compose_deployments:\n  - dev\n  - dev", "compose_deployments:\n  - dev\nbad:"):
+            result = subprocess.run(["awk", "-f", "../leap/compose-deployments.awk"],
+                                    cwd=ANSIBLE, text=True, input=text, capture_output=True)
+            self.assertEqual(result.returncode, 1, text)
+
+
 class Compose(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -24,6 +48,7 @@ class Compose(unittest.TestCase):
                 f"{host} ansible_connection=local ansible_python_interpreter={sys.executable} "
                 f"infra_checkout={self.root}\n" for host in ("zero", "one")) +
             "[fleet:children]\ncontainerized\n")
+        self.placements = {}
         self.place("one", "books")
         self.place("zero", "immich")
         for tool, body in {
@@ -74,7 +99,7 @@ esac
             path.write_text("#!/bin/sh\nset -e\n" + body + "\n")
             path.chmod(0o755)
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
-        self.git("add", "deployments", "hosts")
+        self.git("add", "deployments", "host_vars")
         self.git("-c", "user.name=Sim", "-c", "user.email=sim@example.invalid", "commit", "-qm", "placements")
 
     def git(self, *args):
@@ -84,9 +109,10 @@ esac
         folder = self.root / "deployments" / name
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "compose.yaml").touch()
-        links = self.root / "hosts" / host
-        links.mkdir(parents=True, exist_ok=True)
-        (links / name).symlink_to(folder)
+        variables = self.root / "host_vars"
+        variables.mkdir(exist_ok=True)
+        self.placements.setdefault(host, []).append(name)
+        (variables / f"{host}.yml").write_text(json.dumps({"compose_deployments": self.placements[host]}))
 
     def play(self, action, *args, failure=None, expected_write="", **options):
         variables = dict(control_checkout=str(self.root), ansible_become=False, **options)
@@ -124,7 +150,7 @@ esac
         (self.root / "empty").touch()
         self.play("start-deployments", deployment="books", failure="No containers to start")
         self.place("zero", "books")
-        self.play("stop-deployments", deployment="books", failure="No unique")
+        self.play("stop-deployments", deployment="books", failure="Invalid placement")
 
     def test_changed_id(self):
         (self.root / "replace").touch()

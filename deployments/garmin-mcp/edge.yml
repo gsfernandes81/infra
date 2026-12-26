@@ -1,6 +1,5 @@
 # How garmin-mcp is reached — read by ansible/playbooks/server-create-deployment-tunnel.yml.
-# The hostname is not here: it is garmin-mcp.<dns_zone>, derived. The host is not here:
-# it is wherever hosts/<host>/garmin-mcp points from.
+# Placement comes from compose_deployments in ansible/host_vars/.
 
 # No Access login. claude.ai's custom connector cannot pass Cloudflare Access — it speaks
 # the MCP Authorization spec (OAuth 2.1 with discovery, DCR and PKCE) and nothing else.

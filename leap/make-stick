@@ -48,7 +48,7 @@
 # finds a bcache, LUKS or btrfs signature on the disk or any partition (a disk of an array;
 # a card's own ROOT is the one btrfs let through), and one over 256G; a card not laid out
 # as the image; a carry-over with anything missing, a restore key with no known_hosts line
-# for three, and ~gavin/.*-secrets directories on a host with no dev link; and a card whose
+# for three, and ~gavin/.*-secrets directories on a host without dev; and a card whose
 # payload would not fit its partition. It lists, and does not refuse, the files in this
 # checkout that git does not track, other than .env files, since the new system clones the
 # repository fresh and keeps none. After the typed confirmation it reads the device's
@@ -265,10 +265,15 @@ if [ -z "$new" ] && [ -z "$bench" ]; then
 	# The dev containers' secrets belong to a host that runs the dev stack, and only there
 	# would the first boot put them back to use. Anywhere else they are leftovers, which
 	# would travel to the new system and live on there.
-	if [ ! -L "$repo/hosts/$host/dev" ]; then
+	placements=$(awk -f "$repo/leap/compose-deployments.awk" "$repo/ansible/host_vars/$host.yml") ||
+		die "cannot read compose_deployments for $host; refusing to omit deployment files"
+	for dep in $placements; do
+		[ -f "$repo/deployments/$dep/compose.yaml" ] || die "missing deployments/$dep/compose.yaml"
+	done
+	if ! printf '%s\n' "$placements" | grep -qx dev; then
 		for d in /home/gavin/.*-secrets; do
 			if [ -d "$d" ]; then
-				die "$d exists, and $host runs no dev stack (no hosts/$host/dev); remove it first"
+				die "$d exists, and $host runs no dev stack; remove it first"
 			fi
 		done
 	fi
@@ -495,9 +500,7 @@ if [ -n "$new" ]; then
 elif [ -z "$bench" ]; then
 	cp -p /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub "$c/ssh/"
 	cp "/etc/cloudflared/$host.json" "$c/cloudflared/$host.json"
-	for link in "$repo/hosts/$host"/*; do
-		[ -L "$link" ] || continue
-		dep=$(basename "$link")
+	for dep in $placements; do
 		[ -f "$repo/deployments/$dep/.env" ] && cp "$repo/deployments/$dep/.env" "$c/env/$dep.env"
 	done
 	# Each deployment's own secrets directory (its tunnel credentials, and whatever else its

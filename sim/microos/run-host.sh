@@ -36,6 +36,15 @@ PY
 }
 # A host with no tunnel config yet is new: its stick is make-stick --new's, which carries
 # no tunnel credentials, .env, secrets directory or volume.
+# Count required sidecars from the controller revision, even before the guest syncs.
+placements=$(awk -f "$repo/leap/compose-deployments.awk" "$repo/ansible/host_vars/$host.yml") || exit 1
+expect_creds=0
+for dep in $placements; do
+	[ -f "$repo/deployments/$dep/compose.yaml" ] || exit 1
+	if grep -q TUNNEL_CREDENTIALS "$repo/deployments/$dep/compose.yaml"; then
+		expect_creds=$((expect_creds + 1))
+	fi
+done
 new_host=no
 [ -e "$repo/hosts/$host/leap/system/cloudflared-config.yml" ] || new_host=yes
 
@@ -174,7 +183,7 @@ as_root() {
 	cat "$here/host/$script" "$([ -e "$extra" ] && echo "$extra" || echo /dev/null)" |
 		ssh_as gavin@127.0.0.1 "cat > /tmp/sim-$script"
 	printf '%s\n' "$password" | ssh_as gavin@127.0.0.1 \
-		"sudo -S -p '' env EXPECT_UID=$expect_uid EXPECT_GID=$expect_gid EXPECT_CLOUDFLARED=$expect_cloudflared EXPECT_COMPOSE=$expect_compose EXPECT_NEW_HOST=$new_host bash /tmp/sim-$script $*"
+		"sudo -S -p '' env EXPECT_CREDS=$expect_creds EXPECT_UID=$expect_uid EXPECT_GID=$expect_gid EXPECT_CLOUDFLARED=$expect_cloudflared EXPECT_COMPOSE=$expect_compose EXPECT_NEW_HOST=$new_host bash /tmp/sim-$script $*"
 }
 # Runs shell on the guest as root, the same way: root_sh '<commands>'.
 root_sh() {

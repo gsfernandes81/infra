@@ -14,7 +14,7 @@
 #                still a deployment (ionic-traces on one) or a dev
 #                container between sessions, and its image is its root filesystem.
 #   compose      a tracked compose file on this host names it: `docker compose config
-#                --images` for every hosts/<host>/<name> deployment. An image pulled ahead
+#                --images` for each assigned deployment. An image pulled ahead
 #                of its `up` (server-deploy-compose.yml pulls before it plans) is not in use
 #                yet and must survive.
 #   keep list    its repository is in the optional `prune_keep_images` list for images
@@ -53,16 +53,15 @@
           -e build_cache_days=<n> keeps build cache used in the last n days (default 7, 0 = none).
         success_msg: "{{ target | default('?') }}"
 
-    - name: Find the deployments linked on {{ target }}
-      ansible.builtin.find:
-        paths: "{{ control_checkout }}/hosts/{{ target }}"
-        file_type: link
-      register: pi_links
+    - name: Validate placement before identifying protected images
+      ansible.builtin.import_role:
+        name: compose_deployment
+        tasks_from: discover
 
-    - name: Note their directories on {{ target }}
+    - name: Note the deployment directories on {{ target }}
       ansible.builtin.set_fact:
         pi_dep_dirs: >-
-          {{ pi_links.files | map(attribute='path') | map('basename')
+          {{ hostvars[target].compose_deployments
              | map('regex_replace', '^', hostvars[target].infra_checkout ~ '/deployments/') | list }}
 
     - name: Read every image on {{ target }} and who uses it
@@ -74,8 +73,11 @@
         cmd: |
           compose_ids=
           for d in {{ pi_dep_dirs | map('quote') | join(' ') }}; do
-            [ -f "$d/compose.yaml" ] || continue
-            for ref in $(cd "$d" && docker compose config --images 2>/dev/null); do
+            [ -f "$d/compose.yaml" ] || { echo "Missing $d/compose.yaml" >&2; exit 1; }
+            refs=$(cd "$d" && docker compose config --images 2>/dev/null) || {
+              echo "Cannot determine images for $d; refusing to prune" >&2; exit 1;
+            }
+            for ref in $refs; do
               id=$(docker image inspect --format '{% raw %}{{.Id}}{% endraw %}' "$ref" 2>/dev/null) || continue
               compose_ids="$compose_ids $(echo "${id#sha256:}" | cut -c1-12)"
             done

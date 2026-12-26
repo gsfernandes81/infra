@@ -38,8 +38,7 @@
     fail_msg: >-
       No unique deployment selection for "{{ target | default(deployment) }}". Known:
       {{ compose_deployment_known | map(attribute='host') | zip(compose_deployment_known | map(attribute='name'))
-         | map('join', '/') | join(', ') }}. A deployment needs a hosts/<host>/<name> symlink,
-      a compose.yaml, and a host in the containerized group.
+         | map('join', '/') | join(', ') }}. Check compose_deployments in host_vars.
     success_msg: "{{ sd_run | map(attribute='name') | join(', ') }}"
 
 - name: Show the exact scope before reading host state
