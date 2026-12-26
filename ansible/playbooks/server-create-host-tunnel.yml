@@ -63,6 +63,11 @@
   hosts: "{{ target }}"
   gather_facts: false
   become: false
+  pre_tasks:
+    - ansible.builtin.import_tasks: _assert-single-host.yml
+      vars:
+        requested_host: "{{ target }}"
+        permitted_hosts: "{{ groups['all'] }}"
 
   vars:
     cf_api: https://api.cloudflare.com/client/v4

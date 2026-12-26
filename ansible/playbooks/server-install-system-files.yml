@@ -21,12 +21,10 @@
 # of the two-phase procedure, for every file, on every host, in one command. Imported by
 # server-setup-leap.yml, which restarts by its own rule, it leaves that summary out.
 #
-# WHERE THE BYTES COME FROM, decided 2026-08-24 after a challenge and a second opinion.
-# The control node's HEAD is the review anchor; the host checkout is the delivery vehicle
-# and the drift checker's frame of reference; EQUALITY BETWEEN THEM IS ASSERTED, not
-# assumed. The host pulls --ff-only, then must be on exactly the commit the control node
-# is on, or the play refuses — which also closes the race where origin moves between
-# --check and the real run, so check and run can never see different bytes.
+# WHERE THE BYTES COME FROM
+# Each host must match the controller's reviewed HEAD. Real runs can fast-forward
+# main to that commit. --check verifies the existing checkout without fetching.
+# If behind, run playbooks/server-sync-checkout.yml with the same limit first.
 #
 # Bytes deliberately do NOT travel over the Ansible connection, although that is how
 # Ansible normally works, for three reasons: a working tree can be dirty where a commit
@@ -49,13 +47,10 @@
   # system_files_hosts. A run of its own is narrowed with -l, as before.
   hosts: "{{ system_files_hosts | default('fleet') }}"
   gather_facts: false
-  # NO serial. Lockstep (the linear strategy's default) is better here twice over: the
-  # output reads as one banner with a row per host instead of the whole play repeated
-  # three times, and the HEAD/dirty-tree asserts check the ENTIRE fleet before anything
-  # installs anywhere — with serial: 1, a push landing mid-run could pass on the first
-  # host and fail on the second, leaving the fleet deployed from two different commits.
-  # The cutover play keeps its serial: 1; migrating one tunnel at a time is the point
-  # there, and this reasoning is about a play that should behave as one fleet-wide step.
+  # One batch: every selected host must pass preflight before any file is installed.
+  # A failure during installation cannot undo writes already made on other hosts.
+  strategy: linear
+  any_errors_fatal: true
 
   vars:
     tool: "{{ infra_checkout }}/bin/install-system-file"
@@ -75,7 +70,7 @@
     # ── the delivery vehicle: the host checkout, pinned to the anchor ────────
     # The host side also covers bin/, because the tool that installs the files is read from
     # the host's checkout: a dirty bin/ would install bytes nobody reviewed.
-    - name: Pull {{ inventory_hostname }}'s checkout and check it is the reviewed commit
+    - name: Verify the reviewed checkout, fast-forwarding only on a real run
       ansible.builtin.import_tasks: _sync-host-checkout.yml
       vars:
         sync_host: "{{ inventory_hostname }}"
@@ -157,6 +152,16 @@
         label: "{{ item.item }}"
       when: "'Nothing to do' not in item.stdout"
 
+    - name: Refuse the batch if any file failed its preview
+      ansible.builtin.assert:
+        that: refused_files | length == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: preview failed for {{ refused_files | join(', ') }}.
+          No system files were installed on any selected host.
+        quiet: true
+      vars:
+        refused_files: "{{ dry.results | rejectattr('rc', 'equalto', 0) | map(attribute='item') | list }}"
+
     # ── install, only on a real run, only what differs ───────────────────────
     - name: Install each file that differs
       ansible.builtin.command:
@@ -172,14 +177,6 @@
         - item.rc == 0
       become: true
       changed_when: true
-
-    - name: Print each file the dry run refused to install
-      ansible.builtin.debug:
-        msg: "{{ item.item }}: {{ (item.stderr_lines | default([]) | last) | default('refused') }}"
-      loop: "{{ dry.results }}"
-      loop_control:
-        label: "{{ item.item }}"
-      when: item.rc != 0
 
     # ── say what needs a human now ───────────────────────────────────────────
     - name: "If anything installed: print what to restart by hand"

@@ -31,7 +31,7 @@
 
 - name: Read uncommitted edits in this checkout
   ansible.builtin.command:
-    argv: "{{ ['git', 'status', '--porcelain', '--'] + anchor_paths }}"
+    argv: "{{ ['git', '--no-optional-locks', 'status', '--porcelain', '--'] + anchor_paths }}"
     chdir: "{{ control_checkout }}"
   register: anchor_dirty
   changed_when: false

@@ -9,6 +9,19 @@
   hosts: "{{ cf_target | default('one') }}"
   gather_facts: false
   become: false
+  pre_tasks:
+    - ansible.builtin.import_tasks: _assert-single-host.yml
+      vars:
+        requested_host: "{{ cf_target | default('one') }}"
+        permitted_hosts: "{{ groups['fleet'] }}"
+
+    - name: Validate the dev host and route before provisioning a tunnel
+      tags: [always]
+      ansible.builtin.assert:
+        that:
+          - cf_name in ['dev', 'or3-dev']
+          - cf_name == 'dev' or (via_dev | default(false) | bool)
+          - cf_name != 'dev' or (dev_host | default('one')) in groups['fleet']
 
   vars:
     cf_api: https://api.cloudflare.com/client/v4

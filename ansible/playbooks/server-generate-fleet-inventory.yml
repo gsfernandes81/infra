@@ -69,24 +69,23 @@
 
   tasks:
     # ── before writing anything: this checkout must be origin/main exactly ──────────
-    # Fetch, never pull: pulling would change the very playbook being run under you.
-    # Behind means origin has commits you have not read; ahead means a push would publish
-    # your own unpushed work along with the report. Either way, you decide, not this play.
-    - name: "Full run: fetch origin to compare this checkout with it"
+    # Read the advertised tip without updating local refs or FETCH_HEAD during --check.
+    - name: "Full run: read origin's main commit"
       ansible.builtin.command:
-        cmd: git fetch --quiet origin
+        cmd: git ls-remote --exit-code origin refs/heads/main
         chdir: "{{ control_checkout }}"
+      register: inventory_origin
       changed_when: false
       check_mode: false
       delegate_to: localhost
       run_once: true
       when: inventory_commit and inventory_full
 
-    - name: "Full run: count commits this checkout and origin/main differ by"
+    - name: "Full run: read this checkout's commit"
       ansible.builtin.command:
-        cmd: git rev-list --left-right --count HEAD...origin/main
+        cmd: git rev-parse HEAD
         chdir: "{{ control_checkout }}"
-      register: inventory_ahead_behind
+      register: inventory_head
       changed_when: false
       check_mode: false
       delegate_to: localhost
@@ -109,13 +108,12 @@
     - name: "Full run: check this checkout is origin/main, report unedited"
       ansible.builtin.assert:
         that:
-          - (inventory_ahead_behind.stdout.split() | map('int') | list) == [0, 0]
+          - inventory_head.stdout == inventory_origin.stdout.split() | first
           - inventory_dirty.stdout | length == 0
         fail_msg: >-
-          This checkout is {{ (inventory_ahead_behind.stdout.split() | default(['?', '?']))[0] }} ahead
-          of and {{ (inventory_ahead_behind.stdout.split() | default(['?', '?']))[1] }} behind
-          origin/main{{ ', and docs/fleet-inventory.md has uncommitted edits' if inventory_dirty.stdout | default('') else '' }}.
-          Behind: `git pull` and read what came in. Ahead: push or set aside your commits.
+          This checkout is at {{ inventory_head.stdout }}, origin/main is at
+          {{ inventory_origin.stdout.split() | first }}{{ ', and docs/fleet-inventory.md has uncommitted edits' if inventory_dirty.stdout | default('') else '' }}.
+          Reconcile any difference before committing the report.
           Edits: discard them (the file is generated). Or run with -e commit=false.
           Nothing has been written.
         quiet: true

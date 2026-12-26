@@ -11,7 +11,7 @@
 
 - name: Read uncommitted edits on {{ check_host }}
   ansible.builtin.command:
-    argv: "{{ ['git', 'status', '--porcelain', '--'] + check_paths }}"
+    argv: "{{ ['git', '--no-optional-locks', 'status', '--porcelain', '--'] + check_paths }}"
     chdir: "{{ hostvars[check_host].infra_checkout }}"
   register: check_dirty
   changed_when: false
@@ -37,9 +37,10 @@
       {{ check_head.stdout | default('') | trim | truncate(12, true, '') }}, with
       {{ check_dirty.stdout_lines | default([]) | length }} uncommitted change(s) under
       {{ check_paths | join(', ') }}{{ ': ' ~ (check_dirty.stdout_lines | default([]) | join('; ')) if check_dirty.stdout_lines | default([]) | length > 0 else '' }},
-      and this control node reviewed {{ anchor_head | truncate(12, true, '') }}. This play
+      and this control node reviewed {{ anchor_head | truncate(12, true, '') }}.
+      {% if check_guidance is defined %}{{ check_guidance }}{% else %}This play
       never pulls or writes the checkout, including under --check. On {{ check_host }}, in
       fish, run `cd {{ hostvars[check_host].infra_checkout }}; and git pull --ff-only` (or
       `git push` unpushed commits), so the checkout is clean and on the reviewed commit,
-      then re-run. {{ check_untouched | default('Nothing was changed.') }}
+      then re-run.{% endif %} {{ check_untouched | default('Nothing was changed.') }}
     success_msg: "{{ check_host }} is on {{ anchor_head | truncate(12, true, '') }} and clean"

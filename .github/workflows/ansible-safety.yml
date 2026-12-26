@@ -1,0 +1,22 @@
+name: ansible-safety
+on:
+  pull_request:
+    paths:
+      - 'ansible/**'
+      - 'sim/test-ansible-safety.py'
+      - '.github/workflows/ansible-safety.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-stubs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: pipx install ansible-core
+      - run: python3 sim/test-ansible-safety.py -v
