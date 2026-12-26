@@ -188,7 +188,7 @@ for cmd in getent useradd usermod userdel chown mkfs.ext4 mount umount mountpoin
 done
 
 # ── inventory and control-node configuration ───────────────────────────────
-# The host play pulls its checkout from origin; give one its own clean clone seeded
+# The host play verifies its checkout against the controller; give one a clean clone seeded
 # with this commit as main, so the simulation never pulls the real checkout.
 one_checkout="$work/one-checkout"
 git init -q --bare "$work/origin.git"
@@ -526,7 +526,7 @@ tree_before=$(cd "$one_behind" && git ls-files -z | xargs -0 sha256sum | sha256s
 if one --check -e infra_checkout="$one_behind"; then
 	fail "server check accepted a behind checkout"
 else
-	says "$work/one-play.log" "never pulls or writes the checkout" \
+	says "$work/one-play.log" "server-sync-checkout.yml --limit one" \
 		&& pass "refused behind checkout with guidance" || fail "behind checkout not refused by its check"
 fi
 [ "$(git -C "$one_behind" rev-parse HEAD)" = "$head_before" ] \

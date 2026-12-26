@@ -62,21 +62,25 @@
     # A dirty hosts/ tree means the files reviewed locally are not the files the commit
     # contains: the diff on screen and the diff that deploys would differ.
     - name: Check this checkout has no uncommitted hosts/ edits
-      ansible.builtin.import_tasks: _review-anchor.yml
+      ansible.builtin.import_role:
+        name: host_checkout
+        tasks_from: review
       vars:
-        anchor_paths: [hosts/]
-        anchor_untouched: Nothing was installed.
+        host_checkout_paths: [hosts/]
+        host_checkout_untouched: Nothing was installed.
 
     # ── the delivery vehicle: the host checkout, pinned to the anchor ────────
     # The host side also covers bin/, because the tool that installs the files is read from
     # the host's checkout: a dirty bin/ would install bytes nobody reviewed.
     - name: Verify the reviewed checkout, fast-forwarding only on a real run
-      ansible.builtin.import_tasks: _sync-host-checkout.yml
+      ansible.builtin.include_role:
+        name: host_checkout
+        tasks_from: sync
       vars:
-        sync_host: "{{ inventory_hostname }}"
-        sync_paths: [hosts/, bin/]
-        anchor_head: "{{ anchor_head_raw.stdout | trim }}"
-        sync_untouched: Nothing was installed.
+        host_checkout_target: "{{ inventory_hostname }}"
+        host_checkout_paths: [hosts/, bin/]
+        host_checkout_commit: "{{ host_checkout_review.stdout | trim }}"
+        host_checkout_untouched: Nothing was installed.
 
     # WHICH FILES, asked of the tool on the host rather than found here. The tool reads
     # hosts/<host>/system/, or hosts/<host>/leap/system/ once hosts/<host>/leap/MOVED says

@@ -26,10 +26,12 @@
 
   tasks:
     - name: Check this checkout has no uncommitted runner edits
-      ansible.builtin.import_tasks: _review-anchor.yml
+      ansible.builtin.import_role:
+        name: host_checkout
+        tasks_from: review
       vars:
-        anchor_paths: [bin/, ansible/playbooks/files/actions-runner/]
-        anchor_untouched: Nothing was changed.
+        host_checkout_paths: [bin/, ansible/playbooks/files/actions-runner/]
+        host_checkout_untouched: Nothing was changed.
 
     - name: Run the shared runner lifecycle against g14
       ansible.builtin.import_tasks: _actions-runner.yml

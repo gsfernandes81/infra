@@ -59,7 +59,8 @@ fi
         variables = dict(control_checkout=str(self.control), ansible_become=False)
         result = subprocess.run(
             ["ansible-playbook", "-i", self.inventory, PLAYS / name, "-e", json.dumps(variables), *args],
-            cwd=self.root, env=dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_PIPELINING="1"),
+            cwd=self.root, env=dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_PIPELINING="1",
+                                    ANSIBLE_ROLES_PATH=str(PLAYS.parent / "roles")),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         if failure:
             self.assertNotEqual(result.returncode, 0, result.stdout)

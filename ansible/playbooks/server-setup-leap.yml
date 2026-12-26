@@ -80,10 +80,12 @@
   tasks:
     # Bytes sent from here (the repository, its key, fstab.append, motd, pins) are the commit.
     - name: Check the bytes sent from here are committed
-      ansible.builtin.import_tasks: _review-anchor.yml
+      ansible.builtin.import_role:
+        name: host_checkout
+        tasks_from: review
       vars:
-        anchor_paths: [hosts/, leap/]
-        anchor_untouched: Nothing was set up.
+        host_checkout_paths: [hosts/, leap/]
+        host_checkout_untouched: Nothing was set up.
 
     # A fact, so the finishing play below reads the same lines. Both come from this
     # checkout, never from the box, so --check reads them as a real run does.

@@ -47,18 +47,22 @@
 
   tasks:
     - name: Check this checkout has no uncommitted runner edits
-      ansible.builtin.import_tasks: _review-anchor.yml
+      ansible.builtin.import_role:
+        name: host_checkout
+        tasks_from: review
       vars:
-        anchor_paths: [bin/, ansible/playbooks/files/actions-runner/]
-        anchor_untouched: Nothing was changed on one.
+        host_checkout_paths: [bin/, ansible/playbooks/files/actions-runner/]
+        host_checkout_untouched: Nothing was changed on one.
 
     - name: Check one's checkout is clean and at the reviewed commit, without pulling
-      ansible.builtin.import_tasks: _check-host-checkout.yml
+      ansible.builtin.include_role:
+        name: host_checkout
+        tasks_from: verify
       vars:
-        check_host: "{{ inventory_hostname }}"
-        check_paths: [bin/, ansible/playbooks/files/actions-runner/]
-        anchor_head: "{{ anchor_head_raw.stdout | trim }}"
-        check_untouched: Nothing was changed on one.
+        host_checkout_target: "{{ inventory_hostname }}"
+        host_checkout_paths: [bin/, ansible/playbooks/files/actions-runner/]
+        host_checkout_commit: "{{ host_checkout_review.stdout | trim }}"
+        host_checkout_untouched: Nothing was changed on one.
 
     - name: Run the shared runner lifecycle against one
       ansible.builtin.import_tasks: _actions-runner.yml

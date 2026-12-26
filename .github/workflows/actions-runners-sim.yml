@@ -12,6 +12,7 @@ on:
     paths:
       - 'bin/actions-runner'
       - 'bin/actions-runner-admin'
+      - 'ansible/roles/host_checkout/**'
       - 'ansible/playbooks/_actions-runner.yml'
       - 'ansible/playbooks/server-actions-runners.yml'
       - 'ansible/playbooks/client-laptop-actions-runner.yml'
@@ -23,6 +24,7 @@ on:
     paths:
       - 'bin/actions-runner'
       - 'bin/actions-runner-admin'
+      - 'ansible/roles/host_checkout/**'
       - 'ansible/playbooks/_actions-runner.yml'
       - 'ansible/playbooks/server-actions-runners.yml'
       - 'ansible/playbooks/client-laptop-actions-runner.yml'

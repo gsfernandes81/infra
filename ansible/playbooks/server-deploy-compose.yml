@@ -179,10 +179,12 @@
         success_msg: "{{ deploy_run | map(attribute='name') | join(', ') }}"
 
     - name: Check this checkout is committed and note its commit
-      ansible.builtin.import_tasks: _review-anchor.yml
+      ansible.builtin.import_role:
+        name: host_checkout
+        tasks_from: review
       vars:
-        anchor_paths: [deployments, hosts]
-        anchor_untouched: Nothing has been touched on any host.
+        host_checkout_paths: [deployments, hosts]
+        host_checkout_untouched: Nothing has been touched on any host.
 
     - name: Print the order, and what is left alone
       ansible.builtin.debug:

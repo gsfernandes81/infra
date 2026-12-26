@@ -7,14 +7,16 @@
 # group variables, which is why `infra_checkout` is taken from hostvars below.
 
 - name: Verify the reviewed checkout, fast-forwarding only on a real run
-  ansible.builtin.import_tasks: _sync-host-checkout.yml
+  ansible.builtin.include_role:
+    name: host_checkout
+    tasks_from: sync
   vars:
-    sync_host: "{{ dep.host }}"
+    host_checkout_target: "{{ dep.host }}"
     # The deployment directory's REAL path: `dev` is a link to the repo's dev/, where the dev
     # containers' project lives, and a pathspec through a link checks only the link itself.
-    sync_paths: >-
+    host_checkout_paths: >-
       {{ [((control_checkout ~ '/deployments/' ~ dep.name) | realpath | relpath(control_checkout)) ~ '/'] }}
-    anchor_head: "{{ anchor_head_raw.stdout | trim }}"
+    host_checkout_commit: "{{ host_checkout_review.stdout | trim }}"
 
 # ── what must be true first ──────────────────────────────────────────────────
 # COMPOSE 5.5.0 OR NEWER, because `one` and `zero` are on the containerd image store, where a

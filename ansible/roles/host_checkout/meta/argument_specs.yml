@@ -1,0 +1,25 @@
+---
+argument_specs:
+  review:
+    short_description: Check controller paths and register host_checkout_review.stdout (HEAD)
+    options:
+      host_checkout_paths: &paths
+        type: list
+        elements: str
+        required: true
+      host_checkout_untouched: &message
+        type: str
+  verify:
+    short_description: Check target paths and commit without fetching
+    options: &target
+      host_checkout_paths: *paths
+      host_checkout_untouched: *message
+      host_checkout_target:
+        type: str
+        required: true
+      host_checkout_commit:
+        type: str
+        required: true
+  sync:
+    short_description: Fast-forward main to the reviewed commit; verify only under --check
+    options: *target
