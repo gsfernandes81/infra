@@ -1,42 +1,19 @@
 ---
-# THE INVENTORY IS NOT OPTIONAL, AND ITS ABSENCE USED TO BE SILENT.
-#
-# `ansible.cfg` is read from the CWD, and that is load-bearing: the cfg is the only thing
-# that points at ./inventory.
-# Run any playbook here from somewhere else and the `control` (or `fleet`) pattern matches
-# nothing, so Ansible prints
-#
-#     [WARNING]: Could not match supplied host pattern, ignoring: control
-#     PLAY [...] ****
-#     skipping: no hosts matched
-#     PLAY RECAP ****
-#
-# and exits 0 with an empty recap, even though no tasks ran.
-#
-# No task inside the real play can catch this: the play is skipped as a whole. So the
-# guard has to be its OWN play, against a pattern that always matches. `hosts: localhost`
-# does — Ansible provides an implicit localhost even with no inventory at all, which is
-# exactly the case being caught.
-#
-# Import it above the real play and name the group it needs:
-#
-#     - name: Check the inventory is loaded
-#       ansible.builtin.import_playbook: _assert-inventory.yml
-#       vars:
-#         required_group: control
-#
-# Underscore-prefixed because it is not a playbook you run; it is one you import.
-
+# Without inventory, localhost still runs. With a single-host limit, validate
+# on the selected inventory host so an ineligible host cannot silently skip.
 - name: Check the inventory is loaded
-  hosts: localhost
+  hosts: "{{ 'all' if validate_limit | default(false) and ansible_limit is defined else 'localhost' }}"
   gather_facts: false
-  # No `connection:` here on purpose. With the inventory loaded, host_vars/localhost.yml
-  # already sets ansible_connection: local (and the Termux interpreter and tmp path with
-  # it); without it, the implicit localhost is local by definition. Setting it at play
-  # level would win over that host_vars file, which is the one place those Termux fixes
-  # live.
-
+  any_errors_fatal: true
   tasks:
+    - name: Check the selected host belongs to the required group
+      tags: [always]
+      ansible.builtin.assert:
+        that: inventory_hostname in groups[required_group] | default([])
+        fail_msg: "Use --limit with a host in {{ required_group }}."
+        quiet: true
+      when: validate_limit | default(false) and ansible_limit is defined
+
     - name: Check the inventory has the `{{ required_group }}` group
       # `always`, because a guard that `--tags ssh` skips is no guard: the client plays
       # are split by tag, and this is the one task that must run whichever half is asked for.

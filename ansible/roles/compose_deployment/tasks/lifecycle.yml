@@ -4,18 +4,17 @@
     that:
       - start is not defined
       - only is not defined and host is not defined
-      - ansible_limit is not defined
-      - (target is defined) != (deployment is defined)
-      - target is not defined or target is match('^[a-z0-9][a-z0-9-]*$')
+      - target is not defined
+      - (ansible_limit is defined) != (deployment is defined)
       - deployment is not defined or deployment is match('^[a-z0-9][a-z0-9-]*$')
       - services is not defined or deployment is defined
       - services is not defined or services is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*(,[a-zA-Z0-9][a-zA-Z0-9_.-]*)*$')
     fail_msg: >-
-      Say which, one of the two: -e target=<host> for every deployment on it, or
+      Say which, one of the two: --limit <host> for every deployment on it, or
       -e deployment=<name> for one. -e services=a,b names Compose services of ONE deployment,
-      so it needs -e deployment. Omit --limit, host, only and start; to start containers use
+      so it needs -e deployment. Omit target, host, only and start; to start containers use
       server-start-deployments.yml.
-    success_msg: "{{ target | default(deployment | default('?')) }}"
+    success_msg: "{{ ansible_limit | default(deployment | default('?')) }}"
 
 - name: Parse the optional service selection
   ansible.builtin.set_fact:
@@ -27,7 +26,7 @@
 - name: Pick what this run covers
   ansible.builtin.set_fact:
     sd_run: >-
-      {{ compose_deployment_known | selectattr('host', 'eq', target) | list if target is defined
+      {{ compose_deployment_known | selectattr('host', 'eq', inventory_hostname) | list if ansible_limit is defined
          else compose_deployment_known | selectattr('name', 'eq', deployment) | list }}
 
 - name: Check there is something to stop or start
@@ -36,7 +35,7 @@
       - sd_run | length > 0
       - deployment is not defined or sd_run | length == 1
     fail_msg: >-
-      No unique deployment selection for "{{ target | default(deployment) }}". Known:
+      No unique deployment selection for "{{ ansible_limit | default(deployment) }}". Known:
       {{ compose_deployment_known | map(attribute='host') | zip(compose_deployment_known | map(attribute='name'))
          | map('join', '/') | join(', ') }}. Check compose_deployments in host_vars.
     success_msg: "{{ sd_run | map(attribute='name') | join(', ') }}"

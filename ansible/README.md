@@ -4,8 +4,8 @@ Run `ansible-playbook` from `infra/ansible/` on the phone (Termux) or laptop
 (WSL). This loads [the configuration](ansible.cfg), [inventory](inventory)
 and roles. The development container cannot reach the fleet.
 
-**Choosing a target:** `--limit` narrows a fleet play. `-e target=one`
-means one host only on plays that accept `target`. `-e deployment=torrents`
+**Choosing a target:** `--limit` narrows a fleet play. Where a single host is required,
+use its literal inventory name, e.g. `--limit one`. `-e deployment=torrents`
 follows the repository's placement for that deployment. Use only the selectors
 listed for the play: Ansible accepts extra variables even when a play ignores
 them. Check the host names and selected resources in the preview.
@@ -67,7 +67,7 @@ writes; it isn't a confirmation prompt.
 
 - For one deployment, optionally add `-e services=a,b` using Compose service
   names. Check them in the deployment's `compose.yaml`. Start Immich as a unit.
-- **All deployments on one host:** replace `-e deployment=…` with `-e target=one`.
+- **All deployments on one host:** replace `-e deployment=…` with `--limit one`.
   This can interrupt the dev workspace. Check for active sessions first.
 - Neither play syncs Git. Both use the existing host checkout. Start verifies
   required mounts for Immich, Syncthing, Samba and torrents, and skips completed
@@ -123,13 +123,13 @@ variables, logs and shared transcripts.
 | [Sync checkout](playbooks/server-sync-checkout.yml) | `--limit one` or **the whole fleet** if omitted. Fast-forwards clean `main` to the controller's commit. `--check` only verifies. |
 | [Generate inventory](playbooks/server-generate-fleet-inventory.yml) | `-K`. Reads the fleet and writes a local report. A full run commits changes and asks before pushing. `-e commit=false` writes only. A limited or incomplete run can overwrite the local report with a partial one. |
 | [Install system files](playbooks/server-install-system-files.yml) | `--limit three -K` or **the whole fleet** if unlimited. Narrow with `-e only=cloudflared` (full filename regex). Preview with `--check --diff`. Syncs before file preflight; installs after all selected hosts pass. Leaves restarts to you when run alone. |
-| [Set up Leap](playbooks/server-setup-leap.yml) | `-e target=one -K`. Provisioning: packages, checkout, system files and services. May reboot; changes can precede the reboot prompt. Preview assumes an already configured host. |
-| [Update Leap](playbooks/server-update-leap.yml) | `-e target=one -K`. Asks before updating packages and pinned tools and rebooting. Expect downtime and interrupted sessions. |
-| [Prune Docker images](playbooks/server-prune-images.yml) | `-e target=one -K`. Asks before deleting unused images and stale build cache. Leaves containers and volumes. `build_cache_days` defaults to 7; zero prunes all build cache. |
+| [Set up Leap](playbooks/server-setup-leap.yml) | `--limit one -K`. Provisioning: packages, checkout, system files and services. May reboot; changes can precede the reboot prompt. Preview assumes an already configured host. |
+| [Update Leap](playbooks/server-update-leap.yml) | `--limit one -K`. Asks before updating packages and pinned tools and rebooting. Expect downtime and interrupted sessions. |
+| [Prune Docker images](playbooks/server-prune-images.yml) | `--limit one -K`. Asks before deleting unused images and stale build cache. Leaves containers and volumes. `build_cache_days` defaults to 7; zero prunes all build cache. |
 
 Before maintenance that can affect SSH, tunnels or boot, verify an independent
 way in and a recovery procedure. For plays taking a literal host name, use the
-specified selector alone; don't combine it with a host pattern or `--limit`.
+specified selector alone. Keep `--limit` off controller-only API operations.
 
 ### Access, provisioning and backup
 
@@ -140,19 +140,19 @@ local credential files before retrying.
 
 | Play | Selection and effects |
 | --- | --- |
-| [Create host tunnel](playbooks/server-create-host-tunnel.yml) | `-e target=<new-host> -K`. Creates tunnel credentials and DNS for a new host. Follow the printed setup steps. |
+| [Create host tunnel](playbooks/server-create-host-tunnel.yml) | `--limit <new-host> -K`. Creates tunnel credentials and DNS for a new host. Follow the printed setup steps. |
 | [Create deployment tunnel](playbooks/server-create-deployment-tunnel.yml) | `-e deployment=calibre-web -K`. Syncs the checkout, provisions the tunnel, DNS and any requested Access rules, and writes host credentials and `.env`. Does not run Compose. |
 | [Create browser login](playbooks/server-create-browser-login.yml) | `-e host=three -e subdomain=syncthing-three`. Configures Access and DNS for a hostname on an existing host tunnel. |
 | [Create fleet SSH access](playbooks/server-create-fleet-ssh-access.yml) | `-e host=one`. Manages Cloudflare Access for that host. `-e remove=true` removes access; review the play first. |
-| [Create restore key](playbooks/server-create-restore-key.yml) | `-e target=zero -K`. Requires the tailnet. Creates a missing restore key and reports public details for three. |
-| [Store backup notification URL](playbooks/server-store-backup-ntfy-url.yml) | `-e target=zero -K`. Prompts privately, writes a root-only URL and optionally posts a test message. No current backup-age check consumes it. |
+| [Create restore key](playbooks/server-create-restore-key.yml) | `--limit zero -K`. Requires the tailnet. Creates a missing restore key and reports public details for three. |
+| [Store backup notification URL](playbooks/server-store-backup-ntfy-url.yml) | `--limit zero -K`. Prompts privately, writes a root-only URL and optionally posts a test message. No current backup-age check consumes it. |
 
 ### Development and clients
 
 | Play | Selection and effects |
 | --- | --- |
 | [Provision dev container](playbooks/server-create-dev-container.yml) | Defaults to `dev`. Configures the edge and host files. Deploy `dev` separately. |
-| [Start dev workspace](playbooks/server-start-dev-containers.yml) | `-K`, defaults to `one`. Runs `make up` from the host checkout. For existing containers only, use general start; for reviewed changes, deploy. |
+| [Start dev workspace](playbooks/server-start-dev-containers.yml) | `--limit one -K`. Runs `make up` from the host checkout. For existing containers only, use general start; for reviewed changes, deploy. |
 | [Add authorised keys](playbooks/server-add-authorized-keys.yml) | `-e client_pubkey_file=~/laptop.pub`. Appends a public key to selected dev listeners on one. |
 | [Configure client SSH](playbooks/client-home-ssh-config.yml) | Run on each client. `--tags ssh` selects configuration, `--tags access` selects tokens. The full play can change local files and Cloudflare. |
 | [Set up Emacs](playbooks/client-home-emacs.yml) | Run locally on Termux or Arch (`-K` on Arch). Installs packages and configures the client. |

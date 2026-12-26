@@ -149,27 +149,29 @@ fi
 
     def test_limited_targets(self):
         with self.inventory.open("a") as inventory:
-            inventory.write("[leap:children]\nfleet\n[other]\ngamma ansible_connection=local\n")
+            inventory.write("[containerized:children]\nfleet\n[leap:children]\nfleet\n[other]\ngamma ansible_connection=local\n")
         # Only run always-tagged guards. No workload or secrets are needed.
-        def guard(play, target, limit, failure=None):
-            return self.play("--tags", "always", "--limit", limit, "-e", f"target={target}",
+        def guard(play, limit, failure=None, *args):
+            selection = ["--limit", limit] if limit else []
+            return self.play("--tags", "always", *selection, *args,
                              "-e", "ntfy_url=stub ntfy_test=n", name=f"server-{play}.yml",
                              failure=failure)
 
-        refused = "Expected one permitted inventory hostname"
         for play in ("setup-leap", "update-leap", "create-host-tunnel", "create-restore-key",
-                     "store-backup-ntfy-url", "start-dev-containers", "actions-runners"):
+                     "store-backup-ntfy-url", "start-dev-containers", "prune-images"):
             with self.subTest(play=play):
-                guard(play, "leap", "leap", refused)
-        guard("update-leap", "fleet", "alpha", refused)
-        guard("update-leap", "gamma", "gamma", refused)
-        guard("actions-runners", "alpha", "alpha", refused)
-        guard("setup-leap", "alpha", "alpha", "Missing hosts/alpha/leap/MOVED")
+                guard(play, "leap", "Use --limit")
+        guard("update-leap", "gamma", "Use --limit")
+        guard("update-leap", None, "Use --limit")
+        guard("update-leap", "alpha", "Use --limit", "-e", "target=beta")
+        guard("update-leap", "a*", "Use --limit")
+        guard("actions-runners", "alpha", "Expected one permitted inventory hostname", "-e", "target=alpha")
+        guard("setup-leap", "alpha", "Missing hosts/alpha/leap/MOVED")
         moved = self.control / "hosts/alpha/leap/MOVED"
         moved.parent.mkdir(parents=True)
         moved.touch()
         for play in ("setup-leap", "update-leap"):
-            self.assertIn("Require exactly one named", guard(play, "alpha", "alpha"))
+            self.assertIn("Require exactly one named", guard(play, "alpha"))
 
 
 if __name__ == "__main__":

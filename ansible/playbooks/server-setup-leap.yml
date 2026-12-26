@@ -3,7 +3,7 @@
 # drifted. For hosts in `leap`:
 #
 #     cd ansible
-#     ansible-playbook playbooks/server-setup-leap.yml -e target=one -K
+#     ansible-playbook playbooks/server-setup-leap.yml --limit one -K
 #
 # A running host reboots once; twice only where it lacks a package the play itself uses or
 # has a snapshot already waiting, as a new one does the former. Each time it asks first.
@@ -14,7 +14,7 @@
 # addresses only, and governs a jump, not a session running nc. The vars go as JSON, since
 # -e key=value splits at the spaces; in fish, as given:
 #
-#     ansible-playbook playbooks/server-setup-leap.yml -e target=one -K -e ansible_host=192.168.86.57 \
+#     ansible-playbook playbooks/server-setup-leap.yml --limit one -K -e ansible_host=192.168.86.57 \
 #       -e '{"ansible_ssh_common_args": "-o ProxyCommand=\"ssh two nc %h %p\" -o HostKeyAlias=one"}'
 #
 # If the router gives a fresh Pi another DHCP address at its first reboot, the play times
@@ -27,28 +27,13 @@
   ansible.builtin.import_playbook: _assert-inventory.yml
   vars:
     required_group: leap
-
-- name: Check a Leap target was named
-  hosts: localhost
-  gather_facts: false
-  tasks:
-    # Without MOVED, bin/install-system-file would read the host's Alpine copies.
-    - name: Check -e target names a moved host in leap
-      ansible.builtin.assert:
-        that:
-          - target is defined and target in groups['leap']
-          - (control_checkout ~ '/hosts/' ~ target ~ '/leap/MOVED') is file
-        fail_msg: Name a host in the leap group with -e target=<host>, one with a hosts/<host>/leap/MOVED.
-        success_msg: "target: {{ target | default('?') }}"
+    validate_limit: true
 
 - name: Set up a Leap host's packages and checkout
-  hosts: "{{ target }}"
+  hosts: leap
   gather_facts: false
   pre_tasks:
-    - ansible.builtin.import_tasks: _assert-single-host.yml
-      vars:
-        requested_host: "{{ target }}"
-        permitted_hosts: "{{ groups['leap'] }}"
+    - ansible.builtin.import_tasks: _require-limit.yml
 
     - name: Require the Leap system files even when localhost is excluded
       tags: [always]
@@ -331,10 +316,10 @@
 - name: Install the tracked /etc files on this host
   ansible.builtin.import_playbook: server-install-system-files.yml
   vars:
-    system_files_hosts: "{{ target }}"
+    system_files_hosts: leap
 
 - name: Finish a Leap host, and reboot it if it needs
-  hosts: "{{ target }}"
+  hosts: leap
   gather_facts: false
 
   vars:

@@ -3,7 +3,7 @@
 # `three`, and print the three values `three` needs. From the control node:
 #
 #     cd ansible
-#     ansible-playbook playbooks/server-create-restore-key.yml -e target=zero -K
+#     ansible-playbook playbooks/server-create-restore-key.yml --limit zero -K
 #
 # WHAT IT DOES:
 #   1. Refuses a host whose snapshots three does not pull (no rsyncd-backup.conf in its
@@ -41,29 +41,13 @@
   ansible.builtin.import_playbook: _assert-inventory.yml
   vars:
     required_group: fleet
-
-- name: Check a target was named
-  hosts: localhost
-  gather_facts: false
-  tasks:
-    - name: Check -e target names a host in the inventory
-      # Without it the play below matches no host and exits 0 having done nothing
-      # (_assert-inventory.yml, the same trap).
-      ansible.builtin.assert:
-        that:
-          - target is defined
-          - target in groups['fleet']
-        fail_msg: Name the host, -e target=<host>, one in the inventory's fleet group.
-        success_msg: "target: {{ target | default('?') }}"
+    validate_limit: true
 
 - name: Create a host's restore key
-  hosts: "{{ target }}"
+  hosts: fleet
   gather_facts: false
   pre_tasks:
-    - ansible.builtin.import_tasks: _assert-single-host.yml
-      vars:
-        requested_host: "{{ target }}"
-        permitted_hosts: "{{ groups['fleet'] }}"
+    - ansible.builtin.import_tasks: _require-limit.yml
   become: false
 
   vars:

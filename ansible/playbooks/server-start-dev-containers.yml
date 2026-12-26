@@ -1,30 +1,18 @@
 ---
-# Run make up from the existing checkout on one. Use server-deploy-compose.yml for changes.
+# Run make up from the existing checkout with --limit one -K. Use server-deploy-compose.yml for changes.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: _assert-inventory.yml
   vars:
-    required_group: fleet
-
-- name: Check the target is a fleet host
-  hosts: localhost
-  gather_facts: false
-  tasks:
-    - name: Check -e target, if given, names a fleet host
-      ansible.builtin.assert:
-        that: (target | default('one')) in groups['fleet']
-        fail_msg: "-e target={{ target | default('one') }} is not in the inventory's fleet group."
-        success_msg: "target: {{ target | default('one') }}"
+    required_group: containerized
+    validate_limit: true
 
 - name: Start the dev workspace
-  hosts: "{{ target | default('one') }}"
+  hosts: containerized
   gather_facts: false
   become: false
   pre_tasks:
-    - ansible.builtin.import_tasks: _assert-single-host.yml
-      vars:
-        requested_host: "{{ target | default('one') }}"
-        permitted_hosts: "{{ groups['fleet'] }}"
+    - ansible.builtin.import_tasks: _require-limit.yml
 
   vars:
     dev_dir: "{{ infra_checkout }}/dev"
@@ -35,6 +23,10 @@
       docker ps --all --no-trunc --filter label=com.docker.compose.project=dev --format '{{ "{{.ID}} {{.State}}" }}'
 
   tasks:
+    - name: Require the selected host to own the dev deployment
+      ansible.builtin.assert:
+        that: "'dev' in compose_deployments | default([])"
+
     - name: Read whether {{ inventory_hostname }} has dev/Makefile
       ansible.builtin.stat:
         path: "{{ dev_dir }}/Makefile"
@@ -46,7 +38,7 @@
         fail_msg: >-
           {{ dev_dir }}/Makefile is not on {{ inventory_hostname }}, so it has no dev
           containers to start{{ '' if inventory_hostname == 'one' else
-          '; they run on one, the default target' }}. Nothing has run.
+          '; they run on one' }}. Nothing has run.
         success_msg: found
 
     - name: Read the commit {{ inventory_hostname }}'s checkout is on

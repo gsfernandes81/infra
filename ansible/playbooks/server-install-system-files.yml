@@ -27,7 +27,7 @@
     - name: Check the selection before updating any checkout
       ansible.builtin.assert:
         that:
-          - target is not defined or (system_files_hosts is defined and target == inventory_hostname)
+          - target is not defined
           - host is not defined and deployment is not defined and services is not defined
         fail_msg: Use --limit zero to select a host and optionally -e only=<filename-regex>.
         quiet: true

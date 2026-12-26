@@ -3,7 +3,7 @@
 # optionally send it one test message. From the control node:
 #
 #     cd ansible
-#     ansible-playbook playbooks/server-store-backup-ntfy-url.yml -e target=zero -K
+#     ansible-playbook playbooks/server-store-backup-ntfy-url.yml --limit zero -K
 #
 # It asks for the URL without echoing it, since anyone who has it can read and post to the
 # topic, then asks whether to send a test message. It writes the URL to
@@ -30,30 +30,14 @@
   ansible.builtin.import_playbook: _assert-inventory.yml
   vars:
     required_group: fleet
-
-- name: Check a target was named
-  hosts: localhost
-  gather_facts: false
-  tasks:
-    - name: Check -e target names a host in the inventory
-      # Without it the play below matches no host and exits 0 having done nothing
-      # (_assert-inventory.yml, the same trap).
-      ansible.builtin.assert:
-        that:
-          - target is defined
-          - target in groups['fleet']
-        fail_msg: Name the host, -e target=<host>, one in the inventory's fleet group.
-        success_msg: "target: {{ target | default('?') }}"
+    validate_limit: true
 
 - name: Store the backup alert's ntfy URL
-  hosts: "{{ target }}"
+  hosts: fleet
   gather_facts: false
   become: false
   pre_tasks:
-    - ansible.builtin.import_tasks: _assert-single-host.yml
-      vars:
-        requested_host: "{{ target }}"
-        permitted_hosts: "{{ groups['fleet'] }}"
+    - ansible.builtin.import_tasks: _require-limit.yml
 
   vars_prompt:
     - name: ntfy_url

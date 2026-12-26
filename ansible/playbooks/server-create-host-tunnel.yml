@@ -1,5 +1,5 @@
 ---
-# Provision the first tunnel on a new host. Use -e target=<host> --check -K,
+# Provision the first tunnel on a new host. Use --limit <host> --check -K,
 # then omit --check to apply. Hosts with a tracked tunnel config are refused.
 #
 # WHAT IT MAKES: a locally-managed tunnel named for the host, its credentials at
@@ -32,34 +32,14 @@
   ansible.builtin.import_playbook: _assert-inventory.yml
   vars:
     required_group: fleet
-
-- name: Check a target was named
-  hosts: localhost
-  gather_facts: false
-  tasks:
-    - name: Check -e target names a host in the inventory
-      # Without it the play below matches no host, is skipped whole, and exits 0 having made
-      # nothing, which reads as success (_assert-inventory.yml, the same trap).
-      ansible.builtin.assert:
-        that:
-          - target is defined
-          - target in groups['all']
-        fail_msg: >-
-          Name the host: -e target=<host>, one that is in the inventory. Nothing has been
-          created.
-        # | default: both messages render before the test, so a bare {{ target }} here would
-        # crash on the very case this task exists to catch.
-        success_msg: "target: {{ target | default('?') }}"
+    validate_limit: true
 
 - name: Create a host's first tunnel
-  hosts: "{{ target }}"
+  hosts: fleet
   gather_facts: false
   become: false
   pre_tasks:
-    - ansible.builtin.import_tasks: _assert-single-host.yml
-      vars:
-        requested_host: "{{ target }}"
-        permitted_hosts: "{{ groups['all'] }}"
+    - ansible.builtin.import_tasks: _require-limit.yml
 
   vars:
     cf_api: https://api.cloudflare.com/client/v4
@@ -72,7 +52,7 @@
 
   tasks:
     - name: Check {{ inventory_hostname }} is a fleet host
-      # `-e target=` names a host to write as root on; refuse a typo or the control node
+      # `--limit` names a host to write as root on; refuse a typo or the control node
       # rather than make a tunnel for something that is not a box.
       ansible.builtin.assert:
         that:

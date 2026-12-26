@@ -141,6 +141,8 @@ esac
         self.assertEqual(self.log.read_text(), "compose start web\ncompose stop web\n")
 
     def test_selection(self):
+        self.play("stop-deployments", "--limit", "containerized", failure="Use --limit")
+        self.play("stop-deployments", "--limit", "one", deployment="books", failure="Use --limit")
         self.play("stop-deployments", failure="Say which")
         self.play("stop-deployments", deployment="books", start=True, failure="server-start-deployments")
         self.play("start-deployments", deployment="absent", failure="No unique")
@@ -164,10 +166,11 @@ esac
 
     def test_storage(self):
         for action, options in [
-            ("start-immich", {}), ("start-deployments", {"target": "zero"}),
+            ("start-immich", {}),
             ("deploy-compose", {"deployment": "immich"}),
         ]:
             self.play(action, failure="Cannot verify /media/immich", **options)
+        self.play("start-deployments", "--limit", "zero", failure="Cannot verify /media/immich")
         (self.root / "mounted").touch()
         self.play("start-immich", "--check")
         self.play("start-immich")
@@ -176,7 +179,7 @@ esac
             "start immich_machine_learning", "start immich_server"])
         ordered = self.log.read_text()
         self.log.write_text("")
-        self.play("start-deployments", target="zero", assume_yes=True)
+        self.play("start-deployments", "--limit", "zero", assume_yes=True)
         self.assertEqual(self.log.read_text(), ordered)
 
 

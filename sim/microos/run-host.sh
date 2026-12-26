@@ -299,7 +299,7 @@ setup_run() {
 	shift
 	setup_rc=0
 	( cd "$repo/ansible" && COLUMNS=400 ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
-		-i "$setup_inv" playbooks/server-setup-leap.yml -e "target=$host" -e "@$setup_vars" \
+		-i "$setup_inv" playbooks/server-setup-leap.yml --limit "$host" -e "@$setup_vars" \
 		-e ways_in_check=false "${static_arg[@]}" "$@" \
 		) < /dev/null > "setup-$label.log" 2>&1 || setup_rc=$?
 	if grep -qF "$password" "setup-$label.log"; then
@@ -671,7 +671,7 @@ INV
 	# --check first: it must read and report, and change nothing.
 	rc=0
 	( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
-		-i "$inv" playbooks/server-update-leap.yml -e "target=$host" -e "@$vars" --check \
+		-i "$inv" playbooks/server-update-leap.yml --limit "$host" -e "@$vars" --check \
 		-e "packages_file=$pkgs" ) > update-check.log 2>&1 || rc=$?
 	sed -i "s/$password/<password>/g" update-check.log
 	if [ "$rc" = 0 ] && grep -q 'DRY RUN' update-check.log &&
@@ -687,7 +687,7 @@ INV
 		echo "FAIL --check does not name tree, alone, as missing"
 	rc=0
 	( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
-		-i "$inv" playbooks/server-update-leap.yml -e "target=$host" -e confirm=yes \
+		-i "$inv" playbooks/server-update-leap.yml --limit "$host" -e confirm=yes \
 		-e ways_in_check=false -e "@$vars" -e "packages_file=$pkgs" ) > update.log 2>&1 || rc=$?
 	if grep -qF "$password" update.log; then
 		echo "FAIL the sudo password appeared in the update play's output"
