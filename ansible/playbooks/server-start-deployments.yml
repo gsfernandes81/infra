@@ -1,0 +1,20 @@
+---
+# Start existing containers without recreating them. Preview with --check -K.
+# -e deployment=torrents [-e services=torrent] or -e target=one (all on one).
+# No --limit. One confirmation covers the displayed selection.
+
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: _assert-inventory.yml
+  vars:
+    required_group: containerized
+
+- name: Start existing Compose containers
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Start the selected containers
+      ansible.builtin.import_role:
+        name: compose_deployment
+        tasks_from: lifecycle
+      vars:
+        compose_deployment_action: start

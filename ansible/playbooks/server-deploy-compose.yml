@@ -1,94 +1,9 @@
 ---
-# REDEPLOY A COMPOSE DEPLOYMENT whose files or pinned images changed in git, on whichever host
-# hosts/<host>/<name> places it. Run from the control node:
-#
-#     cd ansible
-#     ansible-playbook playbooks/server-deploy-compose.yml -e deployment=immich --check -K  # plan only
-#     ansible-playbook playbooks/server-deploy-compose.yml -e deployment=immich -K          # ask, then do
-#     ansible-playbook playbooks/server-deploy-compose.yml -e deployment=all -K             # each in turn
-#     ansible-playbook playbooks/server-deploy-compose.yml -e deployment=garmin-mcp -e recreate=true -K
-#
-# NO --limit / -l: the host is read from the deployment's symlink, as in
-# server-create-deployment-tunnel.yml, and `-l` would skip the play that finds it.
-# -K because docker needs root and gavin is not in the docker group.
-#
-# WHAT ONE DEPLOYMENT GOES THROUGH, in order, and a refusal at any step touches nothing:
-#   1. Real runs fast-forward main. Before --check, use server-sync-checkout.yml
-#      with --limit if the host is behind. The checkout must be clean under the
-#      deployment and on exactly the commit this checkout reviewed. Uncommitted edits here
-#      stop the run: the host runs the commit, not what is on this screen.
-#   2. PLAN. Compose is asked what `up` would do, as a dry run, and the answer is printed:
-#      which containers would be created or recreated, and which images pulled. Nothing has
-#      changed. A deployment with nothing to do says so and is not asked about.
-#      Compose's dry run cannot plan past an image the host lacks, so when one is missing a
-#      real run PULLS first (every pullable image; those already present only get a registry
-#      check). That touches no container, honours each service's pull_policy and leaves
-#      a buildable image to `up`; a "no" leaves the images on the host. Under --check nothing
-#      is pulled: the registry is asked that each one exists, and the plan names them.
-#   3. ASK, once, for this deployment: "Redeploy immich on zero? [y/N]". Anything but y/yes
-#      skips it. `--check` stops after the plan and never asks.
-#   4. DO. `up`, which pulls a pinned digest only if the host lacks it and builds a built
-#      image only if its tag is absent, each service's pull_policy honoured.
-#      Then the container ids are compared with the ids from before, so what was recreated
-#      is read, not assumed, and the play waits for
-#      healthchecks and fails naming any container that is not up. A ONE-SHOT, a service
-#      another waits on with `condition: service_completed_successfully`,
-#      is up when it reads `Exited (0)`, and its restart on every `up` is not a change the
-#      plan asks about; anything else that exits is a failure.
-#
-# `deployment=all` runs that for every deployment this play may touch, ONE AT A TIME, `one`
-# and `three` before `zero`, each
-# with its own plan and its own question. It stops at the first failure and does not go on
-# to the next, so a broken deployment is never followed by a second change. A "no" skips
-# only that deployment. `-e assume_yes=true` skips the question for ONE named deployment and
-# is refused with `all`, so the per-deployment question cannot be switched off for the lot.
-#
-# `-e recreate=true` recreates every container of ONE named deployment even when nothing in
-# it changed, so the plan has something to ask about and the probe hook runs. It is how a
-# probe is exercised without a change, and how garmin-mcp is restarted after its Garmin
-# login lapses. Refused with `all`, for the same reason as assume_yes.
-#
-# WHAT IT WILL NOT TOUCH, and says so rather than silently skipping:
-#   ionic-traces              `up` would start it if it is stopped. Since 2026-10-25 it is
-#                             not linked from hosts/ at all, so the play never finds it; the
-#                             exclusion stays as a second lock, so re-adding the link to
-#                             place it again cannot also start it unasked.
-#   anything on a host outside the `containerized` inventory group.
-#
-# DEPLOYMENT-SPECIFIC CHECKS are hook files, found by name and run only if they exist:
-#   ansible/deploy-hooks/<name>/preflight.yml   before the .env check and the plan: what must
-#                                                be true for the plan to mean anything
-#                                                (send2ereader: its image can be fetched from
-#                                                ghcr; torrents: the forwarded port before the
-#                                                change). It may CREATE what is missing and
-#                                                nothing else (garmin-mcp: its generated .env
-#                                                lines and the source checkout, on a first
-#                                                bring-up), never under --check, and never
-#                                                touches a container.
-#   ansible/deploy-hooks/<name>/prepare.yml     after you answer y and before `up`: host-side
-#                                                files the deployment needs, written only for
-#                                                a change you confirmed (calibre-web: the
-#                                                kepubify link Calibre-Web will accept;
-#                                                garmin-mcp: the source moved to SOURCE's sha;
-#                                                immich: a database dump off the array)
-#   ansible/deploy-hooks/<name>/probe.yml       after a redeploy, once every container is up:
-#                                                end-to-end checks (send2ereader: the page,
-#                                                the image it runs, no published port;
-#                                                torrents: port forwarding came back;
-#                                                garmin-mcp: the served tools and the login)
-# They are included from _deploy-compose-one.yml, so they see `dep` ({host, name}) and
-# `dep_dir` (the deployment's directory on that host) and run on the control node, delegating host work to
-# dep.host themselves. A hook that needs a variable defines it. They live under ansible/, not
-# deployments/, because they are how the fleet is managed and deployments/ is what a
-# deployment is. Required .env keys are not hooks: the play reads every `${VAR:?}` out of
-# compose.yaml and checks the host's .env names it, so the list cannot go stale.
-#
-# FIRST BRING-UP is server-bring-up-deployment.yml, which runs the tunnel play and then this
-# one, with `bringup=true` so the .env check waits for a real run (a --check cannot see keys
-# the tunnel play has yet to write). A routine redeploy never touches Cloudflare.
-#
-# The discovery half runs anywhere, including where no host is reachable, so
-# `-e deployment=all --check` there shows what would be covered and what is left alone.
+# Apply a reviewed Compose change: -e deployment=<name> --check -K, then omit --check.
+# To resume existing containers use server-start-deployments.yml. No --limit.
+# Real runs may sync Git, prepare missing files and pull images before asking to
+# create, start or recreate containers. deployment=all asks separately for each.
+# See ansible/README.md for scope, overrides and deployment hooks.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: _assert-inventory.yml
@@ -102,9 +17,7 @@
     deploy_excluded:
       ionic-traces: excluded here, since up would start it if it is stopped
     deploy_keep: >-
-      {{ deploy_composes.results | selectattr('stat.exists') | map(attribute='item')
-         | selectattr('host', 'in', groups['containerized'])
-         | rejectattr('name', 'in', deploy_excluded) | list }}
+      {{ compose_deployment_known | rejectattr('name', 'in', deploy_excluded) | list }}
     # Explicit rollout order: zero goes last because an outage there costs most.
     deploy_targets: >-
       {{ (deploy_keep | selectattr('host', 'eq', 'one') | sort(attribute='name'))
@@ -115,41 +28,24 @@
       ansible.builtin.assert:
         that:
           - deployment is defined
+          - ansible_limit is not defined
+          - target is not defined and services is not defined and start is not defined
+          - only is not defined and host is not defined
           - deployment is match('^[a-z0-9][a-z0-9-]*$')
           - not (deployment == 'all' and (assume_yes | default(false) | bool))
           - not (deployment == 'all' and (recreate | default(false) | bool))
         fail_msg: >-
-          Say which: -e deployment=<name> (a directory under deployments/), or -e deployment=all
+          Omit --limit, host, only, target, services and start.
+          Use -e deployment=<name> (a directory under deployments/), or -e deployment=all
           to go through every one in turn. -e assume_yes=true skips the question and
           -e recreate=true recreates every container, each for one named deployment, and both
           are refused with all.
         success_msg: "deployment {{ deployment | default('?') }}"
 
-    - name: Find the hosts/<host>/<name> symlinks
-      ansible.builtin.find:
-        paths: "{{ control_checkout }}/hosts"
-        patterns: "*"
-        file_type: link
-        recurse: true
-        depth: 2
-      register: deploy_links
-
-    - name: Note the host and name of each symlink
-      ansible.builtin.set_fact:
-        deploy_candidates: >-
-          {{ (deploy_candidates | default([]))
-             + [{'host': item.path.split('/')[-2], 'name': item.path.split('/')[-1]}] }}
-      loop: "{{ deploy_links.files }}"
-      loop_control:
-        label: "{{ item.path }}"
-
-    - name: Find each candidate's compose.yaml
-      ansible.builtin.stat:
-        path: "{{ control_checkout }}/deployments/{{ item.name }}/compose.yaml"
-      loop: "{{ deploy_candidates | default([]) }}"
-      loop_control:
-        label: "{{ item.host }}/{{ item.name }}"
-      register: deploy_composes
+    - name: Find Compose deployments
+      ansible.builtin.import_role:
+        name: compose_deployment
+        tasks_from: discover
 
     - name: Note why each of the others is left alone
       ansible.builtin.set_fact:
@@ -159,7 +55,7 @@
                 ~ (deploy_excluded[item.name] if item.name in deploy_excluded else
                    'not a docker host' if item.host not in groups['containerized'] else
                    'no compose.yaml')] }}
-      loop: "{{ deploy_candidates | default([]) | reject('in', deploy_keep) | list }}"
+      loop: "{{ compose_deployment_candidates | reject('in', deploy_keep) | list }}"
       loop_control:
         label: "{{ item.host }}/{{ item.name }}"
 
@@ -171,9 +67,11 @@
 
     - name: Check {{ deployment }} can be redeployed here
       ansible.builtin.assert:
-        that: deploy_run | length > 0
+        that:
+          - deploy_run | length > 0
+          - deployment == 'all' or deploy_run | length == 1
         fail_msg: >-
-          Nothing to redeploy for "{{ deployment }}". Left alone, and why:
+          No unambiguous deployment plan for "{{ deployment }}". Left alone, and why:
           {{ deploy_left | default([]) | join('; ') }}. Otherwise it needs a
           hosts/<host>/{{ deployment }} symlink on a docker host and a compose.yaml.
         success_msg: "{{ deploy_run | map(attribute='name') | join(', ') }}"
@@ -185,6 +83,17 @@
       vars:
         host_checkout_paths: [deployments, hosts]
         host_checkout_untouched: Nothing has been touched on any host.
+
+    - name: Show the scope and effects before touching hosts
+      ansible.builtin.debug:
+        msg:
+          - "Deploy: {{ deploy_run }}"
+          - >-
+            {{ 'Preview only. Missing images can prevent a complete plan.' if ansible_check_mode else
+               'Before confirmation: may advance Git, prepare missing files and pull images.' }}
+          - >-
+            {{ 'Confirmation disabled.' if assume_yes | default(false) | bool and not ansible_check_mode
+               else 'Compose up may start, create or recreate containers.' }}
 
     - name: Print the order, and what is left alone
       ansible.builtin.debug:

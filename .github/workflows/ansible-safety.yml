@@ -4,6 +4,7 @@ on:
     paths:
       - 'ansible/**'
       - 'sim/test-ansible-safety.py'
+      - 'sim/test-compose-plays.py'
       - '.github/workflows/ansible-safety.yml'
   workflow_dispatch:
 
@@ -20,3 +21,5 @@ jobs:
           persist-credentials: false
       - run: pipx install ansible-core
       - run: python3 sim/test-ansible-safety.py -v
+      - run: ansible-galaxy collection install -r ansible/requirements.yml
+      - run: python3 sim/test-compose-plays.py -v

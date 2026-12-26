@@ -1,10 +1,11 @@
 ---
-# NOT A PLAYBOOK YOU RUN — server-deploy-compose.yml includes this once per deployment, with
-# `dep` set to {host, name}. Its header says what the whole run does; this file is one
-# deployment's turn: refuse, plan, ask, do, check. Every host task is delegated, because the
-# calling play is on the control node (it has to be, to ask a question in a terminal), and a
-# delegated task reads `ansible_*` connection variables from the target but NOT its other
-# group variables, which is why `infra_checkout` is taken from hostvars below.
+# The controller iterates over {host, name} pairs and delegates host operations.
+- name: Check backing storage before syncing or preparing the deployment
+  ansible.builtin.import_role:
+    name: compose_deployment
+    tasks_from: storage
+  vars:
+    compose_deployment_item: "{{ dep }}"
 
 - name: Verify the reviewed checkout, fast-forwarding only on a real run
   ansible.builtin.include_role:
@@ -18,13 +19,8 @@
       {{ [((control_checkout ~ '/deployments/' ~ dep.name) | realpath | relpath(control_checkout)) ~ '/'] }}
     host_checkout_commit: "{{ host_checkout_review.stdout | trim }}"
 
-# ── what must be true first ──────────────────────────────────────────────────
-# COMPOSE 5.5.0 OR NEWER, because `one` and `zero` are on the containerd image store, where a
-# rebuild moves the tag and the daemon drops the image record its running container was
-# created from. Compose before 5.5.0 then fails `compose images` for the whole project
-# (docker/compose#14014), and the module runs that after every `up` and every plan, so the
-# deploy stops at the plan with "No such image: sha256:…" (dev on zero, 2026-10-27, on
-# 5.1.4). The CLI only, so no root and no daemon: it is read before anything is built.
+# Older Compose fails `compose images` after containerd drops an old image
+# record (docker/compose#14014). The module runs that even during a preview.
 - name: Read the Compose version on {{ dep.host }}
   ansible.builtin.command:
     cmd: docker compose version --short
@@ -66,14 +62,8 @@
          | regex_findall('[$][{]([A-Za-z0-9_]+):[?]') | unique | list }}
 
 - name: Read the one-shot containers of {{ dep.name }}
-  # A service another service waits on with `condition: service_completed_successfully` is
-  # meant to run once and exit 0 (dev's `policy` was one until 2026-11-06),
-  # so after `up` it reads `Exited (0)`, and every `up` starts it again by design. The plan and
-  # the all-up check below allow exactly that for exactly these, and nothing else: a dev
-  # container also has `restart: "no"`, and one of those exiting is the failure the check is
-  # for. So the key is the declaration that says a service is waited on to complete, not the
-  # restart policy. files/compose-oneshots.py says why it asks the daemon and not the file.
-  # Under --check too: it reads, and the plan needs it.
+  # Only service_completed_successfully dependencies may exit successfully.
+  # restart: "no" also occurs on long-running services and cannot identify them.
   ansible.builtin.script:
     cmd: files/compose-oneshots.py
     chdir: "{{ dep_dir }}"
@@ -190,11 +180,8 @@
       # sets none is refreshed, which for a pinned digest already present is a registry check
       # and no download. ignore_buildable leaves an image with a build: section to `up`.
       #
-      # GENTLY, because Immich's v3.3.5 pull, server and machine learning at once, put zero's
-      # load at 11.2 and dropped this run's ssh session (2026-10-25). COMPOSE_PARALLEL_LIMIT=1
-      # pulls one image at a time (cmd/compose/compose.go, resolveMaxConcurrency). async runs
-      # the pull detached on the host and polls it over short connections, so a dropped
-      # session no longer cancels it: the pull finishes, and a re-run finds the images there.
+      # Parallel pulls can overload zero and drop SSH. Pull one image at a
+      # time and poll a detached job so the download survives a disconnect.
       # The budget is generous on purpose: the task returns when the pull ends, and a pull
       # killed at the limit loses every layer it had not finished an image with. A re-run
       # while a detached pull is still going starts a second one beside it; the daemon shares
@@ -262,10 +249,7 @@
       # module's to change, and the whole entry is the fallback so a plan is never blanks.
       # With an image Compose cannot plan past, the plan is that image, and `up` recreates
       # every container using it; others change only if their own config did.
-      # A one-shot (dep_oneshot) "Starting" is every `up` running it again, not a change, so
-      # it is left out too; its "Creating", and anything else about it, stays. What changed is
-      # then read from the lines that are left, not from the module's own flag, which counts
-      # that start (dev, 2026-10-28: a second run planned only `dev-policy: Starting` and asked).
+      # Ignore a one-shot's routine start, but retain creation and other changes.
       ansible.builtin.set_fact:
         dep_plan_lines: >-
           {% if dep_unplannable | length > 0 %}{{ ['the host lacks ' ~ (dep_unplannable | join(', '))
@@ -388,10 +372,7 @@
       when: dep_go | bool and dep_oneshot | length > 0
 
     - name: "If going ahead: note what is not up in {{ dep.name }}"
-      # Each line is `<container> <status>`. Up is up; a one-shot (dep_oneshot) that reads
-      # `Exited (0)` AND finished at a different time than before `up` has done its one job
-      # (dev-policy, 2026-10-28: a finished deploy reported as failed on it, twice). Any other
-      # exit, a one-shot's non-zero one, and a one-shot `up` did not run are not up.
+      # A one-shot must exit 0 with a new finish time to prove it ran this time.
       ansible.builtin.set_fact:
         dep_not_up: >-
           {% set out = dep_status.stdout_lines | default([]) | reject('search', ' Up ') | reject('match', dep_oneshot_done_re) | list %}{% for i in range(dep_oneshot | length) %}{% if (dep_oneshot_fin_before.results[i].stdout | default('')) == (dep_oneshot_fin_after.results[i].stdout | default('')) %}{% set _ = out.append(dep_oneshot[i] ~ ' did not run in this up') %}{% endif %}{% endfor %}{{ out }}

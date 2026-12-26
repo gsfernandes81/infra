@@ -1,78 +1,9 @@
 ---
-# GIVE A COMPOSE DEPLOYMENT ITS OWN TUNNEL — for a cloudflared SIDECAR in the deployment,
-# not a rule in the host's tunnel. Run from the control node:
-#
-#     cd ansible
-#     ansible-playbook playbooks/server-create-deployment-tunnel.yml -e deployment=calibre-web --check -K
-#     ansible-playbook playbooks/server-create-deployment-tunnel.yml -e deployment=calibre-web -K
-#
-# NO --limit / -l. The host is found by the first play, on localhost, from the
-# deployment's symlink; `-l one` would skip that play, leave nothing to run on, and exit 0
-# having done nothing — on a phone screen, indistinguishable from a clean no-op.
-#
-# -K because the tunnel credentials file belongs to uid 65532, the user
-# cloudflare/cloudflared runs as, so reading and writing it needs root — even under
-# --check, where the read of an existing file is what tells the play whether the tunnel
-# already exists. The Cloudflare API token comes from ~/.config/cloudflare/api-token as for
-# every play that talks to it.
-#
-# NOTHING IS STARTED. Like every play here, this provisions and stops; the deployment comes
-# up by hand afterwards. And it is ORDERED SO THE DEPLOYMENT CANNOT START EARLY: the two
-# .env lines the sidecar needs are written LAST, after the probe has proved the login is
-# in front of the hostname. Until then compose refuses on ${TUNNEL_ID:?}, so a run that
-# dies half way leaves a deployment that will not start — never one that starts with
-# nothing in front of it.
-#
-# ── what it reads, and where it is derived from ──────────────────────────────
-#   deployments/<name>/edge.yml         access: browser | none, and optional bypass_path,
-#                                       request_headers and subdomain
-#   deployments/<name>/cloudflared.yml  the tracked ingress; checked, never written
-#   hosts/<host>/<name>                 the symlink placing the deployment on a host. The
-#                                       host is READ FROM IT — exactly one must exist — so
-#                                       there is no -e target to disagree with it.
-#   group_vars/all.yml dns_zone         the hostname is <name>.<dns_zone>, never written
-#                                       beside the deployment name. The one exception is
-#                                       edge.yml's `subdomain:`, for a public name in
-#                                       use before its deployment had a tunnel (bookit,
-#                                       for send2ereader). It replaces <name> only; the
-#                                       zone is still appended here.
-#
-# ── the host's checkout ──────────────────────────────────────────────────────
-#   Real runs fast-forward main. Before --check, use server-sync-checkout.yml with
-#   --limit if behind. The host must be on exactly this control
-#   node's commit, with no uncommitted changes under deployments/<name>/ on either side —
-#   server-install-system-files.yml's design (its header, "WHERE THE BYTES COME FROM").
-#   You still pull here, on the control node: that checkout is the one you reviewed.
-#
-# ── what it makes ────────────────────────────────────────────────────────────
-#   1. a locally-managed tunnel, named <name>        } cloudflare/tunnel, shared with
-#   2. a proxied CNAME <name>.<dns_zone>             } _dev-container-tunnel.yml
-#   3. credentials at ~/.<name>-secrets/tunnel.json on the host, 65532:65532 0600
-#   4. ONLY for `access: browser` (cloudflare/access_app, once per application): an Access
-#      application on the hostname admitting the addresses in
-#      ~/.config/cloudflare/access-emails, and, with a bypass_path, a second application on
-#      that path that lets everyone through — for a client that cannot log in (the Kobo).
-#      Access path matching is by prefix and the most specific application wins, so the
-#      probe proves `/` still asks for a login after the bypass exists.
-#      `access: none` makes no Access objects — for a deployment whose clients cannot pass
-#      Access and which has its own auth (garmin-mcp, behind claude.ai's connector).
-#   4b. ONLY when edge.yml names `request_headers`: one Request Header Transform Rule setting
-#      them on requests to the hostname — added or patched by its own `ref`, never by
-#      replacing the zone's list. Calibre-Web needs `X-Scheme: https`; its edge.yml says why.
-#   5. TUNNEL_ID and TUNNEL_CREDENTIALS in the deployment's .env on the host.
-#
-# EDGE.YML IS THE WHOLE TRUTH about this hostname's Access objects, and this play only
-# adds. So an application on the hostname that edge.yml does not ask for — left over after
-# a bypass_path was dropped, or `browser` became `none` — stops the run instead of staying
-# live behind a green recap. Deleting Access in front of something is a person's call.
-#
-# Re-running is the intended way to finish after a partial failure, and a converged run
-# writes no Access application or policy: cloudflare/access_app writes each only where it
-# differs from what that file sets, and reads the policies back on every run (its header
-# says why).
-#
-# Each deployment gets its own tunnel, never the host's: two connectors on one tunnel split
-# requests at random.
+# Provision the sidecar tunnel for one placed deployment. No --limit.
+# Preview with -e deployment=calibre-web --check -K. A real run can sync Git,
+# change Cloudflare, write credentials and update .env without a prompt.
+# Write .env last: a new sidecar must not start before the Access checks pass.
+# Use server-bring-up-deployment.yml to follow this with Compose deployment.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: _assert-inventory.yml
@@ -82,9 +13,6 @@
 - name: Check {{ deployment }} and find the host it runs on
   hosts: localhost
   gather_facts: false
-  vars:
-    # realpath, not the bare `/../..`: `find` counts depth against the path as given, so
-    # an un-normalised root silently widens `depth` below by the two `..` it carries.
   tasks:
     # Every success_msg below reads only what is already proven to exist. Ansible renders
     # success_msg BEFORE it evaluates `that`, so a success message that reads the value
@@ -93,10 +21,14 @@
       ansible.builtin.assert:
         that:
           - deployment is defined
+          - ansible_limit is not defined
+          - target is not defined and services is not defined and start is not defined
+          - only is not defined and host is not defined
           - deployment is match('^[a-z0-9][a-z0-9-]*$')
         fail_msg: >-
           Say which deployment: -e deployment=<name>, a directory under deployments/ that has an
           edge.yml. Lower case, digits and hyphens — it becomes a hostname.
+          Omit --limit, host, only, target, services and start.
         success_msg: "deployment {{ deployment | default('?') }}"
 
     - name: Find edge.yml, cloudflared.yml and compose.yaml
@@ -195,7 +127,6 @@
           {{ deployment_hostname }}, and the http_status:404 catch-all last.
         success_msg: "cloudflared.yml routes {{ deployment_hostname }}"
 
-    # ── the review anchor — server-install-system-files.yml's design, 2026-08-24 ──
     # The control node's HEAD is what was reviewed; the host's checkout is the delivery
     # vehicle, pulled by the next play and then REQUIRED to be on exactly this commit.
     - name: Check this checkout's {{ deployment }} files are committed

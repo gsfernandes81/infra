@@ -1,0 +1,24 @@
+---
+argument_specs:
+  discover:
+    short_description: Populate compose_deployment_known and compose_deployment_candidates on localhost
+  lifecycle:
+    short_description: Start or stop existing containers in a validated selection
+    options:
+      compose_deployment_action:
+        type: str
+        required: true
+        choices: [start, stop]
+  storage:
+    short_description: Require the backing mounts for one deployment
+    options:
+      compose_deployment_item:
+        type: dict
+        required: true
+        options:
+          name: {type: str, required: true}
+          host: {type: str, required: true}
+  immich:
+    short_description: Start existing Immich containers in order after checking storage
+    options:
+      compose_deployment_immich_host: {type: str, required: true}

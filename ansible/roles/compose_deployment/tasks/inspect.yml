@@ -1,0 +1,159 @@
+---
+- name: Read the containers of each deployment
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'compose', 'ps', '-a', '--format', sd_format] }}"
+    chdir: "{{ hostvars[item.host].infra_checkout }}/deployments/{{ item.name }}"
+  loop: "{{ sd_run }}"
+  loop_control:
+    label: "{{ item.host }}/{{ item.name }}"
+  register: sd_before
+  changed_when: false
+  check_mode: false
+  become: true
+  delegate_to: "{{ item.host }}"
+
+- name: Read the one-shots of each deployment
+  # Completed one-shots must stay exited even when other services need starting.
+  ansible.builtin.script:
+    cmd: "{{ playbook_dir }}/files/compose-oneshots.py"
+    chdir: "{{ hostvars[item.host].infra_checkout }}/deployments/{{ item.name }}"
+    executable: /usr/bin/python3
+  loop: "{{ sd_run }}"
+  loop_control:
+    label: "{{ item.host }}/{{ item.name }}"
+  register: sd_oneshots
+  changed_when: false
+  check_mode: false
+  become: true
+  delegate_to: "{{ item.host }}"
+  when: sd_start
+
+- name: Note each container and its state
+  ansible.builtin.set_fact:
+    sd_rows: >-
+      {%- set out = [] -%}
+      {%- for result in sd_before.results -%}
+        {%- for line in result.stdout_lines -%}
+          {%- set f = line.split(' ', 4) -%}
+          {%- if not sd_services or f[0] in sd_services -%}
+            {%- set _ = out.append({'host': result.item.host, 'dep': result.item.name,
+                  'service': f[0], 'name': f[1], 'id': f[2], 'state': f[3], 'status': f[4] | default('')}) -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+    sd_empty: >-
+      {{ sd_before.results | rejectattr('stdout_lines') | map(attribute='item') | list }}
+    sd_oneshot: >-
+      {%- set out = [] -%}
+      {%- for result in sd_oneshots.results | default([]) -%}
+        {%- for name in result.stdout_lines | default([]) | map('trim') | select -%}
+          {%- set _ = out.append(result.item.host ~ '/' ~ result.item.name ~ '/' ~ name) -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: Require an existing container for every requested service
+  ansible.builtin.assert:
+    that: sd_missing | length == 0
+    fail_msg: "Unknown or missing services: {{ sd_missing | join(', ') }}. Check deployment and services."
+  vars:
+    sd_missing: "{{ sd_services | difference(sd_rows | map(attribute='service') | list) }}"
+
+- name: Note the containers this run would change
+  ansible.builtin.set_fact:
+    sd_todo: >-
+      {%- set out = [] -%}
+      {%- for row in sd_rows if row.state in sd_from_states -%}
+        {%- if (row.host ~ '/' ~ row.dep ~ '/' ~ row.name) not in sd_oneshot -%}
+          {%- set _ = out.append(row) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ out }}
+
+- name: "If starting: check every deployment has containers"
+  # `compose start` cannot create a container. One that is missing was never brought up,
+  # or was taken `down`, and making it again is a redeploy, which reads the config.
+  ansible.builtin.assert:
+    that: sd_empty | length == 0
+    fail_msg: >-
+      No containers to start for
+      {{ sd_empty | map(attribute='host') | zip(sd_empty | map(attribute='name')) | map('join', '/') | join(', ') }}.
+      Creating them is a redeploy: server-deploy-compose.yml -e deployment=<name> -K.
+      Nothing has been started.
+    success_msg: every deployment has its containers
+  when: sd_start
+
+- name: Read active service names without exposing interpolated configuration
+  ansible.builtin.command:
+    argv: [docker, compose, config, --services]
+    chdir: "{{ hostvars[item.host].infra_checkout }}/deployments/{{ item.name }}"
+  loop: "{{ sd_run }}"
+  register: sd_expected
+  changed_when: false
+  check_mode: false
+  become: true
+  delegate_to: "{{ item.host }}"
+  when: sd_start and not sd_services
+
+- name: Refuse a partial start when a configured service has no container
+  ansible.builtin.assert:
+    that: sd_missing | length == 0
+    fail_msg: >-
+      Missing containers for {{ item.item.name }}: {{ sd_missing | join(', ') }}.
+      Investigate before using server-deploy-compose.yml to create them.
+    quiet: true
+  vars:
+    sd_missing: >-
+      {{ item.stdout_lines | difference(sd_rows | selectattr('dep', 'eq', item.item.name)
+         | map(attribute='service') | list) }}
+  loop: "{{ sd_expected.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: sd_start and not sd_services
+
+- name: Read every running container on {{ sd_hosts | join(', ') }}
+  ansible.builtin.command:
+    argv: [docker, ps, --format, "{% raw %}{{.ID}} {{.Names}}{% endraw %}"]
+  loop: "{{ sd_hosts }}"
+  register: sd_running
+  changed_when: false
+  check_mode: false
+  become: true
+  delegate_to: "{{ item }}"
+  when: not sd_start
+
+- name: Note what this run would leave running
+  # Compared on the first 12 characters, the short id `docker ps` prints, so a compose
+  # that printed the full id would still match.
+  ansible.builtin.set_fact:
+    sd_others: >-
+      {%- set ids = sd_rows | map(attribute='id') | map('truncate', 12, true, '') | list -%}
+      {%- set out = [] -%}
+      {%- for result in sd_running.results -%}
+        {%- for line in result.stdout_lines if line.split(' ')[0][:12] not in ids -%}
+          {%- set _ = out.append(result.item ~ ': ' ~ line.split(' ', 1)[1]) -%}
+        {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+  when: not sd_start
+
+- name: Print what would {{ sd_verb }}
+  ansible.builtin.debug:
+    msg: >-
+      {%- set out = ['Would ' ~ sd_verb ~ ':'] -%}
+      {%- for row in sd_todo -%}
+        {%- set _ = out.append(row.host ~ '/' ~ row.dep ~ ' ' ~ row.name ~ ' (' ~ row.id ~ '), ' ~ row.state) -%}
+      {%- else -%}
+        {%- set _ = out.append('Nothing to ' ~ sd_verb) -%}
+      {%- endfor -%}
+      {%- for other in sd_others | default([]) -%}
+        {%- set _ = out.append('Left running: ' ~ other) -%}
+      {%- endfor -%}
+      {%- for empty in sd_empty -%}
+        {%- set _ = out.append('No containers: ' ~ empty.host ~ '/' ~ empty.name) -%}
+      {%- endfor -%}
+      {%- for name in sd_oneshot -%}
+        {%- set _ = out.append('Skipping one-shot: ' ~ name) -%}
+      {%- endfor -%}
+      {{ out }}

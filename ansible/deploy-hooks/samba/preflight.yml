@@ -1,6 +1,6 @@
 ---
 # samba's check before the .env check and the plan, included by
-# playbooks/_deploy-compose-one.yml (the contract: server-deploy-compose.yml's header).
+# playbooks/_deploy-compose-one.yml (the contract: ansible/README.md).
 # It writes nothing, so it runs the same under --check.
 #
 # /media/backup/samba is a btrfs subvolume. Docker makes a missing bind-mount source as a

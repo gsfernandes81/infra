@@ -1,0 +1,26 @@
+---
+# A bare mount directory can accept writes on the root filesystem.
+- name: Check backing filesystems for {{ compose_deployment_item.name }}
+  ansible.builtin.command:
+    argv: [mountpoint, -q, "{{ required_mount }}"]
+  delegate_to: "{{ compose_deployment_item.host }}"
+  check_mode: false
+  changed_when: false
+  failed_when: false
+  register: compose_deployment_mount_check
+  loop: "{{ compose_deployment_mounts.get(compose_deployment_item.name, []) }}"
+  loop_control:
+    loop_var: required_mount
+
+- name: Require mounted storage before starting containers
+  ansible.builtin.assert:
+    that: mount_result.rc == 0
+    fail_msg: >-
+      Cannot verify {{ mount_result.required_mount }} is mounted on {{ compose_deployment_item.host }}.
+      Check the filesystem and unlock encrypted storage with server-unlock-arrays.yml
+      --limit {{ compose_deployment_item.host }} -K before retrying.
+    quiet: true
+  loop: "{{ compose_deployment_mount_check.results }}"
+  loop_control:
+    loop_var: mount_result
+    label: "{{ mount_result.required_mount }}"

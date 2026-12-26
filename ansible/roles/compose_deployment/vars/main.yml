@@ -1,0 +1,16 @@
+---
+# Space-separated, Status last because it is the only field with spaces in it.
+sd_format: "{% raw %}{{.Service}} {{.Name}} {{.ID}} {{.State}} {{.Status}}{% endraw %}"
+sd_verb: "{{ compose_deployment_action }}"
+sd_start: "{{ compose_deployment_action == 'start' }}"
+# What `compose stop` acts on, and what `compose start` acts on.
+sd_from_states: "{{ ['exited', 'created'] if sd_start else ['running', 'restarting', 'paused'] }}"
+sd_to_state: "{{ 'running' if sd_start else 'exited' }}"
+sd_hosts: "{{ sd_run | map(attribute='host') | unique | list }}"
+sd_todo_deps: "{{ sd_run | selectattr('name', 'in', sd_todo | map(attribute='dep') | list) | list }}"
+compose_deployment_mounts:
+  immich: [/media/immich]
+  syncthing: [/media/syncthing]
+  syncthing-three: [/media/backup]
+  samba: [/media/backup]
+  torrents: [/media/torrents, /media/torrents-config, /media/syncthing-config]

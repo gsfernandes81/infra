@@ -1,0 +1,54 @@
+---
+- name: Start existing Immich containers and wait for each dependency
+  become: true
+  delegate_to: "{{ compose_deployment_immich_host }}"
+  vars:
+    immich_containers: [immich_redis, immich_postgres, immich_machine_learning, immich_server]
+  block:
+    - name: Read each container's state
+      ansible.builtin.command:
+        argv: [docker, inspect, --format, "{{ '{{.State.Status}}' }}", "{{ item }}"]
+      register: immich_before
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      loop: "{{ immich_containers }}"
+
+    - name: Check each container exists
+      ansible.builtin.assert:
+        that: item.rc == 0
+        fail_msg: >-
+          {{ item.item }} does not exist on {{ compose_deployment_immich_host }}, and this play only
+          starts containers: bringing Immich up is server-deploy-compose.yml.
+        success_msg: found
+        quiet: true
+      loop: "{{ immich_before.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Print what would be started
+      ansible.builtin.debug:
+        msg: "{{ immich_before.results | map(attribute='stdout') | zip(immich_containers) | map('reverse') | map('join', ': ') | list }}"
+      when: ansible_check_mode
+
+    - name: Start each container and wait for it
+      ansible.builtin.include_tasks: immich_one.yml
+      loop: "{{ immich_before.results }}"
+      loop_control:
+        loop_var: immich_container
+        label: "{{ immich_container.item }}"
+      vars:
+        immich_name: "{{ immich_container.item }}"
+      when: not ansible_check_mode
+
+    - name: Read each container's state again
+      ansible.builtin.command:
+        argv: [docker, ps, --all, --filter, name=immich_, --format, "{{ '{{.Names}}: {{.Status}}' }}"]
+      register: immich_after
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Print the containers
+      ansible.builtin.debug:
+        msg: "{{ immich_after.stdout_lines }}"
+      when: not ansible_check_mode

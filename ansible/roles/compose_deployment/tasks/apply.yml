@@ -1,0 +1,61 @@
+---
+- name: "If going ahead: {{ sd_verb }} each deployment"
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'compose', sd_verb] + sd_selected }}"
+    chdir: "{{ hostvars[item.host].infra_checkout }}/deployments/{{ item.name }}"
+  vars:
+    sd_selected: >-
+      {{ sd_todo | selectattr('host', 'eq', item.host)
+         | selectattr('dep', 'eq', item.name) | map(attribute='service') | unique | list }}
+  loop: "{{ sd_todo_deps }}"
+  become: true
+  delegate_to: "{{ item.host }}"
+  when:
+    - sd_go | bool
+    - not (sd_start and item.name == 'immich')
+
+- name: Start Immich in dependency order
+  ansible.builtin.include_tasks: immich.yml
+  vars:
+    compose_deployment_immich_host: "{{ sd_immich_dep.host }}"
+  loop: "{{ sd_todo_deps }}"
+  loop_control:
+    loop_var: sd_immich_dep
+  when: sd_go and sd_start and sd_immich_dep.name == 'immich'
+
+- name: "If going ahead: read the containers again"
+  # A start waits for healthchecks: `starting` has not answered yet, and `restarting`
+  # is a crash loop. A stop is done when `compose stop` returns.
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'compose', 'ps', '-a', '--format', sd_format] + sd_services }}"
+    chdir: "{{ hostvars[item.host].infra_checkout }}/deployments/{{ item.name }}"
+  loop: "{{ sd_run }}"
+  loop_control:
+    label: "{{ item.host }}/{{ item.name }}"
+  register: sd_after
+  until: not sd_start or sd_after.stdout is not search('starting|restarting')
+  retries: 20
+  delay: 15
+  changed_when: false
+  become: true
+  delegate_to: "{{ item.host }}"
+  when: sd_go | bool
+
+- name: Verify identity, state and health of each selected container
+  ansible.builtin.assert:
+    that:
+      - current | length == 1
+      - current[0].split(' ', 4)[3] == sd_to_state
+      - not sd_start or 'unhealthy' not in current[0]
+    fail_msg: >-
+      {{ item.name }} ({{ item.id }}) missing, recreated or not {{ sd_to_state }}:
+      {{ current }}. Inspect the deployment logs before retrying.
+    success_msg: "{{ item.host }}/{{ item.dep }} {{ item.name }} ({{ item.id }}): {{ sd_to_state }}"
+  vars:
+    current: >-
+      {{ sd_after.results | map(attribute='stdout_lines') | flatten
+         | select('match', '^[^ ]+ [^ ]+ ' ~ (item.id | regex_escape) ~ ' ') | list }}
+  loop: "{{ sd_todo }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: sd_go
