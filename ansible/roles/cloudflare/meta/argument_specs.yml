@@ -1,9 +1,7 @@
 ---
 argument_specs:
-  api_token:
-    short_description: Verify the private controller token and set cf_token
-  access_emails:
-    short_description: Load cf_access_emails from the private controller allowlist
+  # api_token and access_emails take no arguments. An empty spec would add
+  # an always-tagged task to client plays even when --tags ssh skips Access.
   tunnel:
     short_description: Reconcile a locally managed tunnel, its credentials and DNS
     options:
