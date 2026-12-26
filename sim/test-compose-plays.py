@@ -103,6 +103,29 @@ class Compose(unittest.TestCase):
         for tool, body in {
             "mountpoint": 'test -e "$ROOT/mounted"',
             "docker": r'''
+if [ -e "$ROOT/deploy" ]; then
+  case " $* " in
+    *" compose version --short "*) echo 5.6.1 ;;
+    *" compose version "*) echo '{"version":"5.6.1"}' ;;
+    *" version "*) echo '{"Server":{"ApiVersion":"1.47"}}' ;;
+    *" config --images "*) echo books ;;
+    *" image inspect "*) echo present ;;
+    *" config "*) echo '{"services":{}}' ;;
+    *" up "*)
+      echo '{"id":"Container books-web","status":"working","text":"Recreate"}' >&2
+      case "$*" in *--dry-run*) ;; *) echo up >> "$ROOT/writes" ;; esac ;;
+    *" images "*) echo '[]' ;;
+    *" ps "*"--format json "*)
+      id=old
+      grep -q '^up$' "$ROOT/writes" && id=new
+      echo "{\"Name\":\"books-web\",\"ID\":\"$id\"}"
+      echo '{"Name":"books-db","ID":"same"}' ;;
+    *" ps "*"--no-trunc "*"{{.ID}}"*) printf 'old\nsame\n' ;;
+    *" ps "*"{{.Status}}"*) printf 'books-web Up 1 minute\nbooks-db Up 1 minute\n' ;;
+    *) echo "unexpected $*" >&2; exit 1 ;;
+  esac
+  exit 0
+fi
 case "$1 $2" in
   "compose ps")
     test ! -e "$ROOT/empty" || exit 0
@@ -208,6 +231,14 @@ esac
         (self.root / "replace").touch()
         self.play("start", deployment="books", assume_yes=True,
                   failure="missing, recreated", expected_write="compose start web\n")
+
+    def test_deploy_reports_module_containers(self):
+        self.git("branch", "-M", "main")
+        self.git("remote", "add", "origin", str(self.root))
+        (self.root / "deploy").touch()
+        output = self.play("deploy", deployment="books", assume_yes=True)
+        self.assertEqual(self.log.read_text(), "up\n", output)
+        self.assertIn("recreated ['books-web']; unchanged ['books-db']", " ".join(output.split()))
 
     def test_deploy_scope(self):
         self.play("deploy", deployment="books", services="web", failure="Omit --limit")
