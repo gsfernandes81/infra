@@ -1,30 +1,6 @@
 ---
-# THE CLOUDFLARE API TOKEN, read and verified — a TASKS file, imported by every play that
-# talks to Cloudflare (the four server-*-tunnel plays and the client play):
-#
-#     - ansible.builtin.import_tasks: _cf-api-token.yml
-#
-# Underscore-prefixed like _assert-inventory.yml: not a thing you run. It leaves ONE fact,
-# `cf_token`, for the importing play's Authorization headers, and stops the play on every
-# other outcome. One copy, because the previous arrangement — three prompts, each
-# describing a different permission list, checked against nothing — is what drift between
-# copies looks like.
-#
-# WHERE THE TOKEN COMES FROM: the file group_vars/all.yml names, ~/.config/cloudflare/
-# api-token on the machine running the play, mode 600. Never the command line, never a
-# prompt: `-e cf_api_token=` is refused below, and a prompt is a paste. When the file is
-# missing the play prints cf_api_token_howto — also in all.yml, the one copy of the
-# minting steps — and stops.
-#
-# WHY THE FACT IS `cf_token` AND NOT `cf_api_token`. A fact set on localhost survives into
-# every later play of the same run, and client-home-ssh-config.yml imports the client half
-# once per container. Had the file been read into the name the guard checks, the second
-# container's guard would have refused the first container's read as a secret typed on
-# the command line. Found by the 2026-10-04 review before it ran anywhere.
-#
-# `run_once` and `delegate_to: localhost` because the importing play may be targeting a
-# Pi: the file is on the control node, and one host's read is every host's read.
-
+# Read and verify the controller token once. Keep cf_token distinct from the
+# refused cf_api_token input: clients can import this role for several containers.
 - name: Check no API token was passed on the command line
   # `-e cf_api_token=` is the highest-precedence source there is and would silently beat
   # the file, after the value had already been through your shell.

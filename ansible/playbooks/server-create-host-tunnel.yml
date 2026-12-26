@@ -1,14 +1,6 @@
 ---
-# CREATE A HOST'S OWN TUNNEL, for a host that has none: `three`, first, at the November 2026
-# visit. One host per run:
-#
-#     cd ansible
-#     ansible-playbook playbooks/server-create-host-tunnel.yml -e target=three -K --check
-#     ansible-playbook playbooks/server-create-host-tunnel.yml -e target=three -K
-#
-# This makes a host's first tunnel, by the same shared tasks the dev workspace and the
-# deployment sidecars use (_cf-tunnel.yml), so a new host's tunnel is made the way every
-# other new tunnel on this fleet is.
+# Provision the first tunnel on a new host. Use -e target=<host> --check -K,
+# then omit --check to apply. Hosts with a tracked tunnel config are refused.
 #
 # WHAT IT MAKES: a locally-managed tunnel named for the host, its credentials at
 # /etc/cloudflared/<host>.json (root, 0600), and the proxied CNAME ssh-<host>.<dns_zone>.
@@ -31,7 +23,7 @@
 #
 # -K IS REQUIRED: the credentials are written as root, and ansible.cfg asks for no sudo
 # password unless told to. The API token is read from cf_api_token_file
-# (group_vars/all.yml), never passed as a variable (_cf-api-token.yml says why).
+# (group_vars/all.yml), never passed as a variable (cloudflare/api_token says why).
 #
 # The host must be in the inventory's [fleet] group, reachable by the alias or the
 # ansible_host it is given there. Before its tunnel exists, that is its LAN address.
@@ -114,7 +106,9 @@
         success_msg: "{{ inventory_hostname }} has no tracked tunnel config"
 
     - name: Read and check the Cloudflare API token
-      ansible.builtin.import_tasks: _cf-api-token.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: api_token
 
     - name: Create /etc/cloudflared on {{ inventory_hostname }}
       ansible.builtin.file:
@@ -124,7 +118,9 @@
       become: true
 
     - name: Create the tunnel and its DNS record
-      ansible.builtin.import_tasks: _cf-tunnel.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: tunnel
       vars:
         cf_creds_path: "/etc/cloudflared/{{ inventory_hostname }}.json"
         cf_creds_become: true

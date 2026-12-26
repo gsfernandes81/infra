@@ -45,10 +45,10 @@
 #   You still pull here, on the control node: that checkout is the one you reviewed.
 #
 # ── what it makes ────────────────────────────────────────────────────────────
-#   1. a locally-managed tunnel, named <name>        } _cf-tunnel.yml, shared with
+#   1. a locally-managed tunnel, named <name>        } cloudflare/tunnel, shared with
 #   2. a proxied CNAME <name>.<dns_zone>             } _dev-container-tunnel.yml
 #   3. credentials at ~/.<name>-secrets/tunnel.json on the host, 65532:65532 0600
-#   4. ONLY for `access: browser` (_cf-access-app.yml, once per application): an Access
+#   4. ONLY for `access: browser` (cloudflare/access_app, once per application): an Access
 #      application on the hostname admitting the addresses in
 #      ~/.config/cloudflare/access-emails, and, with a bypass_path, a second application on
 #      that path that lets everyone through — for a client that cannot log in (the Kobo).
@@ -67,7 +67,7 @@
 # live behind a green recap. Deleting Access in front of something is a person's call.
 #
 # Re-running is the intended way to finish after a partial failure, and a converged run
-# writes no Access application or policy: _cf-access-app.yml writes each only where it
+# writes no Access application or policy: cloudflare/access_app writes each only where it
 # differs from what that file sets, and reads the policies back on every run (its header
 # says why).
 #
@@ -255,11 +255,14 @@
   tasks:
     # ── before anything is made: every input this run will need ─────────────
     - name: Read and check the Cloudflare API token
-      ansible.builtin.import_tasks: _cf-api-token.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: api_token
 
     - name: "Access login: read the allowed-emails list"
-      # _cf-access-emails.yml since 2026-11-18, shared with server-create-browser-login.yml.
-      ansible.builtin.import_tasks: _cf-access-emails.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: access_emails
       when: deployment_edge.access == 'browser'
 
     - name: Read the ssh user's home directory on {{ inventory_hostname }}
@@ -311,7 +314,9 @@
 
     # ── 0–2  the zone and account, the tunnel, the DNS record ──────────────
     - name: Create the {{ deployment }} tunnel and its DNS record
-      ansible.builtin.import_tasks: _cf-tunnel.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: tunnel
       vars:
         cf_creds_path: "{{ ansible_facts['user_dir'] }}/.{{ deployment }}-secrets/tunnel.json"
         cf_creds_become: true
@@ -384,7 +389,9 @@
 
     # ── 4  the Access login, for `access: browser` only ─────────────────────
     - name: "Access login: write the application and policy"
-      ansible.builtin.import_tasks: _cf-access-app.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: access_app
       vars:
         acc_name: "{{ cf_login_app_name }}"
         acc_domain: "{{ deployment_hostname }}"
@@ -404,7 +411,9 @@
       # Kobo cannot answer. What guards the path then is the deployment's own token in the
       # URL — which is why the path is all this covers, and why the probe checks `/`
       # afterwards.
-      ansible.builtin.import_tasks: _cf-access-app.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: access_app
       vars:
         acc_name: "{{ cf_bypass_app_name }}"
         acc_domain: "{{ cf_bypass_domain }}"

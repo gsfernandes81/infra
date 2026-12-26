@@ -355,7 +355,9 @@
     # one cannot mint, so it stops here — the fleet half has already written its blocks,
     # and --tags ssh writes the dev blocks without touching tokens at all.
     - name: "New token only: read the Cloudflare API token"
-      ansible.builtin.import_tasks: _cf-api-token.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: api_token
       tags: [access]
       when: minting | bool
 

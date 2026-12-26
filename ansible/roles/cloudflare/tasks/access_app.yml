@@ -1,15 +1,5 @@
 ---
-# TASKS, NOT A PLAY — one Access application and its one policy, imported once per
-# application by server-create-deployment-tunnel.yml: the login on a deployment's
-# hostname, then the no-login application on its bypass path; and by
-# server-create-browser-login.yml, for the login on a browser hostname on a host's own
-# tunnel. Written once so a fix lands once.
-#
-# READ, COMPARE, WRITE ONLY WHAT DIFFERS. The application and its policy are each read and
-# compared with what this file sets, and written only when a field it sets differs, so a
-# converged run writes nothing and reports nothing changed. Until 2026-11-19 both were PUT
-# on every run and always reported changed.
-#
+# Reconcile one Access application and its single policy.
 # The compare is a SUBSET compare: only the fields below, never the whole object, because
 # Cloudflare adds its own ids, timestamps and defaults to what it returns. It is exact on
 # every field it covers, and normalises only where the two forms mean the same thing:
@@ -55,7 +45,7 @@
 # is proved, not inferred. That read-back also runs the policy compare again.
 #
 # ── what the importer sets ───────────────────────────────────────────────────
-#   cf_api, cf_account_id, cf_token, cf_unknown_id    from the play and _cf-tunnel.yml
+#   cf_api, cf_account_id, cf_token, cf_unknown_id    from the play and cloudflare/tunnel
 #   acc_name           the application's name
 #   acc_domain         hostname, or hostname + path
 #   acc_existing       the application if it already exists ({} if not) — found by the
@@ -266,7 +256,7 @@
       ~ ': Cloudflare holds ' ~ (acc_app_wrong | map(attribute='got') | list)
       ~ ' where this play sent ' ~ (acc_app_wrong | map(attribute='want') | list)) }}. If
       Cloudflare returns one of those in another form meaning the same thing, the compare in
-      _cf-access-app.yml should normalise it; otherwise look at the application in the
+      cloudflare/access_app should normalise it; otherwise look at the application in the
       dashboard. Its policy was not touched by this run.
     quiet: true
   vars:
@@ -284,7 +274,7 @@
       {{ acc_domain }}: written, but {{ acc_app_unproved | map(attribute='field') | join(', ') }}
       cannot be proved, since Cloudflare leaves {{ 'it' if acc_app_unproved | length == 1
       else 'them' }} out of its answer, so every run will write the application again until
-      the compare in _cf-access-app.yml learns what that absence means.
+      the compare in cloudflare/access_app learns what that absence means.
   vars:
     acc_app_read: "{{ acc_app_v }}"
     acc_app_readable: *acc_app_readable
@@ -307,7 +297,7 @@
   changed_when: false
   no_log: true
   # A read that fails says why in the next task, which no_log would otherwise hide;
-  # Cloudflare's API has answered slowly here (11 s, then a failed read, on 2026-11-19).
+  # retry transient API failures before reporting the result.
   failed_when: false
   retries: 3
   delay: 5
@@ -415,7 +405,7 @@
   changed_when: false
   no_log: true
   # A read that fails says why in the next task, which no_log would otherwise hide;
-  # Cloudflare's API has answered slowly here (11 s, then a failed read, on 2026-11-19).
+  # retry transient API failures before reporting the result.
   failed_when: false
   retries: 3
   delay: 5

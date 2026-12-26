@@ -1,18 +1,8 @@
 ---
-# TASKS, NOT A PLAY — a hostname's proxied CNAME to a tunnel, looked up before it is
-# written. Section 2 of _cf-tunnel.yml, moved here on 2026-11-18 so a second hostname on a
-# tunnel that already exists gets its record by the same code:
-#
-#   _cf-tunnel.yml                    imports it after making or finding the tunnel
-#   server-create-browser-login.yml   imports it for a browser hostname on a host's own
-#                                     tunnel, only once an Access login covers that name
-#
-# Moved word for word but for one input: the refusal's last sentences are
-# cf_dns_if_refused, defaulting to the text every _cf-tunnel.yml importer printed before,
-# since "the tunnel and its credentials exist" is not what a refusal means to the login play.
-#
+# Reconcile a proxied CNAME after tunnel creation or after protecting a browser
+# hostname with Access. The caller supplies the appropriate refusal guidance.
 # ── what the importer sets ───────────────────────────────────────────────────
-#   cf_api, cf_token, cf_zone_id   from the play, _cf-api-token.yml and the zone read
+#   cf_api, cf_token, cf_zone_id   from the play, cloudflare/api_token and the zone read
 #   cf_hostname       the CNAME to write
 #   cf_tunnel_id      the tunnel it points at; undefined only under --check, before a
 #                     tunnel exists, where the write is skipped and cf_unknown_id fills it
@@ -57,10 +47,7 @@
   when: cf_dns_ok
 
 - name: "If wrong or missing: check the comment fits"
-  # Cloudflare refuses a record whose comment is over 100 characters (error 9313), and
-  # only after the play has done everything before the write. Checked here instead, before
-  # any call, so a long name fails with a sentence rather than half-way through. Found on
-  # 2026-11-19, when syncthing-three's comment came to 104.
+  # Cloudflare rejects comments longer than 100 characters (error 9313).
   ansible.builtin.assert:
     that: (cf_dns_comment | length) <= 100
     fail_msg: >-

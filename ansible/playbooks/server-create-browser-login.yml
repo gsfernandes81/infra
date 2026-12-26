@@ -14,9 +14,9 @@
 #   1. an Access application on <subdomain>.<dns_zone>, named <subdomain>, with one `allow`
 #      policy, "allowed people", admitting the addresses in ~/.config/cloudflare/access-emails
 #      on this machine, by whatever login methods the Zero Trust account offers. The same
-#      file, policy and code (_cf-access-emails.yml, _cf-access-app.yml) as a deployment's
+#      file, policy and code (cloudflare/access_emails, cloudflare/access_app) as a deployment's
 #      login from server-create-deployment-tunnel.yml. Read back before anything else;
-#   2. only then, the proxied CNAME to the host's tunnel (_cf-dns.yml, the record code every
+#   2. only then, the proxied CNAME to the host's tunnel (cloudflare/dns, the record code every
 #      tunnel play uses). Until it exists the name does not resolve, so there is nothing to
 #      reach; once it does, the application is already in front.
 # Then it proves the result from here: a hostname known to show a login must read as one
@@ -51,7 +51,7 @@
 # known login as one.
 #
 # Re-running is the intended way to finish after a partial failure, and a converged run
-# writes nothing: _cf-access-app.yml writes the application and its policy only where they
+# writes nothing: cloudflare/access_app writes the application and its policy only where they
 # differ from what it sets, and reads the policies back on every run (its header says
 # why). There is no -e remove: undo by hand in
 # the reverse order, the CNAME first (DNS -> Records), then the application (Zero Trust ->
@@ -149,10 +149,14 @@
 
     # ── the inputs, before anything is read at Cloudflare ────────────────────
     - name: Read the Cloudflare API token
-      ansible.builtin.import_tasks: _cf-api-token.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: api_token
 
     - name: Read who may log in
-      ansible.builtin.import_tasks: _cf-access-emails.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: access_emails
 
     # ── Cloudflare: the zone, the tunnel, and what covers the hostname ───────
     - name: Read the account for {{ dns_zone }}
@@ -190,7 +194,7 @@
       no_log: true
 
     - name: Check tunnel {{ web_tunnel_id[:8] }} is live
-      # The same three conditions, in the same order, as _cf-tunnel.yml's dead-tunnel check;
+      # The same three conditions, in the same order, as cloudflare/tunnel's dead-tunnel check;
       # the reason for each is beside them there.
       ansible.builtin.assert:
         that:
@@ -310,7 +314,9 @@
 
     # ── 1  the login: application and policy, read back ─────────────────────
     - name: Write the login in front of {{ web_sub }}
-      ansible.builtin.import_tasks: _cf-access-app.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: access_app
       vars:
         acc_name: "{{ web_sub }}"
         acc_domain: "{{ web_hostname }}"
@@ -332,7 +338,7 @@
           {{ web_hostname }}, if any, stays as it was; a re-run finishes it.
 
     - name: Check the login is in place before the CNAME
-      # _cf-access-app.yml has already stopped the play on any refusal; this is the ordering
+      # cloudflare/access_app has already stopped the play on any refusal; this is the ordering
       # said once more where it matters, so a later edit to that file cannot quietly let the
       # record below go out ahead of the login.
       ansible.builtin.assert:
@@ -350,11 +356,13 @@
     - name: Point {{ web_sub }} at {{ web_host }}'s tunnel and prove it
       block:
         - name: Write the CNAME for {{ web_sub }}
-          ansible.builtin.import_tasks: _cf-dns.yml
+          ansible.builtin.import_role:
+            name: cloudflare
+            tasks_from: dns
           vars:
             cf_hostname: "{{ web_hostname }}"
             cf_tunnel_id: "{{ web_tunnel_id }}"
-            # Cloudflare refuses a comment over 100 characters (_cf-dns.yml checks it first).
+            # Cloudflare refuses a comment over 100 characters (cloudflare/dns checks it first).
             cf_dns_comment: >-
               {{ web_sub }} on {{ web_host }}, behind an Access login —
               server-create-browser-login.yml

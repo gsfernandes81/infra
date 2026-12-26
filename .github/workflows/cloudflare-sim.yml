@@ -16,7 +16,7 @@ name: cloudflare-sim
 #                      the login sets, each repaired by one write, a refused Access write,
 #                      and a proof that fails with the hostname open (the CNAME deleted)
 #                      or not answering (kept).
-#   access-pair        _cf-access-app.yml imported twice as server-create-deployment-
+#   access-pair        cloudflare/access_app imported twice as server-create-deployment-
 #                      tunnel.yml imports it, a login and a no-login path: a dry run, a
 #                      first run, a re-run that writes nothing, hand changes repaired (the
 #                      no-login path widened among them), and an unreadable application.
@@ -34,14 +34,10 @@ on:
   push:
     paths:
       - 'sim/cloudflare/**'
+      - 'ansible/roles/cloudflare/**'
       - 'ansible/playbooks/server-create-host-tunnel.yml'
       - 'ansible/playbooks/server-create-fleet-ssh-access.yml'
-      - 'ansible/playbooks/_cf-api-token.yml'
       - 'ansible/playbooks/server-create-browser-login.yml'
-      - 'ansible/playbooks/_cf-tunnel.yml'
-      - 'ansible/playbooks/_cf-dns.yml'
-      - 'ansible/playbooks/_cf-access-app.yml'
-      - 'ansible/playbooks/_cf-access-emails.yml'
       - 'ansible/roles/host_checkout/**'
       - 'ansible/playbooks/server-create-deployment-tunnel.yml'
       - 'hosts/*/leap/MOVED'
@@ -49,14 +45,10 @@ on:
   pull_request:
     paths:
       - 'sim/cloudflare/**'
+      - 'ansible/roles/cloudflare/**'
       - 'ansible/playbooks/server-create-host-tunnel.yml'
       - 'ansible/playbooks/server-create-fleet-ssh-access.yml'
-      - 'ansible/playbooks/_cf-api-token.yml'
       - 'ansible/playbooks/server-create-browser-login.yml'
-      - 'ansible/playbooks/_cf-tunnel.yml'
-      - 'ansible/playbooks/_cf-dns.yml'
-      - 'ansible/playbooks/_cf-access-app.yml'
-      - 'ansible/playbooks/_cf-access-emails.yml'
       - 'ansible/roles/host_checkout/**'
       - 'ansible/playbooks/server-create-deployment-tunnel.yml'
       - 'hosts/*/leap/MOVED'

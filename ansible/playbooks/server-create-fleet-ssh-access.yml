@@ -154,7 +154,9 @@
 
     # ── Cloudflare: the account, and what already covers the hostname ────────
     - name: Read the Cloudflare API token
-      ansible.builtin.import_tasks: _cf-api-token.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: api_token
 
     - name: Read the account for {{ dns_zone }}
       ansible.builtin.uri:

@@ -17,6 +17,7 @@ on:
   push:
     paths:
       - 'sim/client/**'
+      - 'ansible/roles/cloudflare/**'
       - 'ansible/playbooks/client-home-ssh-config.yml'
       - 'ansible/playbooks/_client-*.yml'
       - 'ansible/playbooks/_assert-inventory.yml'
@@ -32,6 +33,7 @@ on:
   pull_request:
     paths:
       - 'sim/client/**'
+      - 'ansible/roles/cloudflare/**'
       - 'ansible/playbooks/client-home-ssh-config.yml'
       - 'ansible/playbooks/_client-*.yml'
       - 'ansible/playbooks/_assert-inventory.yml'

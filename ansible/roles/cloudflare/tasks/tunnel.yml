@@ -1,41 +1,6 @@
 ---
-# TASKS, NOT A PLAY — imported by every play that gives something its own locally-managed
-# tunnel. The underscore says it is never run by itself.
-#
-#   _dev-container-tunnel.yml       a dev container on one; then adds its Access application
-#   server-create-deployment-tunnel.yml  a compose deployment's sidecar connector; Access
-#                                        only if the deployment's edge.yml asks for it
-#   server-create-host-tunnel.yml   a new host's first tunnel
-#
-# Section 2, the CNAME, has been its own file since 2026-11-18, _cf-dns.yml, imported at
-# the end of this one, so a second hostname on an existing tunnel gets its record by the
-# same code (server-create-browser-login.yml).
-#
-# What is here is sections 0–2 of what used to be _dev-container-tunnel.yml alone, lifted
-# out word for word on 2026-10-24 so a deployment's sidecar gets the same tunnel by the
-# same code: (0) the zone and its account, (1) the tunnel, with the dead-tunnel assert,
-# and (2) the proxied CNAME. ACCESS IS NOT HERE, on purpose. Callers differ about it — a
-# dev container wants an application with service tokens, a browser deployment wants a
-# login, and a deployment that a machine reaches over its own auth (garmin-mcp, for
-# claude.ai's connector) cannot have one at all — so each caller opts in with its own
-# section after this one.
-#
-# WHAT CHANGED IN THE MOVE, and nothing else did — the 200/201 handling, the dead-tunnel
-# assert's three conditions and every check_mode line are as they were:
-#   - the credentials path, the DNS comment and the dead-tunnel message's last sentence
-#     are inputs, so _dev-container-tunnel.yml passes exactly its old values;
-#   - the credentials can be read and written as root, with an owner, for a sidecar;
-#   - the read of an existing tunnel credentials file now fails on anything but "not found".
-#     The reason is beside that task, and it is the one change a dev container can see:
-#     only when its own tunnel.json is unreadable, which used to mint a second tunnel;
-#   - the two no_log writes — the tunnel and the record — print Cloudflare's reason and
-#     stop when refused, where before the refusal was
-#     censored along with the token. They still accept 200 and 201, and only those.
-#
-# Every object is looked up before it is created, so a re-run after a partial failure is
-# the intended way to finish. The API token is the caller's: import _cf-api-token.yml
-# first, which sets cf_token.
-#
+# Call api_token first. Resolve the zone, reconcile the tunnel and credentials,
+# then point DNS at it. Callers choose the appropriate Access policy separately.
 # ── what the caller sets ─────────────────────────────────────────────────────
 #   cf_api            https://api.cloudflare.com/client/v4
 #   cf_zone           the zone — group_vars/all.yml's dns_zone, never a literal
@@ -101,19 +66,9 @@
 # than in the dashboard, and what this hostname answers on is reviewable in the repo
 # instead of being a screen someone clicked once.
 - name: Read any existing tunnel credentials on {{ inventory_hostname }}
-  # ABSENT IS THE ONLY FAILURE THAT MEANS "NO TUNNEL YET". Until 2026-10-24 this carried a
-  # bare `failed_when: false`, which was safe only while the ssh user owned the file. A
-  # sidecar's credentials belong to uid 65532 at 0600, so read without root they come back
-  # "not readable" — and a blanket failed_when would have read that as absent, minted a
-  # second tunnel and written its credentials over the live ones. Anything but
-  # "File not found" now stops the play. Lowercased because older ansible-core wrote
-  # "file not found", and the module text comes from the control node's version.
-  #
-  # no_log, because the registered result holds the file itself, TunnelSecret included,
-  # and a run with -v prints successful results in full.
-  # no_log also censors the failure, so the read never fails here: the assert
-  # below names any failure but "not found", from the module's message, which carries no
-  # secret.
+  # Only a missing file permits creation. Treating an unreadable sidecar file
+  # as missing could replace live credentials. The next assertion reports
+  # errors without exposing the TunnelSecret returned by slurp.
   ansible.builtin.slurp:
     src: "{{ cf_creds_path }}"
   register: cf_creds_existing
@@ -268,6 +223,5 @@
   no_log: true
 
 # ── 2  the DNS record ───────────────────────────────────────────────────
-# _cf-dns.yml since 2026-11-18, moved word for word (its header lists the one input added).
 - name: Write the CNAME for {{ cf_hostname }}
-  ansible.builtin.import_tasks: _cf-dns.yml
+  ansible.builtin.import_tasks: dns.yml

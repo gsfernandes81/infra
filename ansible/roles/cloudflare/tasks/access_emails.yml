@@ -1,17 +1,5 @@
 ---
-# TASKS, NOT A PLAY — who may log in through an Access login: the addresses in
-# cf_access_emails_file (group_vars/all.yml, ~/.config/cloudflare/access-emails on the
-# machine running the play), read and checked. Leaves one fact, `cf_access_emails`, a list.
-#
-#   server-create-deployment-tunnel.yml   for a deployment whose edge.yml says browser
-#   server-create-browser-login.yml       for a browser hostname on a host's own tunnel
-#
-# Moved out of the first of those on 2026-11-18, word for word, so the second reads the
-# same file by the same code. The importer puts any condition on the import itself.
-#
-# A FILE, NOT A LIST IN THE REPO: this repo is public. The reasoning is beside
-# cf_access_emails_file in group_vars/all.yml. Only the count is ever printed.
-
+# Set cf_access_emails from the private controller file; print only the count.
 - name: "Access login: find the allowed-emails list"
   ansible.builtin.stat:
     path: "{{ cf_access_emails_file }}"
