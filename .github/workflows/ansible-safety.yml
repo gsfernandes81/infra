@@ -3,8 +3,10 @@ on:
   pull_request:
     paths:
       - 'ansible/**'
-      - 'leap/compose-deployments.awk'
+      - 'leap/*-carry'
+      - 'leap/make-stick'
       - 'deployments/*/compose.yaml'
+      - 'dev/compose.yaml'
       - 'sim/test-ansible-safety.py'
       - 'sim/test-compose-plays.py'
       - '.github/workflows/ansible-safety.yml'

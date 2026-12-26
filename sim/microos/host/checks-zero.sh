@@ -46,9 +46,9 @@ check "the carried Tailscale state is in /var/lib/tailscale after the reboots" s
 check "root's restore key and three's host key are in place, root's" sh -c '
 	stat -c "%a %U %n" /root/.ssh/restore /root/.ssh/restore.pub | tee /dev/stderr | tr "\n" " " |
 		grep -q "^600 root /root/.ssh/restore 644 root /root/.ssh/restore.pub $" &&
-	t=$(awk "/^tailnet_addresses:/ { f = 1; next } f && /^[^[:space:]]/ { f = 0 } f && \$1 == \"three:\" { print \$2 }" \
-		/home/gavin/infra/ansible/group_vars/all.yml) && ssh-keygen -F "$t" -f /root/.ssh/known_hosts'
-check "no secrets directory came across, as make-stick refuses one on zero" sh -c '
+	cd /home/gavin/infra && t=$(sh leap/read-carry restore-address ansible/group_vars/all.yml) &&
+	ssh-keygen -F "$t" -f /root/.ssh/known_hosts'
+check "zero carries no deployment secrets directory" sh -c '
 	! ls -d /home/gavin/.*-secrets 2>/dev/null'
 
 echo "-- the backup source"

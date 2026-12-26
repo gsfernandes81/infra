@@ -37,7 +37,7 @@ PY
 # A host with no tunnel config yet is new: its stick is make-stick --new's, which carries
 # no tunnel credentials, .env, secrets directory or volume.
 # Count required sidecars from the controller revision, even before the guest syncs.
-placements=$(awk -f "$repo/leap/compose-deployments.awk" "$repo/ansible/host_vars/$host.yml") || exit 1
+placements=$(sh "$repo/leap/read-carry" deployments "$repo/ansible/host_vars/$host.yml") || exit 1
 expect_creds=0
 for dep in $placements; do
 	[ -f "$repo/deployments/$dep/compose.yaml" ] || exit 1
@@ -103,6 +103,10 @@ for dep in "${deployments[@]}" "${carried[@]}"; do
 	printf 'SIM_STANDIN=1\n' >> "$c/env/$dep.env"
 	mkdir -p "$c/home/.$dep-secrets"
 	printf '{}\n' > "$c/home/.$dep-secrets/tunnel.json"
+	if [ "$dep" = dev ]; then
+		mkdir -p "$c/home/.or3-dev-secrets"
+		printf 'stand-in\n' > "$c/home/.or3-dev-secrets/authorized_keys"
+	fi
 done
 for vol in "${volumes[@]}"; do
 	mkdir -p "vol-$vol" && echo "$vol" > "vol-$vol/marker"
@@ -314,7 +318,7 @@ setup_run() {
 }
 
 setup_first() {
-	local before after sha guest_sha guest_rc attempt
+	local before after sha guest_sha guest_rc attempt guest_placements
 	set +e
 	echo "===== the setup play, from the runner, at the box's DHCP address"
 	sha=$(git -C "$repo" rev-parse HEAD)
@@ -358,6 +362,12 @@ setup_first() {
 		echo "FAIL the play's clone is on $guest_sha, expected $sha"
 	else
 		echo "PASS the play's clone is on the commit under test"
+		if guest_placements=$(ssh_as gavin@127.0.0.1 "cd infra && sh leap/read-carry deployments ansible/host_vars/$host.yml") &&
+			[ "$guest_placements" = "$placements" ]; then
+			echo "PASS Leap's packaged yq reads the same deployments as the controller"
+		else
+			echo "FAIL Leap's carry-over reader disagrees with the controller"
+		fi
 	fi
 }
 setup_first 2>&1 | report

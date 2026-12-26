@@ -273,7 +273,7 @@
 
     # As the plays write them: KEY=value, TUNNEL_CREDENTIALS and dev's *_SECRETS.
     - name: "If staged: read the secrets each .env names"
-      ansible.builtin.shell: cat {{ carry }}/env/*.env 2>/dev/null | grep -E '^(TUNNEL_CREDENTIALS|[A-Z_]+_SECRETS)=' || true
+      ansible.builtin.shell: cat {{ carry }}/env/*.env 2>/dev/null | grep -E '^(TUNNEL_CREDENTIALS|[A-Z0-9_]+_SECRETS)=' || true
       register: setup_named
       changed_when: false
       check_mode: false
@@ -288,7 +288,7 @@
         mode: u=rwX,g=rX,o=
         recurse: true
       loop: >-
-        {{ setup_named.stdout_lines | select('match', '^[A-Z_]+_SECRETS=') | map('regex_replace', '^[^=]*=', '')
+        {{ setup_named.stdout_lines | select('match', '^[A-Z0-9_]+_SECRETS=') | map('regex_replace', '^[^=]*=', '')
            | select('in', setup_carry.files | map(attribute='path') | map('basename') | map('regex_replace', '^', '/home/gavin/'))
            | list }}
       when: not ansible_check_mode
