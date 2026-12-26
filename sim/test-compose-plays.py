@@ -164,6 +164,10 @@ esac
         self.play("deploy", deployment="all", assume_yes=True, failure="refused with all")
         self.play("bring-up", deployment="books", target="one", failure="Omit --limit")
 
+    def test_recovery_requires_immich_on_zero(self):
+        (self.root / "host_vars/zero.yml").write_text("compose_deployments: []\n")
+        self.play("start-immich", failure="Immich assigned to zero")
+
     def test_storage(self):
         for action, options in [
             ("start-immich", {}),
