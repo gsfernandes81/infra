@@ -1,0 +1,8 @@
+---
+actions_runner_action: install
+actions_runner_repo_id: ""
+actions_runner_api_url: https://api.github.com
+actions_runner_become: true
+actions_runner_sysroot: /
+actions_runner_arch_override: ""
+actions_runner_stub: false

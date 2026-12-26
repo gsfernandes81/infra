@@ -1,0 +1,34 @@
+---
+- name: Read uncommitted edits on {{ host_checkout_target }}
+  ansible.builtin.command:
+    argv: "{{ ['git', '--no-optional-locks', 'status', '--porcelain', '--'] + host_checkout_paths }}"
+    chdir: "{{ hostvars[host_checkout_target].infra_checkout }}"
+  register: host_checkout_check_dirty
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ host_checkout_target }}"
+
+- name: Read the commit {{ host_checkout_target }} is on
+  ansible.builtin.command:
+    cmd: git rev-parse HEAD
+    chdir: "{{ hostvars[host_checkout_target].infra_checkout }}"
+  register: host_checkout_check_head
+  changed_when: false
+  check_mode: false
+  delegate_to: "{{ host_checkout_target }}"
+
+- name: Check {{ host_checkout_target }} is clean and at the reviewed commit
+  ansible.builtin.assert:
+    that:
+      - host_checkout_check_dirty.stdout | length == 0
+      - host_checkout_check_head.stdout | trim == host_checkout_commit
+    fail_msg: >-
+      {{ host_checkout_target }}:{{ hostvars[host_checkout_target].infra_checkout }} is on
+      {{ host_checkout_check_head.stdout | default('') | trim | truncate(12, true, '') }}, with
+      {{ host_checkout_check_dirty.stdout_lines | default([]) | length }} uncommitted change(s) under
+      {{ host_checkout_paths | join(', ') }}{{ ': ' ~ (host_checkout_check_dirty.stdout_lines | default([]) | join('; ')) if host_checkout_check_dirty.stdout_lines | default([]) | length > 0 else '' }},
+      and this control node reviewed {{ host_checkout_commit | truncate(12, true, '') }}.
+      Review any edits or divergence. If behind, run
+      playbooks/hosts/sync.yml --limit {{ host_checkout_target }} from the controller's
+      ansible directory before retrying. {{ host_checkout_untouched | default('') }}
+    success_msg: "{{ host_checkout_target }} is on {{ host_checkout_commit | truncate(12, true, '') }} and clean"

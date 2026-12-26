@@ -1,5 +1,5 @@
 ---
-# send2ereader's checks after a redeploy, included by playbooks/_deploy-compose-one.yml once
+# send2ereader's checks after a redeploy, included by playbooks/containers/_deploy-compose-one.yml once
 # every container is up. End to end from the control node, then the two facts the sidecar
 # exists to guarantee: the container runs the pinned image, and it publishes no port.
 # Needs s2e_image, s2e_tag and s2e_repo from preflight.yml, which ran in the same pass.

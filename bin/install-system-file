@@ -39,7 +39,7 @@
 # exit 0 = installed (or dry run clean)   1 = refused, failed, or rolled back
 #
 # --list prints the repo path of every file this host's copy would accept, one per line,
-# and writes nothing. server-install-system-files.yml asks it rather than finding the files
+# and writes nothing. hosts/install-system-files.yml asks it rather than finding the files
 # itself, so the play and the tool cannot disagree about which directory is this host's
 # (system/ on Alpine, leap/system/ once hosts/<host>/leap/MOVED says it runs Leap).
 

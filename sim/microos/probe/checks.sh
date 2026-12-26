@@ -96,7 +96,7 @@ run rpm -q iptables nftables
 
 section "upstream's Compose in /usr/local, as a host would carry it"
 # Leap 16.1 ships Compose 2.33.1, below the 5.5.0 the deploy play requires
-# (ansible/playbooks/_deploy-compose-one.yml). A host would carry upstream's static binary
+# (ansible/playbooks/containers/_deploy-compose-one.yml). A host would carry upstream's static binary
 # instead, pinned by version and SHA-256 as cloudflared is, in /usr/local, which takes writes
 # outside a transactional-update shell only if it is a subvolume of its own. Docker's CLI
 # looks in /usr/local/lib/docker/cli-plugins before openSUSE's /usr/lib/docker/cli-plugins.

@@ -177,7 +177,7 @@ else
 	# A host whose deployments ask for none (zero) carries no secrets directory at all.
 	check "each tunnel's credentials are 65532's at 0600, all else gavin's" sh -c '
 		creds=$(sed -nE "s/^TUNNEL_CREDENTIALS=//p" /home/gavin/infra/deployments/*/.env)
-		want=$(grep -l TUNNEL_CREDENTIALS /home/gavin/infra/hosts/$(hostname)/*/compose.yaml | wc -l)
+		want=${EXPECT_CREDS:?}
 		ls -ld /home/gavin/.*-secrets 2>/dev/null || [ "$want" = 0 ] || exit 1
 		[ "$(echo "$creds" | grep -c .)" = "$want" ] || { echo "$want wanted, found: $creds"; exit 1; }
 		for c in $creds; do

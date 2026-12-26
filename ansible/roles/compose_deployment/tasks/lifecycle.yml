@@ -1,0 +1,100 @@
+---
+- name: Check what to stop or start was named
+  ansible.builtin.assert:
+    that:
+      - start is not defined
+      - only is not defined and host is not defined
+      - target is not defined
+      - (ansible_limit is defined) != (deployment is defined)
+      - deployment is not defined or deployment is match('^[a-z0-9][a-z0-9-]*$')
+      - services is not defined or deployment is defined
+      - services is not defined or services is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*(,[a-zA-Z0-9][a-zA-Z0-9_.-]*)*$')
+    fail_msg: >-
+      Say which, one of the two: --limit <host> for every deployment on it, or
+      -e deployment=<name> for one. -e services=a,b names Compose services of ONE deployment,
+      so it needs -e deployment. Omit target, host, only and start; to start containers use
+      containers/start.yml.
+    success_msg: "{{ ansible_limit | default(deployment | default('?')) }}"
+
+- name: Parse the optional service selection
+  ansible.builtin.set_fact:
+    sd_services: "{{ services.split(',') if services is defined else [] }}"
+
+- name: Find Compose deployments
+  ansible.builtin.import_tasks: discover.yml
+
+- name: Pick what this run covers
+  ansible.builtin.set_fact:
+    sd_run: >-
+      {{ compose_deployment_known | selectattr('host', 'eq', inventory_hostname) | list if ansible_limit is defined
+         else compose_deployment_known | selectattr('name', 'eq', deployment) | list }}
+
+- name: Check there is something to stop or start
+  ansible.builtin.assert:
+    that:
+      - sd_run | length > 0
+      - deployment is not defined or sd_run | length == 1
+    fail_msg: >-
+      No unique deployment selection for "{{ ansible_limit | default(deployment) }}". Known:
+      {{ compose_deployment_known | map(attribute='host') | zip(compose_deployment_known | map(attribute='name'))
+         | map('join', '/') | join(', ') }}. Check compose_deployments in host_vars.
+    success_msg: "{{ sd_run | map(attribute='name') | join(', ') }}"
+
+- name: Show the exact scope before reading host state
+  ansible.builtin.debug:
+    msg: "{{ sd_verb }} {{ sd_run }}; services: {{ sd_services or 'all' }}"
+
+- name: Require full ordered startup for Immich
+  ansible.builtin.assert:
+    that: services is not defined
+    fail_msg: Start all of Immich with containers/start-immich.yml -K after unlocking zero.
+  when: sd_start and 'immich' in sd_run | map(attribute='name')
+
+- name: Check storage on every selected deployment before starting any
+  ansible.builtin.include_tasks: storage.yml
+  loop: "{{ sd_run }}"
+  loop_control:
+    loop_var: compose_deployment_item
+  when: sd_start
+
+- name: Require Samba's data subvolume before resuming the share
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../deploy-hooks/samba/preflight.yml"
+  loop: "{{ sd_run | selectattr('name', 'eq', 'samba') | list }}"
+  loop_control:
+    loop_var: dep
+  when: sd_start
+
+- name: Inspect existing containers and print the plan
+  ansible.builtin.import_tasks: inspect.yml
+
+- name: "If any and not --check: ask to {{ sd_verb }} them"
+  ansible.builtin.pause:
+    prompt: >-
+      {{ sd_verb | capitalize }} {{ sd_todo | length }} container{{ '' if sd_todo | length == 1 else 's' }}
+      in {{ sd_todo_deps | length }} deployment{{ '' if sd_todo_deps | length == 1 else 's' }}
+      on {{ sd_hosts | join(', ') }}? [y/N]
+  register: sd_answer
+  when:
+    - sd_todo | length > 0
+    - not ansible_check_mode
+    - not (assume_yes | default(false) | bool)
+
+- name: Note whether to go ahead
+  ansible.builtin.set_fact:
+    sd_go: >-
+      {{ sd_todo | length > 0 and not ansible_check_mode and
+         ((assume_yes | default(false) | bool) or
+          ((sd_answer.user_input | default('') | lower) in ['y', 'yes'])) }}
+
+- name: Apply and verify the approved selection
+  ansible.builtin.import_tasks: apply.yml
+
+- name: "If declined: say so in the recap"
+  ansible.builtin.set_stats:
+    data:
+      incomplete: "nothing was {{ 'started' if sd_start else 'stopped' }}: the question was not answered y"
+    per_host: false
+  when:
+    - sd_todo | length > 0
+    - not ansible_check_mode
+    - not (sd_go | bool)

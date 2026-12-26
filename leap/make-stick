@@ -48,7 +48,7 @@
 # finds a bcache, LUKS or btrfs signature on the disk or any partition (a disk of an array;
 # a card's own ROOT is the one btrfs let through), and one over 256G; a card not laid out
 # as the image; a carry-over with anything missing, a restore key with no known_hosts line
-# for three, and ~gavin/.*-secrets directories on a host with no dev link; and a card whose
+# for three, and ~gavin/.*-secrets directories on a host without dev; and a card whose
 # payload would not fit its partition. It lists, and does not refuse, the files in this
 # checkout that git does not track, other than .env files, since the new system clones the
 # repository fresh and keeps none. After the typed confirmation it reads the device's
@@ -265,15 +265,20 @@ if [ -z "$new" ] && [ -z "$bench" ]; then
 	# The dev containers' secrets belong to a host that runs the dev stack, and only there
 	# would the first boot put them back to use. Anywhere else they are leftovers, which
 	# would travel to the new system and live on there.
-	if [ ! -L "$repo/hosts/$host/dev" ]; then
+	placements=$(awk -f "$repo/leap/compose-deployments.awk" "$repo/ansible/host_vars/$host.yml") ||
+		die "cannot read compose_deployments for $host; refusing to omit deployment files"
+	for dep in $placements; do
+		[ -f "$repo/deployments/$dep/compose.yaml" ] || die "missing deployments/$dep/compose.yaml"
+	done
+	if ! printf '%s\n' "$placements" | grep -qx dev; then
 		for d in /home/gavin/.*-secrets; do
 			if [ -d "$d" ]; then
-				die "$d exists, and $host runs no dev stack (no hosts/$host/dev); remove it first"
+				die "$d exists, and $host runs no dev stack; remove it first"
 			fi
 		done
 	fi
 	# root's restore key for reading this host's backups back from three, with three's
-	# host key, each as server-create-restore-key.yml and the first restore left them.
+	# host key, each as storage/create-restore-key.yml and the first restore left them.
 	# three is found in known_hosts by its tailnet address and by name.
 	if [ -e /root/.ssh/restore ]; then
 		{ [ -s /root/.ssh/restore ] && [ -s /root/.ssh/restore.pub ]; } || die "/root/.ssh/restore or its .pub is empty or missing"
@@ -495,13 +500,11 @@ if [ -n "$new" ]; then
 elif [ -z "$bench" ]; then
 	cp -p /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub "$c/ssh/"
 	cp "/etc/cloudflared/$host.json" "$c/cloudflared/$host.json"
-	for link in "$repo/hosts/$host"/*; do
-		[ -L "$link" ] || continue
-		dep=$(basename "$link")
+	for dep in $placements; do
 		[ -f "$repo/deployments/$dep/.env" ] && cp "$repo/deployments/$dep/.env" "$c/env/$dep.env"
 	done
 	# Each deployment's own secrets directory (its tunnel credentials, and whatever else its
-	# play keeps beside them), as server-create-deployment-tunnel.yml writes it.
+	# play keeps beside them), as cloudflare/deployment-tunnel.yml writes it.
 	for d in /home/gavin/.*-secrets; do
 		[ -d "$d" ] || continue
 		mkdir -p "$c/home"
@@ -545,7 +548,7 @@ if [ -n "$new" ]; then
 	# as for one that never ran. Read from the same tracked files the first boot reads.
 	echo "make-stick: for $host, after the first boot and the play:"
 	if [ -e "$hostdir/system/cloudflared-config.yml" ]; then
-		echo "    - a new tunnel: server-create-host-tunnel.yml"
+		echo "    - a new tunnel: cloudflare/host-tunnel.yml"
 	fi
 	echo "    - the tailnet join: remove the old node in the admin console, give its address to the new one"
 	echo "    - each deployment's secrets, from your backups or the provider"

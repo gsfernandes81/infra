@@ -234,19 +234,20 @@ client play runs locally on `g14`'s WSL. `-K` is needed on the target for root
 
 ```fish
 # server: one
-cd ~/infra/ansible; and ansible-playbook playbooks/server-actions-runners.yml --check -K
-cd ~/infra/ansible; and ansible-playbook playbooks/server-actions-runners.yml -K
+cd ~/infra/ansible; and ansible-playbook playbooks/runners/server.yml --check -K
+cd ~/infra/ansible; and ansible-playbook playbooks/runners/server.yml -K
 # laptop: g14 (in WSL)
-cd ~/infra/ansible; and ansible-playbook playbooks/client-laptop-actions-runner.yml --check -K
-cd ~/infra/ansible; and ansible-playbook playbooks/client-laptop-actions-runner.yml -K
+cd ~/infra/ansible; and ansible-playbook playbooks/runners/laptop.yml --check -K
+cd ~/infra/ansible; and ansible-playbook playbooks/runners/laptop.yml -K
 ```
 
 `--check` runs preflight, reads GitHub state (read-only GETs), runs the local plan and
 prints what it would do; it makes no registrations, requests no short-lived token,
 writes no state/support files and changes nothing. On the server play the host
 checkout is checked read-only on every run and never pulled, including under
-`--check`; a behind or dirty host checkout is refused with fish guidance to run
-`git pull --ff-only` on the host. Every action uses `-e actions_runner_action=<name>`:
+`--check`. If `one` is behind, use the [checkout sync play](../ansible/README.md#deploy)
+with `--limit one` on the controller. Investigate local edits or divergence first.
+Every action uses `-e actions_runner_action=<name>`:
 
 | Action | What it does |
 |---|---|
@@ -383,13 +384,13 @@ On each machine's play, in this order; stopping, unregistering, deleting data an
 purging cache are separate:
 
 ```fish
-cd ~/infra/ansible; and ansible-playbook playbooks/server-actions-runners.yml -e actions_runner_action=disable -K
-cd ~/infra/ansible; and ansible-playbook playbooks/server-actions-runners.yml -e actions_runner_action=unregister -K
-cd ~/infra/ansible; and ansible-playbook playbooks/server-actions-runners.yml -e actions_runner_action=remove -K
-cd ~/infra/ansible; and ansible-playbook playbooks/server-actions-runners.yml -e actions_runner_action=purge-cache -K
+cd ~/infra/ansible; and ansible-playbook playbooks/runners/server.yml -e actions_runner_action=disable -K
+cd ~/infra/ansible; and ansible-playbook playbooks/runners/server.yml -e actions_runner_action=unregister -K
+cd ~/infra/ansible; and ansible-playbook playbooks/runners/server.yml -e actions_runner_action=remove -K
+cd ~/infra/ansible; and ansible-playbook playbooks/runners/server.yml -e actions_runner_action=purge-cache -K
 ```
 
-Use `client-laptop-actions-runner.yml` for `g14` instead of the server play (run that
+Use `runners/laptop.yml` for `g14` instead of the server play (run that
 in WSL). Then remove the control-node allowlist entries and, if no runners remain,
 delete `~/.config/github/actions-runners.json` and
 `~/.config/github/actions-runner-admin-token` with `rm`; revoke the fine-grained

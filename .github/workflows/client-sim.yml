@@ -1,6 +1,6 @@
 name: client-sim
 
-# Runs client-home-ssh-config.yml --tags ssh, the blocks half, in a temporary HOME
+# Runs clients/ssh-config.yml --tags ssh, the blocks half, in a temporary HOME
 # (sim/client/run-fleet-ssh.sh) and reads the fleet block with `ssh -G`: each box's bare
 # name and -cf through the tunnel, -ts to the tailnet address in group_vars/all.yml, one
 # HostKeyAlias across them, no -ts for a box with no address, for the POSIX file, the
@@ -17,9 +17,10 @@ on:
   push:
     paths:
       - 'sim/client/**'
-      - 'ansible/playbooks/client-home-ssh-config.yml'
-      - 'ansible/playbooks/_client-*.yml'
-      - 'ansible/playbooks/_assert-inventory.yml'
+      - 'ansible/roles/cloudflare/**'
+      - 'ansible/playbooks/clients/ssh-config.yml'
+      - 'ansible/playbooks/clients/_client-*.yml'
+      - 'ansible/playbooks/_shared/_assert-inventory.yml'
       - 'ansible/templates/ssh-*.j2'
       - 'ansible/templates/*.cmd.j2'
       - 'ansible/templates/fleet-access-ssh.sh.j2'
@@ -32,9 +33,10 @@ on:
   pull_request:
     paths:
       - 'sim/client/**'
-      - 'ansible/playbooks/client-home-ssh-config.yml'
-      - 'ansible/playbooks/_client-*.yml'
-      - 'ansible/playbooks/_assert-inventory.yml'
+      - 'ansible/roles/cloudflare/**'
+      - 'ansible/playbooks/clients/ssh-config.yml'
+      - 'ansible/playbooks/clients/_client-*.yml'
+      - 'ansible/playbooks/_shared/_assert-inventory.yml'
       - 'ansible/templates/ssh-*.j2'
       - 'ansible/templates/*.cmd.j2'
       - 'ansible/templates/fleet-access-ssh.sh.j2'

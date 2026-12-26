@@ -1,0 +1,86 @@
+---
+- name: Read remote runner state from GitHub
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ control_checkout }}/bin/actions-runner-admin"
+      - "--api-url"
+      - "{{ actions_runner_api_url }}"
+      - state
+      - --config
+      - "{{ actions_runner_repos_file }}"
+      - --token-file
+      - "{{ actions_runner_admin_token_file }}"
+      - --machine
+      - "{{ actions_runner_platform }}"
+  delegate_to: localhost
+  run_once: true
+  become: false
+  check_mode: false
+  changed_when: false
+  no_log: true
+  diff: false
+  failed_when: false
+  register: _actions_runner_state_res
+
+- name: Check GitHub accepted the token and private repositories
+  ansible.builtin.assert:
+    that: _actions_runner_state_res.rc | default(1) == 0
+    fail_msg: |
+      GitHub state could not be read for the allowlisted repositories. Nothing was changed.
+      {{ _actions_runner_state_res.stderr | default('') }}
+    success_msg: "remote runner state read"
+  run_once: true
+
+- name: Note remote runner state
+  ansible.builtin.set_fact:
+    _actions_runner_remote: "{{ _actions_runner_state_res.stdout | from_json }}"
+  no_log: true
+
+- name: Note the runner operation and context
+  ansible.builtin.set_fact:
+    _actions_runner_context: >-
+      {{ _actions_runner_common_ctx | combine({
+           'operation': actions_runner_action,
+           'repo_id': actions_runner_repo_id | string,
+           'repos': _actions_runner_repos,
+           'remote': _actions_runner_remote,
+           'tokens': {}
+         }) }}
+  no_log: true
+
+- name: Plan the runner operation without changing anything
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ actions_runner_repo_root }}/bin/actions-runner"
+      - plan
+    stdin: "{{ _actions_runner_context | to_json }}"
+  become: "{{ actions_runner_become }}"
+  check_mode: false
+  changed_when: false
+  no_log: true
+  diff: false
+  failed_when: false
+  register: _actions_runner_plan_res
+
+- name: Check the runner plan is valid
+  ansible.builtin.assert:
+    that: _actions_runner_plan_res.rc | default(1) == 0
+    fail_msg: |
+      The runner plan was refused. Nothing was changed.
+      {{ _actions_runner_plan_res.stderr | default('') }}
+    success_msg: "runner plan is valid"
+  run_once: true
+
+- name: Note the runner plan
+  ansible.builtin.set_fact:
+    _actions_runner_plan: "{{ _actions_runner_plan_res.stdout | from_json }}"
+  no_log: true
+
+- name: Print the runner plan summary
+  ansible.builtin.debug:
+    msg: "{{ _actions_runner_plan.summary | default([]) | join('\n') }}"
+  when:
+    - _actions_runner_plan.summary | default([]) | length > 0
+    - ansible_check_mode or actions_runner_action in ['status', 'update'] or (_actions_runner_plan.changed | default(false))

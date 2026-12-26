@@ -5,7 +5,7 @@
 # three's tunnel config has been tracked since the visit, so run-host.sh gives it a moved
 # box's stick, with tunnel credentials and syncthing-three's .env. After the first boot
 # and the setup play, the hooks below do what the visit did next: put a tunnel in place as
-# server-create-host-tunnel.yml and install-system-file would, format the drive with
+# cloudflare/host-tunnel.yml and install-system-file would, format the drive with
 # make-backup, and unlock it with the README's own command.
 
 # zero's three values in three's files, swapped for the run's own stand-ins:
@@ -110,7 +110,7 @@ DIAG
 
 sim_after_setup() {
 	local dev
-	echo "===== three's tunnel, as server-create-host-tunnel.yml and install-system-file leave it"
+	echo "===== three's tunnel, as cloudflare/host-tunnel.yml and install-system-file leave it"
 	# Stand-in credentials, and a config in the shape of every host's, then the start
 	# cloudflared gets once the config is in place.
 	if ! { printf '%s\n' "$password"; cat <<TUNNEL; } | ssh_as gavin@127.0.0.1 "sudo -S -p '' bash -s" 2>&1 | sed 's/^/    /'; then
@@ -158,7 +158,7 @@ TUNNEL
 	as_root three-unlocked.sh first
 }
 
-# ── server-unlock-arrays.yml, from the runner as the control node ────────────
+# ── storage/unlock.yml, from the runner as the control node ────────────
 # The play, run as the owner runs it, in a terminal, with play-prompts.py typing at its
 # prompts. The play finds the volumes itself, from crypttab and fstab. Made here for the run:
 # simextra, a btrfs RAID1 over two LUKS volumes on loop devices (simextra1, simextra2), with
@@ -185,7 +185,7 @@ unlock_run() {
 	unlock_rc=0
 	( cd "$repo/ansible" && SIM_ANSWERS=$answers ANSIBLE_CONFIG=$repo/ansible/ansible.cfg \
 		python3 -I "$here/host/play-prompts.py" ansible-playbook -i "$unlock_inv" \
-		playbooks/server-unlock-arrays.yml "${unlock_become[@]}" "$@" ) > "unlock-$label.log" 2>&1 || unlock_rc=$?
+		playbooks/storage/unlock.yml "${unlock_become[@]}" "$@" ) > "unlock-$label.log" 2>&1 || unlock_rc=$?
 	for s in "$password" "$luks_password" "$simextra_password"; do
 		if grep -qF "$s" "unlock-$label.log"; then
 			echo "FAIL a secret appeared in the unlock play's output ($label)"
@@ -238,7 +238,7 @@ sim_unlock_play() {
 	local -
 	local lock right wrong
 	set +e
-	echo "===== server-unlock-arrays.yml, in a terminal, from the runner"
+	echo "===== storage/unlock.yml, in a terminal, from the runner"
 	if ! command -v ansible-playbook > /dev/null; then
 		fail_or_skip "no ansible-playbook here"
 		return 0

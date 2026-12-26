@@ -1,5 +1,5 @@
-# Installed by both server-actions-runners.yml (one) and
-# client-laptop-actions-runner.yml (g14, WSL) from the literal tracked copy in
+# Installed by both runners/server.yml (one) and
+# runners/laptop.yml (g14, WSL) from the literal tracked copy in
 # ansible/playbooks/files/actions-runner/. Not generated from a template.
 #
 # A oneshot supervisor: on boot it reads /var/lib/infra-actions-runners/state.json and

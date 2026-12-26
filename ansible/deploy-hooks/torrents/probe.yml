@@ -1,5 +1,5 @@
 ---
-# torrents' checks after a redeploy, included by playbooks/_deploy-compose-one.yml once every
+# torrents' checks after a redeploy, included by playbooks/containers/_deploy-compose-one.yml once every
 # container is up. The one that matters is port forwarding, the most fragile thing on
 # the host: the containers can all be healthy while Proton's
 # forwarded port never reached qBittorrent.

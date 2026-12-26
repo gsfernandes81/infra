@@ -1,9 +1,9 @@
 ---
-# server-update-leap.yml's tailnet check after a reboot pings zero from every other host
+# hosts/update-leap.yml's tailnet check after a reboot pings zero from every other host
 # (group_vars/fleet.yml), so zero pings three.
 tailnet_peer: three
 
-# ── for server-setup-leap.yml, where zero differs (group_vars/leap.yml) ──────
+# ── for hosts/setup-leap.yml, where zero differs (group_vars/leap.yml) ──────
 # zero joined the leap group at its move, 2026-12-13 (ansible/inventory).
 #
 # The address in zero's tracked profile, hosts/zero/leap/system/wired.nmconnection. A run
@@ -26,3 +26,8 @@ leap_firewalld_services:
 # immich's hourly snapshot, snapper --no-dbus from zero's own timer.
 leap_extra_units_enabled:
   - snapper-immich.timer
+
+# One name per line: leap/make-stick reads this list before Ansible is available.
+compose_deployments:
+  - immich
+  - syncthing

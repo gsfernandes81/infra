@@ -10,13 +10,13 @@ fleet_inventory_report: "{{ control_checkout }}/docs/fleet-inventory.md"
 
 # The DNS zone every hostname this repo writes lives in.
 #
-# ONE HOME, because two plays have to agree about it: server-create-dev-container.yml
-# CREATES `<alias>.<dns_zone>` at the edge, and client-home-ssh-config.yml writes the client block
+# ONE HOME, because two plays have to agree about it: dev/provision.yml
+# CREATES `<alias>.<dns_zone>` at the edge, and clients/ssh-config.yml writes the client block
 # that NAMES it. Spelled as a literal in both, they are a pair that can drift, and the
 # drift presents as a client reaching a hostname nothing was provisioned under — which
 # reads exactly like the container being down.
 #
-# Here rather than in fleet.yml because client-home-ssh-config.yml targets `control`, which
+# Here rather than in fleet.yml because clients/ssh-config.yml targets `control`, which
 # is localhost, and fleet.yml would not reach it. Same reason fleet_inventory_report is
 # here.
 #
@@ -28,11 +28,11 @@ dns_zone: gsrpi.uk
 
 # ── each box's tailnet address ──────────────────────────────────────────────
 # THE ONE RECORD of the fleet's tailnet addresses, for anything that derives from them:
-# today the `<host>-ts` ssh aliases client-home-ssh-config.yml writes. A box with no line
+# today the `<host>-ts` ssh aliases clients/ssh-config.yml writes. A box with no line
 # here gets no -ts alias, and the play's last message names it. An address, never a
 # MagicDNS name: write the address, not the name.
 #
-# Add a box when it joins: `tailscale ip -4` on it, or server-create-restore-key.yml's
+# Add a box when it joins: `tailscale ip -4` on it, or storage/create-restore-key.yml's
 # output for zero. A tagged node keeps its address for as long as it stays in the tailnet;
 # deleting it from the admin console and re-joining hands out a new one, which goes here.
 #
@@ -86,8 +86,8 @@ cf_api_token_howto: |
   permission if there is one.
 
 # ── who may log in to a browser-facing deployment ───────────────────────────
-# server-create-deployment-tunnel.yml puts an Access login in front of a deployment whose
-# edge.yml says `access: browser`, and server-create-browser-login.yml in front of a browser
+# cloudflare/deployment-tunnel.yml puts an Access login in front of a deployment whose
+# edge.yml says `access: browser`, and cloudflare/browser-login.yml in front of a browser
 # hostname on a host's own tunnel (syncthing-three); both policies admit the addresses in
 # this file, one per line (# comments allowed). A FILE ON THE CONTROL NODE, NOT A LIST
 # HERE, because this repo is public and an email address in it is one more thing the world
@@ -113,9 +113,9 @@ cf_access_emails_howto: |
 
 # This repo's checkout on the control node: the one being reviewed, and the source of the
 # files plays compare against the host's (`infra_checkout`, group_vars/fleet.yml).
-control_checkout: "{{ (playbook_dir ~ '/../..') | realpath }}"
+control_checkout: "{{ (playbook_dir ~ '/../../..') | realpath }}"
 
-# ── isolated GitHub Actions runners (server-actions-runners.yml, client-laptop-actions-runner.yml) ──
+# ── isolated GitHub Actions runners (runners/server.yml, runners/laptop.yml) ──
 # The runner administration token and the repository allowlist live ONLY on the control
 # node, outside Git. The token is a fine-grained PAT scoped to the approved private
 # repositories with Administration: Read and write (Metadata: Read is automatic); it is

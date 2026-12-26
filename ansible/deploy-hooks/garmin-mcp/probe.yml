@@ -1,5 +1,5 @@
 ---
-# garmin-mcp's checks after a redeploy, included by playbooks/_deploy-compose-one.yml once
+# garmin-mcp's checks after a redeploy, included by playbooks/containers/_deploy-compose-one.yml once
 # every container is up. End to end from this control node: tunnel, nginx, the OAuth
 # metadata, the one property the whole design rests on (the server serves only read tools
 # and the allowed writes), and last the Garmin login. Reads dep_dir, garmin_url and

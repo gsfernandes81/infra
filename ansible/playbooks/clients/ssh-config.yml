@@ -1,0 +1,71 @@
+---
+# EVERY SSH BLOCK THIS REPO OWNS, ON THE MACHINE YOU RUN IT FROM. One command.
+#
+#     cd ansible
+#     ansible-playbook playbooks/clients/ssh-config.yml --check --diff
+#     ansible-playbook playbooks/clients/ssh-config.yml
+#
+# Rotate one SSH alias’s token:
+#
+#     ansible-playbook playbooks/clients/ssh-config.yml -e container=or3-dev -e replace_token=true
+#
+# Select dev (shell) or or3-dev (phone reverse forward) with -e container=<alias>.
+# Each has a separate host key, client list and Access policy.
+#
+# THE TWO HALVES ARE TAGGED, so either runs alone:
+#
+#     ansible-playbook playbooks/clients/ssh-config.yml --tags ssh       # blocks only, no API token needed
+#     ansible-playbook playbooks/clients/ssh-config.yml --tags access    # tokens only
+#
+
+# ── a typo in -e container= must not be a silent, successful, empty run ─────────────
+# Every import below is gated on `container`, so a misspelt alias skips all of them and exits
+# 0 with an empty recap — the exact shape _shared/_assert-inventory.yml exists to prevent.
+- name: Check -e container names a dev container
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check -e container, if given, names a known dev container
+      ansible.builtin.assert:
+        that: container is not defined or container in ['dev', 'or3-dev']
+        fail_msg: "-e container={{ container | default('') }} names no dev container; the registry in this file's header has the two"
+        success_msg: "{{ 'one container: ' ~ container if container is defined else 'every container' }}"
+
+# ── the servers: the fleet, the mesh, and the LAN and cross-box rescue paths ────
+- name: Write the fleet ssh block on this client
+  ansible.builtin.import_playbook: _client-fleet-ssh.yml
+  # Tagged `ssh` here, not task by task inside it: the fleet play is ssh config and the
+  # script its ProxyCommand runs, and no service token is read or written there, so the
+  # whole of it is the `ssh` half.
+  tags: [ssh]
+  # `when` on an import applies to every task the import brings in, which is what makes
+  # -e container=<alias> a one-container run rather than a whole one.
+  when: container is not defined
+
+# The laptop: an ssh tunnel to its llama-server, for clients/emacs on the phone. After the
+# fleet half, which makes ~/.ssh/config LF before any block is written. Not on WSL, which is
+# on the laptop; the half says so and writes nothing there.
+- name: Write the laptop's ssh tunnel block
+  ansible.builtin.import_playbook: _client-laptop-ssh.yml
+  tags: [ssh]
+  when: container is not defined
+
+# After the block, so the script that loads the token exists whatever this half does. The
+# token is the `access` half, and a client without one still connects to an ungated host.
+- name: Mint this client's fleet ssh token
+  ansible.builtin.import_playbook: _client-fleet-token.yml
+  tags: [access]
+  when: container is not defined
+
+# Separate imports keep token handling out of loop results.
+- name: Write ssh block and token for dev
+  ansible.builtin.import_playbook: _client-dev-ssh.yml
+  vars:
+    alias: dev
+  when: container is not defined or container == 'dev'
+
+- name: Write ssh block and token for or3-dev
+  ansible.builtin.import_playbook: _client-dev-ssh.yml
+  vars:
+    alias: or3-dev
+  when: container is not defined or container == 'or3-dev'

@@ -1,0 +1,141 @@
+---
+- name: Check no runner admin token was passed in variables
+  ansible.builtin.assert:
+    that: actions_runner_admin_token is not defined
+    fail_msg: >-
+      actions_runner_admin_token was passed as a variable. The token is read from
+      {{ actions_runner_admin_token_file }} only, never the command line.
+    success_msg: no runner token on the command line
+  run_once: true
+  delegate_to: localhost
+
+- name: Build the shared runner context
+  ansible.builtin.set_fact:
+    _actions_runner_common_ctx:
+      platform: "{{ actions_runner_platform }}"
+      sysroot: "{{ actions_runner_sysroot }}"
+      arch_override: "{{ actions_runner_arch_override }}"
+      stub: "{{ actions_runner_stub | bool }}"
+      root: "{{ actions_runner_root }}"
+      runtime_root: "{{ actions_runner_runtime_root }}"
+      libexec: "{{ actions_runner_libexec }}"
+      systemd_dir: "{{ actions_runner_systemd_dir }}"
+      assets_dir: "{{ actions_runner_repo_root }}/ansible/playbooks/files/actions-runner"
+      runner_version: "{{ actions_runner_version }}"
+      runner_sha256_arm64: "{{ actions_runner_sha256_arm64 }}"
+      runner_sha256_x64: "{{ actions_runner_sha256_x64 }}"
+      download_base: "{{ actions_runner_download_base }}"
+      base_image: "{{ actions_runner_base_image }}"
+      limits:
+        memory_percent: "{{ actions_runner_memory_percent }}"
+        memory_per_core_mb: "{{ actions_runner_memory_per_core_mb }}"
+        memory_max: "{{ actions_runner_memory_max | default('') }}"
+        cpu_percent: "{{ actions_runner_cpu_percent }}"
+        cpu_quota: "{{ actions_runner_cpu_quota | default('') }}"
+        tasks_max: "{{ actions_runner_tasks_max | default('') }}"
+      cache_size_mb: "{{ actions_runner_cache_size_mb | int }}"
+      state_size_mb: "{{ actions_runner_state_size_mb | int }}"
+      work_size_mb: "{{ actions_runner_work_size_mb | int }}"
+      log_size_mb: "{{ actions_runner_log_size_mb | int }}"
+  no_log: true
+
+- name: Preflight the runner host
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ actions_runner_repo_root }}/bin/actions-runner"
+      - preflight
+    stdin: "{{ _actions_runner_common_ctx | to_json }}"
+  become: "{{ actions_runner_become }}"
+  check_mode: false
+  changed_when: false
+  diff: false
+  register: _actions_runner_preflight_res
+
+- name: Read the allowlist file on the control node
+  ansible.builtin.stat:
+    path: "{{ actions_runner_repos_file }}"
+  register: _actions_runner_repos_file
+  delegate_to: localhost
+  run_once: true
+  become: false
+  check_mode: false
+
+- name: "If no allowlist: print how to configure runners"
+  ansible.builtin.debug:
+    msg: "{{ actions_runner_config_howto }}"
+  run_once: true
+  when: not _actions_runner_repos_file.stat.exists
+
+- name: Check the runner allowlist file exists
+  ansible.builtin.assert:
+    that: _actions_runner_repos_file.stat.exists
+    fail_msg: "no runner allowlist file; the instructions are above"
+    success_msg: runner allowlist present
+  run_once: true
+
+- name: Read the runner admin token file metadata
+  ansible.builtin.stat:
+    path: "{{ actions_runner_admin_token_file }}"
+  register: _actions_runner_token_file
+  delegate_to: localhost
+  run_once: true
+  become: false
+  check_mode: false
+
+- name: "If no admin token: print how to create one"
+  ansible.builtin.debug:
+    msg: "{{ actions_runner_config_howto }}"
+  run_once: true
+  when: not _actions_runner_token_file.stat.exists
+
+- name: Check the runner admin token file exists
+  ansible.builtin.assert:
+    that: _actions_runner_token_file.stat.exists
+    fail_msg: "no runner admin token file; the instructions are above"
+    success_msg: runner admin token file present
+  run_once: true
+
+- name: Check only the owner can read the admin token
+  ansible.builtin.assert:
+    that: _actions_runner_token_file.stat.mode in ['0600', '0400']
+    fail_msg: >-
+      {{ actions_runner_admin_token_file }} is mode
+      {{ _actions_runner_token_file.stat.mode }}; chmod 600 it. It can manage runners on every
+      allowlisted repository.
+    success_msg: "admin token file is mode {{ _actions_runner_token_file.stat.mode }}"
+  run_once: true
+
+- name: Validate the repository allowlist
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ control_checkout }}/bin/actions-runner-admin"
+      - "--api-url"
+      - "{{ actions_runner_api_url }}"
+      - validate-config
+      - --config
+      - "{{ actions_runner_repos_file }}"
+  delegate_to: localhost
+  run_once: true
+  become: false
+  check_mode: false
+  changed_when: false
+  no_log: true
+  diff: false
+  failed_when: false
+  register: _actions_runner_config_res
+
+- name: Check the repository allowlist is valid
+  ansible.builtin.assert:
+    that: _actions_runner_config_res.rc | default(1) == 0
+    fail_msg: |
+      The runner allowlist was refused. Nothing was changed.
+      {{ _actions_runner_config_res.stderr | default('') }}
+    success_msg: "allowlist validated"
+  run_once: true
+
+- name: Note the configured repositories
+  ansible.builtin.set_fact:
+    _actions_runner_repos: "{{ (_actions_runner_config_res.stdout | from_json).repositories }}"
+  no_log: true

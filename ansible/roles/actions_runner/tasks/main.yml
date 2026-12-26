@@ -1,0 +1,13 @@
+---
+- name: Check host prerequisites and controller credentials
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Compare the allowlist with GitHub and local state
+  ansible.builtin.import_tasks: plan.yml
+
+# Registration and removal tokens travel only on stdin under no_log.
+- name: Request any necessary tokens and apply the plan
+  ansible.builtin.import_tasks: apply.yml
+  when:
+    - not ansible_check_mode
+    - actions_runner_action != 'status'

@@ -1,0 +1,56 @@
+---
+# CREATE THE DEV PROJECT'S TUNNEL AND HOST SIDE, in one run, from the control node.
+#
+#     cd ansible
+#     ansible-playbook playbooks/dev/provision.yml --check   # prove
+#     ansible-playbook playbooks/dev/provision.yml           # dev (`ssh dev`)
+#     ansible-playbook playbooks/dev/provision.yml -e container=or3-dev -e via_dev=true
+#                     # or3-dev's hostname onto dev's tunnel, at the cutover, so the phone's
+#                     # or3-tunnel reaches it unchanged (dev/cloudflared.yml)
+#
+# Then the deploy play starts it (containers/deploy.yml -e deployment=dev -K), and on EACH
+# client `clients/ssh-config.yml -e container=dev` writes the `ssh dev` block.
+#
+# No -K: nothing here needs root. It needs the Cloudflare API token, read from
+# ~/.config/cloudflare/api-token on this machine; if that is missing it prints how to mint
+# one and stops.
+#
+# The or3-dev name shares dev's tunnel for the vessel forward (via_dev=true).
+#
+# TWO HALVES, imported in the order that lets one run do it all:
+#   1. dev/_dev-container-tunnel.yml  the EDGE: tunnel, CNAME, and an Access application with
+#                                 NO policy — each client adds its own service token to it
+#                                 when clients/ssh-config.yml runs there. With
+#                                 via_dev=true it mints nothing and points the name at the
+#                                 shared tunnel. Idempotent — re-run after a partial failure.
+#   2. dev/_dev-host.yml              the HOST, for `dev` only: secrets directories,
+#                                 authorized_keys, and the dev project's dev/.env lines.
+#
+# The edge half runs first so the host half can write the tunnel id into dev/.env in the same
+# run, beside the credentials it came from.
+
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
+  vars:
+    required_group: fleet
+
+- name: Check the dev container is dev or or3-dev
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check -e container names dev or or3-dev via dev
+      ansible.builtin.assert:
+        that:
+          - (container | default('dev')) in ['dev', 'or3-dev']
+          - (container | default('dev')) == 'dev' or (via_dev | default(false) | bool)
+        fail_msg: >-
+          Only dev and or3-dev (-e container=or3-dev -e via_dev=true) have SSH routes.
+        success_msg: "{{ container | default('dev') }}"
+
+- name: Create the container's tunnel, DNS and Access app
+  ansible.builtin.import_playbook: _dev-container-tunnel.yml
+
+- name: "dev only: create the dev project's host side on one"
+  ansible.builtin.import_playbook: _dev-host.yml
+  # `when` on an import applies to every task it brings in.
+  when: (container | default('dev')) == 'dev'

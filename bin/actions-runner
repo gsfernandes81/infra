@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Target-side lifecycle for the isolated GitHub Actions runners.
 
-Run by ansible/playbooks/_actions-runner.yml on `one` and on the WSL laptop (`g14`),
+Run by ansible/roles/actions_runner on `one` and on the WSL laptop (`g14`),
 always through Ansible. The play sends one JSON context on stdin to `preflight`,
 `plan` and `apply`; no token or private repository name is ever placed in argv.
 `instance-run`, `system-start` and `system-stop` are the small commands the tracked
