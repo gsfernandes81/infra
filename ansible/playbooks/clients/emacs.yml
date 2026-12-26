@@ -48,7 +48,7 @@
     emacs_dir: "{{ home }}/.emacs.d"
     emacs_source: "{{ control_checkout }}/clients/emacs"
     config_home: "{{ lookup('env', 'XDG_CONFIG_HOME') or home ~ '/.config' }}"
-    scripts: "{{ playbook_dir }}/../files/client-home-emacs"
+    scripts: "{{ ansible_root }}/playbooks/files/client-home-emacs"
     # SOURCE's one line that is not a comment: `<url> <sha>`.
     solo_pin: >-
       {{ lookup('file', emacs_source ~ '/SOURCE').splitlines()

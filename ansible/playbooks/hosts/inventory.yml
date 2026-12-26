@@ -279,7 +279,7 @@
       # run_once with the linear strategy runs this after every host has finished the
       # tasks above, so hostvars are fully populated by the time the template renders.
       ansible.builtin.template:
-        src: "{{ playbook_dir }}/../../templates/fleet-inventory.md.j2"
+        src: "{{ ansible_root }}/templates/fleet-inventory.md.j2"
         dest: "{{ fleet_inventory_report }}"
         mode: "0644"
       delegate_to: localhost

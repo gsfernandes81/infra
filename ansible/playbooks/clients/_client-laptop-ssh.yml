@@ -132,5 +132,5 @@
             create: true
             marker: "# {mark} infra-laptop (ansible/playbooks/clients/ssh-config.yml)"
             insertbefore: BOF
-            block: "{{ lookup('template', '../../templates/ssh-laptop-block.j2') }}"
+            block: "{{ lookup('template', ansible_root ~ '/templates/ssh-laptop-block.j2') }}"
             mode: "0600"

@@ -160,7 +160,7 @@
     - name: Check the ssh templates are plain ASCII
       tags: [ssh]
       ansible.builtin.assert:
-        that: lookup('file', '../../templates/' ~ item) is not search('[^\t\n\r -~]')
+        that: lookup('file', ansible_root ~ '/templates/' ~ item) is not search('[^\t\n\r -~]')
         fail_msg: >-
           ansible/templates/{{ item }} has a character outside printable ASCII. Everything
           it renders reaches the laptop's Windows side, where the console codepage turns
@@ -899,7 +899,7 @@
         # person reading ~/.ssh/config needs, and it is the key the absent task above has
         # to be told about the next time it changes.
         marker: "# {mark} {{ dev_alias }} (ansible/playbooks/clients/ssh-config.yml)"
-        block: "{{ lookup('template', '../../templates/ssh-dev-block.j2') }}"
+        block: "{{ lookup('template', ansible_root ~ '/templates/ssh-dev-block.j2') }}"
       vars:
         # identity_named, NOT identity_usable, and the rename is the whole fix.
         # `set_fact` outranks task `vars:` in Ansible's precedence — 19 against 15 — so a
@@ -947,7 +947,7 @@
       # actually provides, and it leaves the template an ordinary LF file like every
       # other one in the repo.
       ansible.builtin.template:
-        src: ../../templates/cf-access.cmd.j2
+        src: "{{ ansible_root }}/templates/cf-access.cmd.j2"
         dest: "{{ win_wrapper_wsl }}"
         newline_sequence: "\r\n"
       # No mode, for the drvfs reason above. The wrapper holds no secret — it names the
@@ -1011,7 +1011,7 @@
         create: true
         insertbefore: '^Host \*\s*$'
         marker: "# {mark} {{ dev_alias }} (ansible/playbooks/clients/ssh-config.yml)"
-        block: "{{ lookup('template', '../../templates/ssh-dev-block.j2') }}"
+        block: "{{ lookup('template', ansible_root ~ '/templates/ssh-dev-block.j2') }}"
       vars:
         windows: true
         identity_named: "{{ win_identity_usable }}"
@@ -1051,12 +1051,12 @@
           #
           # -- 2. the wrapper, at {{ win_wrapper }} -------------------
           # ---8<--- cf-access-{{ dev_alias }}.cmd ---8<---
-          {{ lookup('template', '../../templates/cf-access.cmd.j2') }}
+          {{ lookup('template', ansible_root ~ '/templates/cf-access.cmd.j2') }}
           # ---8<--- end ---8<---
           #
           # -- 3. this block, in %USERPROFILE%\.ssh\config, ABOVE its `Host *` ----
           # BEGIN {{ dev_alias }} (ansible/playbooks/clients/ssh-config.yml)
-          {{ lookup('template', '../../templates/ssh-dev-block.j2') }}
+          {{ lookup('template', ansible_root ~ '/templates/ssh-dev-block.j2') }}
           # END {{ dev_alias }} (ansible/playbooks/clients/ssh-config.yml)
       vars:
         windows: true

@@ -20,7 +20,7 @@
   become: false
 
   vars:
-    unlock_script: "{{ lookup('ansible.builtin.file', '../files/unlock-volumes.sh') }}"
+    unlock_script: "{{ lookup('ansible.builtin.file', ansible_root ~ '/playbooks/files/unlock-volumes.sh') }}"
     # No `only` here: a play var outranks the inventory, where the simulation sets it per
     # host. It is read as `only | default('')`.
 

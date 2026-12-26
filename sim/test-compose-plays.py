@@ -115,7 +115,7 @@ esac
         (variables / f"{host}.yml").write_text(json.dumps({"compose_deployments": self.placements[host]}))
 
     def play(self, action, *args, failure=None, expected_write="", **options):
-        variables = dict(control_checkout=str(self.root), ansible_become=False, **options)
+        variables = dict(ansible_root=str(ANSIBLE), control_checkout=str(self.root), ansible_become=False, **options)
         before = self.log.read_text()
         run = subprocess.run(
             ["ansible-playbook", "-i", self.inventory, f"playbooks/containers/{action}.yml",

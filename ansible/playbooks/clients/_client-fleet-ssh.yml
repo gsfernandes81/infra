@@ -178,7 +178,7 @@
     # which are ASCII by hand.
     - name: Check the fleet ssh templates are plain ASCII
       ansible.builtin.assert:
-        that: lookup('file', '../../templates/' ~ item) is not search('[^\t\n\r -~]')
+        that: lookup('file', ansible_root ~ '/templates/' ~ item) is not search('[^\t\n\r -~]')
         fail_msg: >-
           ansible/templates/{{ item }} has a character outside printable ASCII.
           The laptop's copy of this block is read and edited under a Windows codepage,
@@ -313,7 +313,7 @@
 
     - name: Write the fleet ProxyCommand script, mode 700
       ansible.builtin.template:
-        src: ../../templates/fleet-access-ssh.sh.j2
+        src: "{{ ansible_root }}/templates/fleet-access-ssh.sh.j2"
         dest: "{{ fleet_access_ssh }}"
         mode: "0700"
       vars:
@@ -330,7 +330,7 @@
         # Names the play you RE-RUN, not this imported half — see clients/_client-dev-ssh.yml.
         marker: "# {mark} infra-fleet (ansible/playbooks/clients/ssh-config.yml)"
         insertbefore: '^Host \*\s*$'
-        block: "{{ lookup('template', '../../templates/ssh-fleet-block.j2') }}"
+        block: "{{ lookup('template', ansible_root ~ '/templates/ssh-fleet-block.j2') }}"
         mode: "0600"
       vars:
         cloudflared: "{{ cfd_resolved }}"
@@ -435,7 +435,7 @@
 
     - name: "WSL only: write cf-access-fleet.cmd"
       ansible.builtin.template:
-        src: ../../templates/cf-access-fleet.cmd.j2
+        src: "{{ ansible_root }}/templates/cf-access-fleet.cmd.j2"
         dest: "{{ win_fleet_wrapper_wsl }}"
         newline_sequence: "\r\n"
       when: on_windows_client | bool
@@ -451,7 +451,7 @@
         create: true
         marker: "# {mark} infra-fleet (ansible/playbooks/clients/ssh-config.yml)"
         insertbefore: '^Host \*\s*$'
-        block: "{{ lookup('template', '../../templates/ssh-fleet-block.j2') }}"
+        block: "{{ lookup('template', ansible_root ~ '/templates/ssh-fleet-block.j2') }}"
       vars:
         cloudflared: "{{ windows_cloudflared }}"
         adb_jump: true
@@ -478,11 +478,11 @@
           # {{ win_fleet_wrapper }}. The laptop's fleet token is minted by running the play
           # in WSL; there is no way to make it from here.
           # ---8<--- cf-access-fleet.cmd ---8<---
-          {{ lookup('template', '../../templates/cf-access-fleet.cmd.j2') }}
+          {{ lookup('template', ansible_root ~ '/templates/cf-access-fleet.cmd.j2') }}
           # ---8<--- end ---8<---
           #
           # BEGIN infra-fleet (ansible/playbooks/clients/ssh-config.yml)
-          {{ lookup('template', '../../templates/ssh-fleet-block.j2') }}
+          {{ lookup('template', ansible_root ~ '/templates/ssh-fleet-block.j2') }}
           # END infra-fleet (ansible/playbooks/clients/ssh-config.yml)
       vars:
         cloudflared: "{{ windows_cloudflared }}"

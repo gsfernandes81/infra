@@ -15,7 +15,7 @@
 - name: Read the one-shots of each deployment
   # Completed one-shots must stay exited even when other services need starting.
   ansible.builtin.script:
-    cmd: "{{ playbook_dir }}/../files/compose-oneshots.py"
+    cmd: "{{ ansible_root }}/playbooks/files/compose-oneshots.py"
     chdir: "{{ hostvars[item.host].infra_checkout }}/deployments/{{ item.name }}"
     executable: /usr/bin/python3
   loop: "{{ sd_run }}"

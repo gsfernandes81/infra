@@ -45,11 +45,11 @@
 # bring-up can be planned. The check after it is then the backstop for the hook as well.
 - name: Stat the preflight hook for {{ dep.name }}
   ansible.builtin.stat:
-    path: "{{ playbook_dir }}/../../deploy-hooks/{{ dep.name }}/preflight.yml"
+    path: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/preflight.yml"
   register: dep_preflight
 
 - name: "If it has a preflight hook: run it"
-  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../deploy-hooks/{{ dep.name }}/preflight.yml"
+  ansible.builtin.include_tasks: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/preflight.yml"
   when: dep_preflight.stat.exists
 
 - name: Note the variables compose.yaml requires
@@ -65,7 +65,7 @@
   # Only service_completed_successfully dependencies may exit successfully.
   # restart: "no" also occurs on long-running services and cannot identify them.
   ansible.builtin.script:
-    cmd: ../files/compose-oneshots.py
+    cmd: "{{ ansible_root }}/playbooks/files/compose-oneshots.py"
     chdir: "{{ dep_dir }}"
     executable: /usr/bin/python3
   register: dep_oneshot_out
@@ -290,12 +290,12 @@
     # ── do ───────────────────────────────────────────────────────────────────────
     - name: Stat the prepare hook for {{ dep.name }}
       ansible.builtin.stat:
-        path: "{{ playbook_dir }}/../../deploy-hooks/{{ dep.name }}/prepare.yml"
+        path: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/prepare.yml"
       register: dep_prepare
       when: dep_go | bool
 
     - name: "If going ahead and it has a prepare hook: run it"
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../deploy-hooks/{{ dep.name }}/prepare.yml"
+      ansible.builtin.include_tasks: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/prepare.yml"
       when:
         - dep_go | bool
         - dep_prepare.stat.exists | default(false)
@@ -391,12 +391,12 @@
 
     - name: Stat the probe hook for {{ dep.name }}
       ansible.builtin.stat:
-        path: "{{ playbook_dir }}/../../deploy-hooks/{{ dep.name }}/probe.yml"
+        path: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/probe.yml"
       register: dep_probe
       when: dep_go | bool
 
     - name: "If going ahead and it has a probe hook: run it"
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/../../deploy-hooks/{{ dep.name }}/probe.yml"
+      ansible.builtin.include_tasks: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/probe.yml"
       when:
         - dep_go | bool
         - dep_probe.stat.exists | default(false)

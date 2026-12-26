@@ -113,7 +113,8 @@ cf_access_emails_howto: |
 
 # This repo's checkout on the control node: the one being reviewed, and the source of the
 # files plays compare against the host's (`infra_checkout`, group_vars/fleet.yml).
-control_checkout: "{{ (playbook_dir ~ '/../../..') | realpath }}"
+ansible_root: "{{ ansible_config_file | realpath | dirname }}"
+control_checkout: "{{ ansible_root | dirname }}"
 
 # ── isolated GitHub Actions runners (runners/server.yml, runners/laptop.yml) ──
 # The runner administration token and the repository allowlist live ONLY on the control

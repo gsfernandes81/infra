@@ -58,7 +58,7 @@
   when: sd_start
 
 - name: Require Samba's data subvolume before resuming the share
-  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../deploy-hooks/samba/preflight.yml"
+  ansible.builtin.include_tasks: "{{ ansible_root }}/deploy-hooks/samba/preflight.yml"
   loop: "{{ sd_run | selectattr('name', 'eq', 'samba') | list }}"
   loop_control:
     loop_var: dep
