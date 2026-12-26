@@ -15,7 +15,7 @@
 - name: Read the one-shots of each deployment
   # Completed one-shots must stay exited even when other services need starting.
   ansible.builtin.script:
-    cmd: "{{ playbook_dir }}/files/compose-oneshots.py"
+    cmd: "{{ playbook_dir }}/../files/compose-oneshots.py"
     chdir: "{{ hostvars[item.host].infra_checkout }}/deployments/{{ item.name }}"
     executable: /usr/bin/python3
   loop: "{{ sd_run }}"
@@ -79,7 +79,7 @@
     fail_msg: >-
       No containers to start for
       {{ sd_empty | map(attribute='host') | zip(sd_empty | map(attribute='name')) | map('join', '/') | join(', ') }}.
-      Creating them is a redeploy: server-deploy-compose.yml -e deployment=<name> -K.
+      Creating them is a redeploy: containers/deploy.yml -e deployment=<name> -K.
       Nothing has been started.
     success_msg: every deployment has its containers
   when: sd_start
@@ -101,7 +101,7 @@
     that: sd_missing | length == 0
     fail_msg: >-
       Missing containers for {{ item.item.name }}: {{ sd_missing | join(', ') }}.
-      Investigate before using server-deploy-compose.yml to create them.
+      Investigate before using containers/deploy.yml to create them.
     quiet: true
   vars:
     sd_missing: >-

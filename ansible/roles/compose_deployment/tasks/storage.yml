@@ -17,7 +17,7 @@
     that: mount_result.rc == 0
     fail_msg: >-
       Cannot verify {{ mount_result.required_mount }} is mounted on {{ compose_deployment_item.host }}.
-      Check the filesystem and unlock encrypted storage with server-unlock-arrays.yml
+      Check the filesystem and unlock encrypted storage with storage/unlock.yml
       --limit {{ compose_deployment_item.host }} -K before retrying.
     quiet: true
   loop: "{{ compose_deployment_mount_check.results }}"

@@ -1,8 +1,8 @@
 """A stand-in for the parts of Cloudflare's API that cloudflare/api_token and
-cloudflare/tunnel call, so server-create-host-tunnel.yml can be run end to end with no account,
-and the Access calls server-create-fleet-ssh-access.yml makes (applications, reusable
+cloudflare/tunnel call, so cloudflare/host-tunnel.yml can be run end to end with no account,
+and the Access calls cloudflare/fleet-ssh-access.yml makes (applications, reusable
 policies, service tokens), and those cloudflare/access_app makes for
-server-create-browser-login.yml (an application and its app-scoped policies), with
+cloudflare/browser-login.yml (an application and its app-scoped policies), with
 cloudflare/dns's records, deletes included. It keeps its state in memory, answers in
 Cloudflare's envelope (success, errors, result), and never records an Authorization header.
 An application, and an app-scoped policy, is answered as Cloudflare answers one: with ids,
@@ -16,7 +16,7 @@ Four paths are not Cloudflare's: GET /__state returns what it holds, POST /__con
 for the tests' adverse cases, and GET /__probe/<hostname> stands in for the edge, answering
 an unauthenticated request with 403 when an Access application covers the hostname (or it
 is `control`) and 200 otherwise; and GET /__login/<hostname> is the same edge seen by a
-browser, for server-create-browser-login.yml: a 302 to the team's cloudflareaccess.com login
+browser, for cloudflare/browser-login.yml: a 302 to the team's cloudflareaccess.com login
 when an application with an `allow` policy covers the hostname (or it is `control`), and
 200 otherwise. Every DNS write records whether such an application covered the name at that
 moment, so a test can prove the login came first; a record DELETE can be made to answer

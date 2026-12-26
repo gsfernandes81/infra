@@ -2,7 +2,7 @@
   Updates on this box are by hand, from the control node, one host at a time:
 
     cd ~/infra/ansible
-    ansible-playbook playbooks/server-update-leap.yml --limit HOST -K
+    ansible-playbook playbooks/hosts/update-leap.yml --limit HOST -K
 
   It updates, moves the cloudflared and Compose pins, reboots, and reports done
   once the box answers again.

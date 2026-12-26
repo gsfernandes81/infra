@@ -1,4 +1,4 @@
-# How calibre-web is reached — read by ansible/playbooks/server-create-deployment-tunnel.yml.
+# How calibre-web is reached — read by ansible/playbooks/cloudflare/deployment-tunnel.yml.
 # Placement comes from compose_deployments in ansible/host_vars/.
 
 # An Access login in front of the whole hostname, admitting the addresses in

@@ -1,7 +1,7 @@
 #!/bin/bash
 # pass and fail always succeed, so `A && pass || fail` can never run both.
 # shellcheck disable=SC2015
-# Runs ansible/playbooks/server-create-host-tunnel.yml end to end against mock_api.py, on a
+# Runs ansible/playbooks/cloudflare/host-tunnel.yml end to end against mock_api.py, on a
 # CI runner, with `simnew` as the runner itself: a dry run, a real run, a re-run, and the
 # adverse cases (no target, a host with a tracked tunnel config, a bad token, a refused
 # write, a dead tunnel, a CNAME pointed elsewhere). `simnew` is in this script's inventory
@@ -73,7 +73,7 @@ leaks() {
 	return 0
 }
 play() {
-	ansible-playbook -i inventory.sim playbooks/server-create-host-tunnel.yml \
+	ansible-playbook -i inventory.sim playbooks/cloudflare/host-tunnel.yml \
 		-e "cf_api=$api" "$@" > play.log 2>&1
 	local rc=$?
 	leaks play.log "the play's output"
@@ -83,7 +83,7 @@ play() {
 # Check full module results for leaks at -vv too.
 play_verbose() {
 	ansible-playbook -vv -i inventory.sim \
-		playbooks/server-create-host-tunnel.yml -e "cf_api=$api" "$@" > play-verbose.log 2>&1
+		playbooks/cloudflare/host-tunnel.yml -e "cf_api=$api" "$@" > play-verbose.log 2>&1
 	local rc=$?
 	leaks play-verbose.log "a -vv transcript"
 	rm -f play-verbose.log

@@ -266,8 +266,8 @@ play_machine() { # <one|g14> <playbook> <logfile> <path-extra...> <-- ansible ar
 	tail -n 18 "$log" | sed 's/^/    | /'
 	return $rc
 }
-one() { play_machine one playbooks/server-actions-runners.yml one-play.log "$@"; }
-g14() { play_machine g14 playbooks/client-laptop-actions-runner.yml g14-play.log "$@"; }
+one() { play_machine one playbooks/runners/server.yml one-play.log "$@"; }
+g14() { play_machine g14 playbooks/runners/laptop.yml g14-play.log "$@"; }
 # Check full task results for leaks at -vv.
 play_machine_verbose() {
 	local machine=$1 book=$2 logname=$3
@@ -293,7 +293,7 @@ rem_writes() { jq_state 's["removal_writes"]'; }
 echo "== syntax checks"
 python3 -m py_compile "$repo/bin/actions-runner" "$repo/bin/actions-runner-admin" "$here/mock_github.py" "$here/fakebin_dispatcher.py" \
 	&& pass "python tools compile" || fail "python compile"
-for book in playbooks/server-actions-runners.yml playbooks/client-laptop-actions-runner.yml; do
+for book in playbooks/runners/server.yml playbooks/runners/laptop.yml; do
 	if ansible-playbook --syntax-check -i inventory.actions-sim "$book" > "$work/syntax.log" 2>&1; then
 		pass "syntax check $book"
 	else
@@ -462,24 +462,24 @@ fi
 
 echo "== server refusals and check mode on one"
 if one -e target=zero; then fail "server play ran for target=zero"; else
-	says "$work/one-play.log" "server-actions-runners.yml runs on one only" && pass "refused target=zero" || fail "target=zero not refused by its check"
+	says "$work/one-play.log" "runners/server.yml runs on one only" && pass "refused target=zero" || fail "target=zero not refused by its check"
 fi
-if play_machine one playbooks/server-actions-runners.yml one-play.log -e actions_runner_arch_override=x86_64; then
+if play_machine one playbooks/runners/server.yml one-play.log -e actions_runner_arch_override=x86_64; then
 	fail "server play accepted x86_64 on one"
 else
 	says "$work/one-play.log" "one is ARM64" && pass "refused wrong architecture on one" || fail "wrong arch not refused by its check"
 fi
-if play_machine one playbooks/server-actions-runners.yml one-play.log -e actions_runner_sysroot="$work/sysroot-nocgroup"; then
+if play_machine one playbooks/runners/server.yml one-play.log -e actions_runner_sysroot="$work/sysroot-nocgroup"; then
 	fail "server play accepted missing cgroup controllers"
 else
 	says "$work/one-play.log" "cgroup v2 controllers missing" && pass "refused missing cgroup delegation/limits" || fail "missing cgroup not refused by its check"
 fi
-if play_machine one playbooks/server-actions-runners.yml one-play.log -e actions_runner_sysroot="$work/sysroot-nouserns"; then
+if play_machine one playbooks/runners/server.yml one-play.log -e actions_runner_sysroot="$work/sysroot-nouserns"; then
 	fail "server play accepted disabled userns"
 else
 	says "$work/one-play.log" "unprivileged user namespaces are disabled" && pass "refused missing user namespace isolation" || fail "userns not refused by its check"
 fi
-if play_machine one playbooks/server-actions-runners.yml one-play.log -e actions_runner_memory_max=; then
+if play_machine one playbooks/runners/server.yml one-play.log -e actions_runner_memory_max=; then
 	fail "server play accepted empty memory limit"
 else
 	says "$work/one-play.log" "isolation limits incomplete" && pass "refused missing aggregate memory limit" || fail "missing limit not refused by its check"
@@ -507,7 +507,7 @@ for cmd in ansible-playbook python3 env git sh bash; do
 	found=$(command -v "$cmd" 2>/dev/null || true)
 	[ -n "$found" ] && [ ! -e "$nopodman_bin/$cmd" ] && ln -s "$found" "$nopodman_bin/$cmd"
 done
-if SIM_BIN_OVERRIDE="$nopodman_bin" play_machine one playbooks/server-actions-runners.yml one-play.log; then
+if SIM_BIN_OVERRIDE="$nopodman_bin" play_machine one playbooks/runners/server.yml one-play.log; then
 	fail "server play ran without podman"
 else
 	says "$work/one-play.log" "missing sandbox prerequisites: podman" && pass "refused missing podman isolation prerequisite" || fail "missing podman not refused by its check"
@@ -526,7 +526,7 @@ tree_before=$(cd "$one_behind" && git ls-files -z | xargs -0 sha256sum | sha256s
 if one --check -e infra_checkout="$one_behind"; then
 	fail "server check accepted a behind checkout"
 else
-	says "$work/one-play.log" "server-sync-checkout.yml --limit one" \
+	says "$work/one-play.log" "hosts/sync.yml --limit one" \
 		&& pass "refused behind checkout with guidance" || fail "behind checkout not refused by its check"
 fi
 [ "$(git -C "$one_behind" rev-parse HEAD)" = "$head_before" ] \
@@ -605,7 +605,7 @@ done
 
 # ── 2. first install on one, verbose transcript, re-run ──────────────────────
 echo "== first install on one (a -vv transcript is searched for secrets)"
-if play_machine_verbose one playbooks/server-actions-runners.yml one-play-verbose.log; then
+if play_machine_verbose one playbooks/runners/server.yml one-play-verbose.log; then
 	pass "first install on one exits 0"
 else
 	fail "first install on one failed"
@@ -720,17 +720,17 @@ cp "$one_root/instances/101/config/.runner" "$one_root/instances/101/runner/.run
 
 # ── 3. laptop g14 refusals, check mode, install and re-run ───────────────────
 echo "== g14 refusals"
-if (export TERMUX_VERSION=0.118; play_machine g14 playbooks/client-laptop-actions-runner.yml g14-play.log); then
+if (export TERMUX_VERSION=0.118; play_machine g14 playbooks/runners/laptop.yml g14-play.log); then
 	fail "client play ran on Termux"
 else
 	says "$work/g14-play.log" "Termux is not a supported runner host" && pass "refused Termux" || fail "Termux not refused by its check"
 fi
-if play_machine g14 playbooks/client-laptop-actions-runner.yml g14-play.log -e actions_runner_arch_override=aarch64; then
+if play_machine g14 playbooks/runners/laptop.yml g14-play.log -e actions_runner_arch_override=aarch64; then
 	fail "g14 play accepted aarch64"
 else
 	says "$work/g14-play.log" "g14 is x86-64" && pass "refused wrong architecture on g14" || fail "g14 wrong arch not refused"
 fi
-if play_machine g14 playbooks/client-laptop-actions-runner.yml g14-play.log -e actions_runner_sysroot="$work/sysroot-nog14wsl"; then
+if play_machine g14 playbooks/runners/laptop.yml g14-play.log -e actions_runner_sysroot="$work/sysroot-nog14wsl"; then
 	fail "g14 play accepted non-WSL"
 else
 	says "$work/g14-play.log" "must be WSL" && pass "refused non-WSL host" || fail "non-WSL not refused"
@@ -828,7 +828,7 @@ if one -e actions_runner_action=disable; then fail "stopped a busy runner"; else
 	says "$work/one-play.log" "refusing to stop/disable while runner(s) busy" && pass "refused to stop/disable busy runner" || fail "busy stop not refused"
 fi
 [ "$(var "$one_sim" 'f["services"]["infra-actions-runners.service"]["active"]')" = True ] && pass "busy refusal left service running" || fail "busy refusal stopped service"
-if play_machine one playbooks/server-actions-runners.yml one-play.log -e actions_runner_action=update -e actions_runner_version=2.339.2 -e actions_runner_sha256_arm64="$arm2" -e actions_runner_sha256_x64="$x642"; then
+if play_machine one playbooks/runners/server.yml one-play.log -e actions_runner_action=update -e actions_runner_version=2.339.2 -e actions_runner_sha256_arm64="$arm2" -e actions_runner_sha256_x64="$x642"; then
 	fail "updated a busy runner"
 else
 	says "$work/one-play.log" "is busy; refusing to stop/update" && pass "refused update while busy" || fail "busy update not refused"
@@ -982,7 +982,7 @@ if one -e actions_runner_action=remove; then fail "removed while still registere
 	says "$work/one-play.log" "run unregister first" && pass "remove refused until unregister has run" || fail "remove registered not refused"
 fi
 tok=$(token_requests)
-if play_machine_verbose one playbooks/server-actions-runners.yml one-play-verbose.log -e actions_runner_action=unregister; then
+if play_machine_verbose one playbooks/runners/server.yml one-play-verbose.log -e actions_runner_action=unregister; then
 	pass "unregister exits 0 (a -vv transcript is searched for secrets)"
 else
 	fail "unregister failed"

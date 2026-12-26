@@ -118,7 +118,7 @@ esac
         variables = dict(control_checkout=str(self.root), ansible_become=False, **options)
         before = self.log.read_text()
         run = subprocess.run(
-            ["ansible-playbook", "-i", self.inventory, f"playbooks/server-{action}.yml",
+            ["ansible-playbook", "-i", self.inventory, f"playbooks/containers/{action}.yml",
              "-e", json.dumps(variables), *args], cwd=ANSIBLE, text=True, timeout=90,
             env=dict(os.environ, ROOT=str(self.root), PATH=f"{self.root}:{os.environ['PATH']}"),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -132,45 +132,45 @@ esac
         return run.stdout
 
     def test_start_stop(self):
-        self.play("start-deployments", "--check", deployment="books")
-        self.play("start-deployments", deployment="books")  # no answer
+        self.play("start", "--check", deployment="books")
+        self.play("start", deployment="books")  # no answer
         self.assertEqual(self.log.read_text(), "")
-        self.play("start-deployments", deployment="books", assume_yes=True)
-        self.play("start-deployments", deployment="books", assume_yes=True)
-        self.play("stop-deployments", deployment="books", services="web", assume_yes=True)
+        self.play("start", deployment="books", assume_yes=True)
+        self.play("start", deployment="books", assume_yes=True)
+        self.play("stop", deployment="books", services="web", assume_yes=True)
         self.assertEqual(self.log.read_text(), "compose start web\ncompose stop web\n")
 
     def test_selection(self):
-        self.play("stop-deployments", "--limit", "containerized", failure="Use --limit")
-        self.play("stop-deployments", "--limit", "one", deployment="books", failure="Use --limit")
-        self.play("stop-deployments", failure="Say which")
-        self.play("stop-deployments", deployment="books", start=True, failure="server-start-deployments")
-        self.play("start-deployments", deployment="absent", failure="No unique")
-        self.play("stop-deployments", deployment="books", services="web,typo", failure="Unknown or missing")
+        self.play("stop", "--limit", "containerized", failure="Use --limit")
+        self.play("stop", "--limit", "one", deployment="books", failure="Use --limit")
+        self.play("stop", failure="Say which")
+        self.play("stop", deployment="books", start=True, failure="containers/start")
+        self.play("start", deployment="absent", failure="No unique")
+        self.play("stop", deployment="books", services="web,typo", failure="Unknown or missing")
         (self.root / "partial").touch()
-        self.play("start-deployments", deployment="books", failure="Missing containers for books")
+        self.play("start", deployment="books", failure="Missing containers for books")
         (self.root / "empty").touch()
-        self.play("start-deployments", deployment="books", failure="No containers to start")
+        self.play("start", deployment="books", failure="No containers to start")
         self.place("zero", "books")
-        self.play("stop-deployments", deployment="books", failure="Invalid placement")
+        self.play("stop", deployment="books", failure="Invalid placement")
 
     def test_changed_id(self):
         (self.root / "replace").touch()
-        self.play("start-deployments", deployment="books", assume_yes=True,
+        self.play("start", deployment="books", assume_yes=True,
                   failure="missing, recreated", expected_write="compose start web\n")
 
     def test_deploy_scope(self):
-        self.play("deploy-compose", deployment="books", services="web", failure="Omit --limit")
-        self.play("deploy-compose", deployment="all", assume_yes=True, failure="refused with all")
-        self.play("bring-up-deployment", deployment="books", target="one", failure="Omit --limit")
+        self.play("deploy", deployment="books", services="web", failure="Omit --limit")
+        self.play("deploy", deployment="all", assume_yes=True, failure="refused with all")
+        self.play("bring-up", deployment="books", target="one", failure="Omit --limit")
 
     def test_storage(self):
         for action, options in [
             ("start-immich", {}),
-            ("deploy-compose", {"deployment": "immich"}),
+            ("deploy", {"deployment": "immich"}),
         ]:
             self.play(action, failure="Cannot verify /media/immich", **options)
-        self.play("start-deployments", "--limit", "zero", failure="Cannot verify /media/immich")
+        self.play("start", "--limit", "zero", failure="Cannot verify /media/immich")
         (self.root / "mounted").touch()
         self.play("start-immich", "--check")
         self.play("start-immich")
@@ -179,7 +179,7 @@ esac
             "start immich_machine_learning", "start immich_server"])
         ordered = self.log.read_text()
         self.log.write_text("")
-        self.play("start-deployments", "--limit", "zero", assume_yes=True)
+        self.play("start", "--limit", "zero", assume_yes=True)
         self.assertEqual(self.log.read_text(), ordered)
 
 

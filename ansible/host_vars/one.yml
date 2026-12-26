@@ -1,5 +1,5 @@
 ---
-# ── for server-setup-leap.yml, only where one differs (group_vars/leap.yml) ──
+# ── for hosts/setup-leap.yml, only where one differs (group_vars/leap.yml) ──
 # The address in one's tracked profile, hosts/one/leap/system/wired.nmconnection. A run that
 # came in on another address, a fresh box's DHCP one, reconnects here after the reboot that
 # brings the profile in.

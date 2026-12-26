@@ -8,7 +8,7 @@
 #   cf_hostname       the CNAME this tunnel serves
 #   cf_unknown_id     the inline filler for ids only a write could produce; the reason it is
 #                     inline and not a set_fact is beside its definition in
-#                     _dev-container-tunnel.yml, and it is the reason --check is a real dry run
+#                     dev/_dev-container-tunnel.yml, and it is the reason --check is a real dry run
 #   cf_creds_path     host credentials file outside the checkout
 #   cf_dns_comment    the record's comment at Cloudflare, naming who manages it
 #   cf_dead_tunnel_hint  one sentence on what fails while the credentials name a dead tunnel
@@ -20,7 +20,7 @@
 #                     A root-owned 0600 file is unreadable to it and the connector dies on start.
 
 # ── 0  the token, the zone and the account ─────────────────────────────
-# `check_mode: false` on every read, the same reason server-generate-fleet-inventory.yml
+# `check_mode: false` on every read, the same reason hosts/inventory.yml
 # carries it: under --check a task is skipped by default, so a dry run would resolve
 # nothing and then fail on every id it needed. A read is safe in check mode by
 # definition. The writes below carry no such line, so --check skips exactly those.

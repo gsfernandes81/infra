@@ -1,6 +1,6 @@
 # The packages every Leap host carries, one per line; a line's text after # is ignored.
-# ansible/playbooks/server-setup-leap.yml installs them on a new host, after Combustion's
-# offline first boot, and server-update-leap.yml installs any that are missing into the
+# ansible/playbooks/hosts/setup-leap.yml installs them on a new host, after Combustion's
+# offline first boot, and hosts/update-leap.yml installs any that are missing into the
 # snapshot its update builds, so a name added here reaches every host at its next update.
 #
 # Install only: neither ever removes a package, so a name taken off this list stays on

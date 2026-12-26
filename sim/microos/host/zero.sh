@@ -6,7 +6,7 @@
 # root's restore key with three's host key and Immich's .env, and no secrets directory,
 # which make-stick refuses on zero. Its disks are built in a VM of their
 # own first (make_disks). Its array is LOCKED at every boot, as crypttab leaves it, and the
-# hooks below open it with server-unlock-arrays.yml, from the runner, before each run of the
+# hooks below open it with storage/unlock.yml, from the runner, before each run of the
 # box's checks; the first time, with a container waiting on the bare mountpoint, which must
 # come back by itself. After the play they pull zero's snapshots as three would.
 
@@ -181,7 +181,7 @@ INV
 	install -d -m 700 "$HOME/.ssh/cp"
 	( cd "$repo/ansible" && SIM_ANSWERS=$(printf '{"/media/immich on zero": "%s"}' "$luks_password") \
 		ANSIBLE_CONFIG=$repo/ansible/ansible.cfg python3 -I "$here/host/play-prompts.py" \
-		ansible-playbook -i "$unlock_inv" playbooks/server-unlock-arrays.yml -e "@$unlock_vars" "$@" \
+		ansible-playbook -i "$unlock_inv" playbooks/storage/unlock.yml -e "@$unlock_vars" "$@" \
 		) > "unlock-$label.log" 2>&1 || unlock_rc=$?
 	for s in "$password" "$luks_password"; do
 		if grep -qF "$s" "unlock-$label.log"; then
@@ -237,7 +237,7 @@ sim_before_checks() {
 		echo "FAIL the container is not failing on the bare mountpoint: $(root_sh 'docker logs sim-late 2>&1 | tail -n 1')"
 	n=$(root_sh 'docker logs sim-late 2>&1 | grep -cx marker' || true)
 
-	echo "===== server-unlock-arrays.yml for zero, from the runner"
+	echo "===== storage/unlock.yml for zero, from the runner"
 	zero_play check --check
 	[ "$unlock_rc" = 0 ] && [ -z "$unlock_prompts" ] &&
 		echo "PASS --check exits 0 and asks for nothing" ||

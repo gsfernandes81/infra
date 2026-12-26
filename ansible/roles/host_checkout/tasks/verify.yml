@@ -29,6 +29,6 @@
       {{ host_checkout_paths | join(', ') }}{{ ': ' ~ (host_checkout_check_dirty.stdout_lines | default([]) | join('; ')) if host_checkout_check_dirty.stdout_lines | default([]) | length > 0 else '' }},
       and this control node reviewed {{ host_checkout_commit | truncate(12, true, '') }}.
       Review any edits or divergence. If behind, run
-      playbooks/server-sync-checkout.yml --limit {{ host_checkout_target }} from the controller's
+      playbooks/hosts/sync.yml --limit {{ host_checkout_target }} from the controller's
       ansible directory before retrying. {{ host_checkout_untouched | default('') }}
     success_msg: "{{ host_checkout_target }} is on {{ host_checkout_commit | truncate(12, true, '') }} and clean"

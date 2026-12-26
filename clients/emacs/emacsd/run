@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/sh
 # runit service for termux-services: the Emacs server, so `emacs FILE` (emacsclient) opens
-# at once. ansible/playbooks/client-home-emacs.yml copies this to
+# at once. ansible/playbooks/clients/emacs.yml copies this to
 # $PREFIX/var/service/emacsd/.
 #
 # Through a login fish, so the server gets what conf.d sets: the LLAMA_* variables minuet

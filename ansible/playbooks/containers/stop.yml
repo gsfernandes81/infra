@@ -1,0 +1,25 @@
+---
+# Stop existing containers without recreating them. Preview with --check -K.
+# -e deployment=torrents [-e services=torrent] or --limit one (all on one).
+# One confirmation covers the displayed selection.
+
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
+  vars:
+    required_group: containerized
+    validate_limit: true
+
+- name: Stop existing Compose containers
+  hosts: "{{ 'containerized' if ansible_limit is defined else 'localhost' }}"
+  gather_facts: false
+  any_errors_fatal: true
+  pre_tasks:
+    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+      when: ansible_limit is defined
+  tasks:
+    - name: Stop the selected containers
+      ansible.builtin.import_role:
+        name: compose_deployment
+        tasks_from: lifecycle
+      vars:
+        compose_deployment_action: stop

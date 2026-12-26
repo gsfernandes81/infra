@@ -1,5 +1,5 @@
 ;;; private-early-init.el --- ours, after Solo's early-init  -*- lexical-binding: t; -*-
-;; Linked into ~/.emacs.d by ansible/playbooks/client-home-emacs.yml. Solo ignores this
+;; Linked into ~/.emacs.d by ansible/playbooks/clients/emacs.yml. Solo ignores this
 ;; file in git, so a pull of Solo never touches it.
 
 ;; Termux names this grammar libtree-sitter-markdown_inline.so, where Emacs looks for

@@ -278,7 +278,7 @@ if [ -z "$new" ] && [ -z "$bench" ]; then
 		done
 	fi
 	# root's restore key for reading this host's backups back from three, with three's
-	# host key, each as server-create-restore-key.yml and the first restore left them.
+	# host key, each as storage/create-restore-key.yml and the first restore left them.
 	# three is found in known_hosts by its tailnet address and by name.
 	if [ -e /root/.ssh/restore ]; then
 		{ [ -s /root/.ssh/restore ] && [ -s /root/.ssh/restore.pub ]; } || die "/root/.ssh/restore or its .pub is empty or missing"
@@ -504,7 +504,7 @@ elif [ -z "$bench" ]; then
 		[ -f "$repo/deployments/$dep/.env" ] && cp "$repo/deployments/$dep/.env" "$c/env/$dep.env"
 	done
 	# Each deployment's own secrets directory (its tunnel credentials, and whatever else its
-	# play keeps beside them), as server-create-deployment-tunnel.yml writes it.
+	# play keeps beside them), as cloudflare/deployment-tunnel.yml writes it.
 	for d in /home/gavin/.*-secrets; do
 		[ -d "$d" ] || continue
 		mkdir -p "$c/home"
@@ -548,7 +548,7 @@ if [ -n "$new" ]; then
 	# as for one that never ran. Read from the same tracked files the first boot reads.
 	echo "make-stick: for $host, after the first boot and the play:"
 	if [ -e "$hostdir/system/cloudflared-config.yml" ]; then
-		echo "    - a new tunnel: server-create-host-tunnel.yml"
+		echo "    - a new tunnel: cloudflare/host-tunnel.yml"
 	fi
 	echo "    - the tailnet join: remove the old node in the admin console, give its address to the new one"
 	echo "    - each deployment's secrets, from your backups or the provider"

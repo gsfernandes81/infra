@@ -1,5 +1,5 @@
 # How send2ereader is reached, read by
-# ansible/playbooks/server-create-deployment-tunnel.yml.
+# ansible/playbooks/cloudflare/deployment-tunnel.yml.
 # Placement comes from compose_deployments in ansible/host_vars/.
 
 # No Access login. The client is an e-reader's built-in browser, which cannot reasonably

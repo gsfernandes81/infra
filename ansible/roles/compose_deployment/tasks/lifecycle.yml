@@ -13,7 +13,7 @@
       Say which, one of the two: --limit <host> for every deployment on it, or
       -e deployment=<name> for one. -e services=a,b names Compose services of ONE deployment,
       so it needs -e deployment. Omit target, host, only and start; to start containers use
-      server-start-deployments.yml.
+      containers/start.yml.
     success_msg: "{{ ansible_limit | default(deployment | default('?')) }}"
 
 - name: Parse the optional service selection
@@ -47,7 +47,7 @@
 - name: Require full ordered startup for Immich
   ansible.builtin.assert:
     that: services is not defined
-    fail_msg: Start all of Immich with server-start-immich.yml -K after unlocking zero.
+    fail_msg: Start all of Immich with containers/start-immich.yml -K after unlocking zero.
   when: sd_start and 'immich' in sd_run | map(attribute='name')
 
 - name: Check storage on every selected deployment before starting any
@@ -58,7 +58,7 @@
   when: sd_start
 
 - name: Require Samba's data subvolume before resuming the share
-  ansible.builtin.include_tasks: "{{ playbook_dir }}/../deploy-hooks/samba/preflight.yml"
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../deploy-hooks/samba/preflight.yml"
   loop: "{{ sd_run | selectattr('name', 'eq', 'samba') | list }}"
   loop_control:
     loop_var: dep

@@ -1,5 +1,5 @@
 ---
-# torrents' check before the plan, included by playbooks/_deploy-compose-one.yml. It records
+# torrents' check before the plan, included by playbooks/containers/_deploy-compose-one.yml. It records
 # the port qBittorrent is configured with NOW, so probe.yml can tell a redeploy that got a
 # new forwarded port from one that did not. Read-only, and run under --check and for a
 # declined change too, which costs nothing.

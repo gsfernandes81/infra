@@ -9,8 +9,8 @@ import unittest
 
 
 PLAYS = Path(__file__).resolve().parents[1] / "ansible/playbooks"
-INSTALL = "server-install-system-files.yml"
-SYNC = "server-sync-checkout.yml"
+INSTALL = "hosts/install-system-files.yml"
+SYNC = "hosts/sync.yml"
 
 
 def git(repo, *args):
@@ -20,8 +20,8 @@ def git(repo, *args):
 class Guide(unittest.TestCase):
     def test_public_plays_are_linked(self):
         guide = (PLAYS.parent / "README.md").read_text()
-        for play in PLAYS.glob("[!_]*.yml"):
-            self.assertIn(f"](playbooks/{play.name})", guide, play.name)
+        for play in PLAYS.rglob("[!_]*.yml"):
+            self.assertIn(f"](playbooks/{play.relative_to(PLAYS)})", guide, play.name)
 
 
 class Safety(unittest.TestCase):
@@ -78,7 +78,7 @@ fi
         return result.stdout
 
     def test_fleet_scope(self):
-        for name in [INSTALL, SYNC, "server-unlock-arrays.yml"]:
+        for name in [INSTALL, SYNC, "storage/unlock.yml"]:
             self.play("-e", "target=alpha", name=name, failure="Use --limit")
 
     def test_clean(self):
@@ -112,8 +112,8 @@ fi
     def test_sync_before_preview(self):
         old = git(self.beta, "rev-parse", "HEAD")
         git(self.control, "commit", "--allow-empty", "-qm", "reviewed")
-        self.play("--check", failure="server-sync-checkout.yml")
-        self.play("--check", "--limit", "beta", name=SYNC, failure="server-sync-checkout.yml")
+        self.play("--check", failure="hosts/sync.yml")
+        self.play("--check", "--limit", "beta", name=SYNC, failure="hosts/sync.yml")
         self.assertEqual(git(self.beta, "rev-parse", "HEAD"), old)
         self.assertFalse((self.beta / ".git/FETCH_HEAD").exists())
         self.play("--limit", "beta", name=SYNC)
@@ -135,7 +135,7 @@ fi
 
     def test_inventory_preview(self):
         # Stop before data collection; only the controller Git checks are under test.
-        source = (PLAYS / "server-generate-fleet-inventory.yml").read_text()
+        source = (PLAYS / "hosts/inventory.yml").read_text()
         preflight, marker, _ = source.partition("    - name: Read the listening TCP sockets")
         self.assertTrue(marker)
         stub = self.root / "inventory.yml"
@@ -154,23 +154,23 @@ fi
         def guard(play, limit, failure=None, *args):
             selection = ["--limit", limit] if limit else []
             return self.play("--tags", "always", *selection, *args,
-                             "-e", "ntfy_url=stub ntfy_test=n", name=f"server-{play}.yml",
+                             "-e", "ntfy_url=stub ntfy_test=n", name=f"{play}.yml",
                              failure=failure)
 
-        for play in ("setup-leap", "update-leap", "create-host-tunnel", "create-restore-key",
-                     "store-backup-ntfy-url", "start-dev-containers", "prune-images"):
+        for play in ("hosts/setup-leap", "hosts/update-leap", "cloudflare/host-tunnel", "storage/create-restore-key",
+                     "storage/store-backup-ntfy-url", "dev/start", "containers/prune-images"):
             with self.subTest(play=play):
                 guard(play, "leap", "Use --limit")
-        guard("update-leap", "gamma", "Use --limit")
-        guard("update-leap", None, "Use --limit")
-        guard("update-leap", "alpha", "Use --limit", "-e", "target=beta")
-        guard("update-leap", "a*", "Use --limit")
-        guard("actions-runners", "alpha", "Expected one permitted inventory hostname", "-e", "target=alpha")
-        guard("setup-leap", "alpha", "Missing hosts/alpha/leap/MOVED")
+        guard("hosts/update-leap", "gamma", "Use --limit")
+        guard("hosts/update-leap", None, "Use --limit")
+        guard("hosts/update-leap", "alpha", "Use --limit", "-e", "target=beta")
+        guard("hosts/update-leap", "a*", "Use --limit")
+        guard("runners/server", "alpha", "Expected one permitted inventory hostname", "-e", "target=alpha")
+        guard("hosts/setup-leap", "alpha", "Missing hosts/alpha/leap/MOVED")
         moved = self.control / "hosts/alpha/leap/MOVED"
         moved.parent.mkdir(parents=True)
         moved.touch()
-        for play in ("setup-leap", "update-leap"):
+        for play in ("hosts/setup-leap", "hosts/update-leap"):
             self.assertIn("Require exactly one named", guard(play, "alpha"))
 
 

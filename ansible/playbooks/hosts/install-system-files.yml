@@ -1,0 +1,167 @@
+---
+# Install tracked system files across the fleet. Use --limit three --check --diff -K
+# to preview one host, optionally -e only=cloudflared (full filename regex).
+# Real runs fast-forward the host checkout and install without a prompt. This
+# play leaves service restarts to the caller; check its closing summary.
+#
+# bin/install-system-file validates provenance, backs up and checks each install.
+# It reads the reviewed host checkout so the on-host drift check uses the same
+# source. All selected hosts must pass preflight before any installation.
+
+- name: Install tracked system files on the fleet
+  # fleet, unless hosts/setup-leap.yml imports this play for its one target and says so in
+  # system_files_hosts. A run of its own is narrowed with -l, as before.
+  hosts: "{{ system_files_hosts | default('fleet') }}"
+  gather_facts: false
+  # One batch: every selected host must pass preflight before any file is installed.
+  # A failure during installation cannot undo writes already made on other hosts.
+  strategy: linear
+  any_errors_fatal: true
+
+  vars:
+    tool: "{{ infra_checkout }}/bin/install-system-file"
+    # infra_checkout (the host's) and control_checkout (this control node's) come from
+    # group_vars.
+
+  tasks:
+    - name: Check the selection before updating any checkout
+      ansible.builtin.assert:
+        that:
+          - target is not defined
+          - host is not defined and deployment is not defined and services is not defined
+        fail_msg: Use --limit zero to select a host and optionally -e only=<filename-regex>.
+        quiet: true
+
+    # ── the review anchor: what the person running this actually has ─────────
+    # A dirty hosts/ tree means the files reviewed locally are not the files the commit
+    # contains: the diff on screen and the diff that deploys would differ.
+    - name: Check this checkout has no uncommitted hosts/ edits
+      ansible.builtin.import_role:
+        name: host_checkout
+        tasks_from: review
+      vars:
+        host_checkout_paths: [hosts/]
+        host_checkout_untouched: Nothing was installed.
+
+    # ── the delivery vehicle: the host checkout, pinned to the anchor ────────
+    # The host side also covers bin/, because the tool that installs the files is read from
+    # the host's checkout: a dirty bin/ would install bytes nobody reviewed.
+    - name: Verify the reviewed checkout, fast-forwarding only on a real run
+      ansible.builtin.include_role:
+        name: host_checkout
+        tasks_from: sync
+      vars:
+        host_checkout_target: "{{ inventory_hostname }}"
+        host_checkout_paths: [hosts/, bin/]
+        host_checkout_commit: "{{ host_checkout_review.stdout | trim }}"
+        host_checkout_untouched: Nothing was installed.
+
+    # Let the installer select the active system directory for this host's OS.
+    - name: Read the tracked system files for {{ inventory_hostname }}
+      ansible.builtin.command:
+        cmd: "{{ tool }} --list"
+        chdir: "{{ infra_checkout }}"
+      register: tracked
+      changed_when: false
+      check_mode: false
+
+    # The tool names the host by its hostname, the play by the inventory. A box answering
+    # to another name would get that name's files, so the two must agree.
+    - name: Check the tool read hosts/{{ inventory_hostname }}
+      ansible.builtin.assert:
+        that: tracked.stdout_lines | reject('match', '^hosts/' ~ inventory_hostname ~ '/') | list | length == 0
+        fail_msg: >-
+          {{ inventory_hostname }}'s install-system-file lists
+          {{ (tracked.stdout_lines | first | dirname) if tracked.stdout_lines else 'nothing' }}, which is not
+          {{ inventory_hostname }}'s, so the box's hostname is not its inventory name.
+          Nothing was installed.
+        quiet: true
+
+    - name: Note which files to install, narrowed by -e only
+      ansible.builtin.set_fact:
+        files: >-
+          {{ tracked.stdout_lines | map('basename')
+             | select('match', '^' ~ (only | default('.*')) ~ '$') | list | sort }}
+
+    # The directory as well as the names, since the directory is what differs between a
+    # host's Alpine copies and its Leap ones.
+    - name: Print which files to install, and from where
+      ansible.builtin.debug:
+        msg: >-
+          {{ files | length }} of {{ tracked.stdout_lines | length }} under
+          {{ (tracked.stdout_lines | first | dirname) if tracked.stdout_lines else 'nothing' }}:
+          {{ files | join(' ') }}
+
+    # ── dry run, ALWAYS — this is what --check shows and what a real run previews ─
+    # Not --commit. The tool prints the diff it would apply and exits 0 if clean,
+    # 1 if it would refuse (missing --new, validator failure). Both outcomes are shown.
+    # --allow-content-change HERE TOO, not only on the install. Without it the tool
+    # refuses a content diff (rc 1), and the install below only takes rc-0 items — so
+    # the play could never deploy a content change at all. Found on its first real run,
+    # 2026-08-24: the cloudflared init script sat undeployed with a green recap. The
+    # human-review purpose of the flag is served by the pushed git diff and by the
+    # preview below; the tool's refusal exists for interactive use, not this path.
+    - name: Read the dry-run diff of each tracked file
+      ansible.builtin.command:
+        cmd: "{{ tool }} {{ item }} --new --allow-content-change"
+        chdir: "{{ infra_checkout }}"
+      register: dry
+      loop: "{{ files }}"
+      changed_when: "ansible_check_mode and dry.rc == 0 and 'Nothing to do' not in dry.stdout"
+      failed_when: false
+      become: true
+      check_mode: false
+
+    - name: Print the diff for each file that would change
+      ansible.builtin.debug:
+        # Joined into ONE string, deliberately: a list of lines renders under
+        # result_format=yaml as quoted, escaped list items — unreadable on a phone,
+        # which is where this play is reviewed. A multiline string renders as a block
+        # scalar: real newlines, no quoting, the diff as the tool printed it.
+        msg: "{{ (item.stdout_lines + (item.stderr_lines | default([]))) | join('\n') }}"
+      loop: "{{ dry.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: "'Nothing to do' not in item.stdout"
+
+    - name: Refuse the batch if any file failed its preview
+      ansible.builtin.assert:
+        that: refused_files | length == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: preview failed for {{ refused_files | join(', ') }}.
+          No system files were installed on any selected host.
+        quiet: true
+      vars:
+        refused_files: "{{ dry.results | rejectattr('rc', 'equalto', 0) | map(attribute='item') | list }}"
+
+    # ── install, only on a real run, only what differs ───────────────────────
+    - name: Install each file that differs
+      ansible.builtin.command:
+        cmd: "{{ tool }} {{ item.item }} --commit --new --allow-content-change"
+        chdir: "{{ infra_checkout }}"
+      register: inst
+      loop: "{{ dry.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when:
+        - not ansible_check_mode
+        - "'Nothing to do' not in item.stdout"
+        - item.rc == 0
+      become: true
+      changed_when: true
+
+    # ── say what needs a human now ───────────────────────────────────────────
+    - name: "If anything installed: print what to restart by hand"
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: installed
+          {{ inst.results | default([]) | selectattr('changed', 'defined')
+             | selectattr('changed') | map(attribute='item.item') | list }}.
+          NOTHING WAS RESTARTED. cloudflared files want stop / poll 20241 / start;
+          sshd-infra.conf wants sshd reloaded (rc-service on Alpine, systemctl on
+          Leap); a systemd unit wants `systemctl daemon-reload` first; fstab and
+          bcache-register take effect at the next boot.
+      when:
+        - not ansible_check_mode
+        - system_files_hosts is not defined
+        - inst.results | default([]) | selectattr('changed', 'defined') | selectattr('changed') | list | length > 0

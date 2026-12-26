@@ -1,4 +1,4 @@
-# How garmin-mcp is reached — read by ansible/playbooks/server-create-deployment-tunnel.yml.
+# How garmin-mcp is reached — read by ansible/playbooks/cloudflare/deployment-tunnel.yml.
 # Placement comes from compose_deployments in ansible/host_vars/.
 
 # No Access login. claude.ai's custom connector cannot pass Cloudflare Access — it speaks

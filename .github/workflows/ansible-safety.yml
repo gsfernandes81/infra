@@ -24,4 +24,7 @@ jobs:
       - run: pipx install ansible-core
       - run: python3 sim/test-ansible-safety.py -v
       - run: ansible-galaxy collection install -r ansible/requirements.yml
+      - name: Check all public playbooks
+        working-directory: ansible
+        run: ansible-playbook --syntax-check -e deployment=immich playbooks/*/[!_]*.yml
       - run: python3 sim/test-compose-plays.py -v

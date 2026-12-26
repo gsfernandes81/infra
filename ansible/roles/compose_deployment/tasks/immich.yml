@@ -19,7 +19,7 @@
         that: item.rc == 0
         fail_msg: >-
           {{ item.item }} does not exist on {{ compose_deployment_immich_host }}, and this play only
-          starts containers: bringing Immich up is server-deploy-compose.yml.
+          starts containers: bringing Immich up is containers/deploy.yml.
         success_msg: found
         quiet: true
       loop: "{{ immich_before.results }}"

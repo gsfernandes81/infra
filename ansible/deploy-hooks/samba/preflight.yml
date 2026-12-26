@@ -1,6 +1,6 @@
 ---
 # samba's check before the .env check and the plan, included by
-# playbooks/_deploy-compose-one.yml (the contract: ansible/README.md).
+# playbooks/containers/_deploy-compose-one.yml (the contract: ansible/README.md).
 # It writes nothing, so it runs the same under --check.
 #
 # /media/backup/samba is a btrfs subvolume. Docker makes a missing bind-mount source as a
@@ -26,6 +26,6 @@
     fail_msg: >-
       /media/backup/samba on {{ dep.host }} is not a btrfs subvolume
       ({{ samba_subvol.stderr | default('') | trim }}). If the array is locked, unlock it
-      first (server-unlock-arrays.yml). Check the mount and any existing directory
+      first (storage/unlock.yml). Check the mount and any existing directory
       before creating the subvolume with owner 1000:1000. Nothing was started.
     success_msg: "/media/backup/samba is a subvolume"

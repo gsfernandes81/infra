@@ -18,7 +18,7 @@
 #                app_launcher_visible        false; absent DIFFERS, because the documented
 #                                            default is true while an omitted false would
 #                                            also read as absent
-#                allowed_idps                empty, as _dev-container-tunnel.yml also
+#                allowed_idps                empty, as dev/_dev-container-tunnel.yml also
 #                                            sends it; absent counts as empty
 #   policy       name, decision              exact
 #                include                     as a set: order and repeats ignored, each
@@ -176,7 +176,7 @@
 
 - name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: if it differs, write the application"
   # auto_redirect off, so the method picker shows; allowed_idps empty, so every login method
-  # the account has is on it, as in _dev-container-tunnel.yml. One public destination, the
+  # the account has is on it, as in dev/_dev-container-tunnel.yml. One public destination, the
   # domain, so no hostname or path added by hand stays covered. Written whole, as the API's
   # PUT is: everything this file sets, in one body.
   ansible.builtin.uri:

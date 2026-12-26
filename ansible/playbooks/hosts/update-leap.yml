@@ -1,0 +1,349 @@
+---
+# UPDATE ONE LEAP HOST, by hand, as every update on this fleet is. From the control node,
+# one host at a time:
+#
+#     cd ansible
+#     ansible-playbook playbooks/hosts/update-leap.yml --limit one -K
+#
+# WHAT IT DOES, in order, and a failure at any step stops it before the reboot:
+#   1. Refuses a host that is not openSUSE Leap (Alpine hosts update with apk), and one
+#      hosts/setup-leap.yml has not finished, its locks or Tailscale's repository
+#      missing.
+#   2. Shows what is running there, and asks before going on: the reboot ends every
+#      container and every live session (one carries the dev hub's agents).
+#   3. `transactional-update up`, which builds the update into a new snapshot and touches
+#      nothing running. It reports any package a lock held back, as the Pi's boot
+#      firmware is locked. Then every
+#      package in leap/packages the host lacks, installed into that same snapshot with
+#      `--continue`: a second transactional-update without it would build from the running
+#      system and drop the update. Install only; nothing is ever removed.
+#   4. Reports the Compose openSUSE's repositories offer: at 5.5.0 or newer, the host can
+#      go back to the package.
+#   5. Moves cloudflared and Compose to leap/pins, downloading each from its release and
+#      installing it only on a SHA-256 match, and keeps the binary it replaces:
+#      /usr/local/lib/cloudflared.previous and /usr/local/lib/docker/docker-compose.previous.
+#      cloudflared is NOT restarted: this play's own connection may run through it.
+#   6. Proves the new cloudflared before the reboot that starts it: it runs, reports its
+#      pin, and validates this box's tunnel config. If not, the previous binary goes back
+#      and the play stops short of the reboot, so a bad pin never costs the way in.
+#   7. Reboots, and waits for the box to answer this play again.
+#   8. Reports what changed, then is done only once both ways in answer: the tunnel serving
+#      (cloudflared's ready connections) and the tailnet reaching another fleet host,
+#      tailnet_peer, which is zero, or three from zero (tailscale ping, a relayed path
+#      counting), nothing failed but openSUSE's known first-boot unit, both pins in place,
+#      and every package in leap/packages installed. On a host with a locked array, one
+#      whose crypttab entry is noauto (three's and zero's), the report ends with the
+#      unlock command, printed even when a check after the reboot fails.
+#
+# The update recipes every login shows (leap/motd) are installed before the update, so
+# they are in the snapshot it builds.
+#
+# Steps 5 and 6 are hosts/_leap-pins.yml, and the two waits and the failed units in step 8 are
+# hosts/_leap-prove.yml, both shared with hosts/setup-leap.yml.
+#
+# -K IS REQUIRED: every step past the first runs as root.
+#
+# MOVING A PIN is a commit to leap/pins (both architectures' SHA-256), then this play.
+# Going back is the same install from the .previous file, by hand.
+#
+# Under --check it reads, reports what it would move, and changes nothing: no update, no
+# download, no reboot. The simulation (sim/microos/run-host.sh) runs it for real, with
+# -e confirm=yes, which answers the question in step 2 for a run nobody types into, and
+# -e ways_in_check=false, since its stand-in tunnel cannot connect and it has no tailnet;
+# the play says so in its report.
+
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
+  vars:
+    required_group: leap
+    validate_limit: true
+
+- name: Update a Leap host and reboot it
+  hosts: leap
+  gather_facts: false
+  pre_tasks:
+    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+
+  vars:
+    # pins and pins_file are hosts/_leap-pins-read.yml's, below.
+    # One name per line, text after # ignored; hosts/setup-leap.yml reads the same file.
+    # The simulation passes its own copy with one more name, so the install path runs there.
+    packages_file: "{{ control_checkout }}/leap/packages"
+    declared_packages: >-
+      {{ lookup('file', packages_file).splitlines() | map('regex_replace', '#.*', '')
+         | map('trim') | reject('equalto', '') | list }}
+    cloudflared_bin: /usr/local/bin/cloudflared
+    cloudflared_previous: /usr/local/lib/cloudflared.previous
+    compose_bin: /usr/local/lib/docker/cli-plugins/docker-compose
+    # Beside the plugin directory, not in it: Docker reads every docker-* file there as a
+    # plugin.
+    compose_previous: /usr/local/lib/docker/docker-compose.previous
+    # The fleet host the tailnet must reach after the reboot is tailnet_peer, zero by
+    # default and three for zero (group_vars/fleet.yml, host_vars/zero.yml). Not set here:
+    # play vars outrank host_vars and would hide zero's.
+    ways_in_check: true
+    confirm: ""
+
+  tasks:
+    - name: Read {{ inventory_hostname }}'s OS
+      ansible.builtin.slurp:
+        src: /etc/os-release
+      register: upd_os
+
+    - name: Check {{ inventory_hostname }} runs openSUSE Leap
+      ansible.builtin.assert:
+        that: (upd_os.content | b64decode) is search('^ID="?opensuse-leap"?$', multiline=True)
+        fail_msg: >-
+          {{ inventory_hostname }} is not openSUSE Leap, and this play updates only Leap
+          hosts. Nothing has been touched.
+        success_msg: "{{ (upd_os.content | b64decode) | regex_search('PRETTY_NAME=\"?([^\"\\n]*)', '\\1') | default(['Leap'], true) | first }}"
+
+    - name: Read the versions and leap/pins
+      ansible.builtin.import_tasks: _leap-pins-read.yml
+      vars:
+        pins_untouched: Nothing has been touched.
+
+    - name: Check leap/packages names only packages
+      ansible.builtin.assert:
+        that:
+          - declared_packages | length > 0
+          - declared_packages | reject('match', '^[A-Za-z0-9][A-Za-z0-9_.+-]*$') | list | length == 0
+        fail_msg: >-
+          {{ packages_file }} lists no package, or a line that is not one package name:
+          {{ declared_packages | reject('match', '^[A-Za-z0-9][A-Za-z0-9_.+-]*$') | list }}.
+          Nothing has been touched.
+        success_msg: "{{ declared_packages | length }} declared packages"
+
+    # By what a name provides, not by package name: zypper installs `python3` as whichever
+    # package provides it, and `rpm -q python3` would then call it missing on every run.
+    # rpm prints one "no package provides X" line per missing name, and nothing for an
+    # installed one, given an empty query format. Both streams are read, since rpm's
+    # notices are not on one documented stream. Any other failure (a locked rpm database)
+    # prints no such line and would read as "all installed", so it stops the play here,
+    # before anything is touched.
+    - name: Read the declared packages {{ inventory_hostname }} lacks
+      ansible.builtin.command:
+        argv: "{{ ['rpm', '-q', '--whatprovides', '--queryformat', ''] + declared_packages }}"
+      register: upd_rpm_before
+      changed_when: false
+      failed_when: >-
+        upd_rpm_before.rc | default(1) != 0 and
+        (upd_rpm_before.stdout | default('') ~ upd_rpm_before.stderr | default(''))
+        is not search('no package provides')
+      check_mode: false
+
+    - name: Note the declared packages missing
+      ansible.builtin.set_fact:
+        upd_missing: "{{ (upd_rpm_before.stdout | default('') ~ '\n' ~ upd_rpm_before.stderr | default('')) | regex_findall('no package provides (\\S+)') }}"
+
+    # The locks and Tailscale's repository come from hosts/setup-leap.yml's package
+    # snapshot, not from the first boot. On a host that play has not finished, an update
+    # would drop that waiting snapshot, move the boot firmware with no lock, and top up
+    # openSUSE's tailscale rather than Tailscale's.
+    - name: Read the locks and Tailscale's repository
+      ansible.builtin.shell: |
+        for l in {{ leap_package_locks | default([]) | map('quote') | join(' ') }}; do
+          grep -qxF "solvable_name: $l" /etc/zypp/locks 2>/dev/null || echo "lock $l"
+        done
+        grep -qs pkgs.tailscale.com /etc/zypp/repos.d/*.repo || echo "Tailscale's repository"
+      register: upd_setup_lack
+      changed_when: false
+      check_mode: false
+      become: true
+
+    - name: Check hosts/setup-leap.yml has finished there
+      ansible.builtin.assert:
+        that: upd_setup_lack.stdout_lines | default(['?']) | length == 0
+        fail_msg: >-
+          {{ inventory_hostname }} lacks {{ upd_setup_lack.stdout_lines | default(['?']) | join(', ') }}:
+          hosts/setup-leap.yml has not finished there. Run it, and let it reboot, first.
+          Nothing has been touched.
+        success_msg: the locks and Tailscale's repository are in place
+
+    - name: Read the containers running there
+      ansible.builtin.command: docker ps --format '{{ "{{" }}.Names{{ "}}" }}'
+      register: upd_containers
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      become: true
+
+    - name: Ask before updating and rebooting
+      ansible.builtin.pause:
+        prompt: |
+          {{ inventory_hostname }} will be updated and REBOOTED. Running there now:
+            {{ ('Docker did not answer: ' ~ (upd_containers.stderr | default('') | trim)) if upd_containers.rc | default(1) != 0
+               else (upd_containers.stdout_lines | join(', ') if upd_containers.stdout_lines else 'no containers') }}
+          The reboot ends all of them, and every live session. Go on? [y/N]
+      register: upd_answer
+      when: confirm != 'yes' and not ansible_check_mode
+
+    - name: Check the answer was yes
+      ansible.builtin.assert:
+        that: confirm == 'yes' or ansible_check_mode or (upd_answer.user_input | default('') | lower) in ['y', 'yes']
+        fail_msg: Not confirmed. Nothing has been touched.
+        success_msg: going on
+
+    - name: Install the update recipes every login shows
+      ansible.builtin.copy:
+        src: "{{ control_checkout }}/leap/motd"
+        dest: /etc/motd.d/50-infra-updates
+        mode: "0644"
+      become: true
+
+    # Async, polled: an update on a Pi can run for tens of minutes without a word, and a
+    # silent ssh session through the tunnel may be dropped on the way.
+    - name: Update into a new snapshot (transactional-update)
+      ansible.builtin.command: transactional-update --non-interactive up
+      register: upd_tu
+      changed_when: "'New default snapshot' in upd_tu.stdout | default('')"
+      async: 3600
+      poll: 15
+      become: true
+
+    # --continue builds on the default snapshot: the one the update just made, or the
+    # default before it when there was no update. So one reboot brings in both. A name
+    # zypper cannot install (a typo, or one a lock holds back) fails the whole transaction,
+    # which transactional-update then discards; the update's own snapshot stays the default.
+    - name: "If leap/packages are missing: add them to the update"
+      when: upd_missing | length > 0
+      block:
+        - name: Install the declared packages missing
+          ansible.builtin.command:
+            argv: "{{ ['transactional-update', '--non-interactive', '--continue', 'pkg', 'install'] + upd_missing }}"
+          register: upd_pkg
+          changed_when: true
+          async: 3600
+          poll: 15
+          become: true
+      rescue:
+        - name: "If the install failed: stop before the reboot"
+          ansible.builtin.fail:
+            msg: >-
+              zypper could not install {{ upd_missing | join(' ') }} from {{ packages_file }}:
+              {{ ((upd_pkg.stdout_lines | default([])) + (upd_pkg.stderr_lines | default([])))[-12:] | join(' / ') }}.
+              Nothing has rebooted. The update itself, if there was one, is the default
+              snapshot and boots at the next reboot. Correct the name in leap/packages, or the
+              lock that holds it back, and run the play again.
+
+    # zypper lists what it will not install under one line, indented, wrapping as it goes;
+    # a lock is one reason, the Pi's boot firmware being locked.
+    - name: Note the updates zypper held back
+      ansible.builtin.set_fact:
+        upd_held: >-
+          {{ upd_tu.stdout | default('') | regex_findall('will NOT be installed:\n((?:[ \t]+\S.*(?:\n|$))+)')
+             | join(' ') | split | unique }}
+
+    - name: Read the Compose openSUSE offers
+      ansible.builtin.shell: >-
+        zypper --non-interactive --no-refresh info docker-compose |
+        sed -n 's/^Version *: *//p' | head -n 1
+      register: upd_leap_compose
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      become: true
+
+    # leap/pins: download, install on a SHA-256 match, keep the previous, prove cloudflared
+    # before the reboot that starts it, and put the previous back if unproved. Shared with
+    # hosts/setup-leap.yml.
+    - name: Move cloudflared and Compose to leap/pins
+      ansible.builtin.import_tasks: _leap-pins.yml
+      vars:
+        pins_untouched: >-
+          The update's snapshot is built and waits for the next boot; leap/pins is the
+          thing to look at.
+
+    - name: Reboot {{ inventory_hostname }}
+      ansible.builtin.reboot:
+        msg: hosts/update-leap.yml is rebooting this box
+        reboot_timeout: 900
+        # SSH can answer during early boot. Let the checks below diagnose failed
+        # units once startup settles, even if systemd reports a degraded boot.
+        test_command: systemctl is-system-running | grep -xE 'running|degraded|maintenance'
+      become: true
+
+    # ── after the reboot: read everything, report, then judge ────────────────
+    # The tunnel, the tailnet and the failed units. Shared with hosts/setup-leap.yml.
+    - name: Prove the ways in, and read the failed units
+      ansible.builtin.import_tasks: _leap-prove.yml
+      vars:
+        prove_tunnel: true
+        prove_tailnet: true
+
+    - name: Read the kernel and pinned versions after
+      # The same command as the read before the reboot.
+      ansible.builtin.shell: "{{ upd_before.cmd }}"
+      register: upd_after_raw
+      changed_when: false
+      when: not ansible_check_mode
+
+    # failed_when: false, so a failure here still reaches the report; the rpm_ok fact below
+    # carries it into the report and the last check.
+    - name: Read the declared packages still missing
+      ansible.builtin.command:
+        argv: "{{ ['rpm', '-q', '--whatprovides', '--queryformat', ''] + declared_packages }}"
+      register: upd_rpm_after
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
+
+    # openSUSE's import-pubring-from-rpmdb (bsc#1245786) can fail on a boot whose rpm
+    # database has new keys, after importing every one; harmless, and fixed upstream
+    # (sim/microos/host/checks.sh). Any other failed unit is a failure here.
+    - name: Note what the checks after the reboot found
+      ansible.builtin.set_fact:
+        upd_now: "{{ dict(upd_after_raw.stdout_lines | default([]) | map('split', '=')) }}"
+        upd_bad_units: "{{ upd_failed.stdout_lines | default([]) | reject('equalto', 'import-pubring-from-rpmdb.service') | list }}"
+        upd_tunnel_ok: "{{ upd_ready.rc | default(1) == 0 and ((upd_ready.stdout | default('{}') | from_json).readyConnections | default(0)) > 0 }}"
+        upd_tailnet_ok: "{{ upd_tailnet.rc | default(1) == 0 }}"
+        upd_still_missing: "{{ (upd_rpm_after.stdout | default('') ~ '\n' ~ upd_rpm_after.stderr | default('')) | regex_findall('no package provides (\\S+)') }}"
+        upd_rpm_ok: >-
+          {{ upd_rpm_after.rc | default(1) == 0 or
+             (upd_rpm_after.stdout | default('') ~ upd_rpm_after.stderr | default('')) is search('no package provides') }}
+
+    - name: Print what changed, and what is next
+      ansible.builtin.debug:
+        msg: >-
+          {{ (['DRY RUN: nothing was updated, downloaded or rebooted.'] if ansible_check_mode else
+              [inventory_hostname ~ (' updated into a new snapshot' if upd_tu.changed else ' had no update to install')
+               ~ ' and rebooted: kernel ' ~ upd_was.kernel ~ ' -> ' ~ upd_now.kernel | default('?') ~ '.']) +
+             ['cloudflared ' ~ (upd_was.cloudflared or 'missing') ~ ' -> ' ~ pins.cloudflared_version ~
+                (', the previous kept at ' ~ cloudflared_previous if upd_cfd_moves | bool and upd_was.cloudflared != '' else '') ~ '.',
+              'Compose ' ~ (upd_was.compose or 'missing') ~ ' -> ' ~ pins.compose_version ~
+                (', the previous kept at ' ~ compose_previous if upd_compose_moves | bool and upd_was.compose != '' else '') ~ '.',
+              'openSUSE offers Compose ' ~ (upd_leap_compose.stdout | default('') | trim or 'unknown') ~
+                '; at 5.5.0 or newer the host can go back to the package.',
+              ('Held back by zypper: ' ~ (upd_held | join(' ')) ~ '.') if upd_held else 'Nothing was held back.',
+              ('Every package in leap/packages was already installed.' if not upd_missing else
+               ('Would install from leap/packages: ' if ansible_check_mode else 'Installed from leap/packages: ')
+               ~ upd_missing | join(' ') ~ '.')] +
+             ([] if ansible_check_mode else
+              ['rpm could not read the packages after the reboot: ' ~ (upd_rpm_after.stderr | default('') | trim or 'no reason given') ~ '.']
+                if not upd_rpm_ok | bool else
+              ['STILL MISSING after the reboot: ' ~ upd_still_missing | join(' ') ~ '.'] if upd_still_missing else []) +
+             ([] if ansible_check_mode else
+              ['Ways in: NOT CHECKED (-e ways_in_check=false).' if not ways_in_check | bool else
+               'Ways in: the tunnel ' ~ ('serving' if upd_tunnel_ok | bool else 'NOT SERVING') ~ ', the tailnet ' ~
+                ('reaching ' if upd_tailnet_ok | bool else 'NOT REACHING ') ~ tailnet_peer ~ '.',
+               ('Failed units: ' ~ upd_bad_units | join(', ') ~ '.') if upd_bad_units else "No unit failed, beyond openSUSE's known one."]) +
+             (['The array is locked; unlock it with storage/unlock.yml -l ' ~ inventory_hostname ~ ' -K.']
+                if not ansible_check_mode and upd_now.array | default('') == 'locked' else []) }}
+
+    - name: Check both ways in, the units and the pins
+      ansible.builtin.assert:
+        that:
+          - not ways_in_check | bool or upd_tunnel_ok | bool
+          - not ways_in_check | bool or upd_tailnet_ok | bool
+          - upd_bad_units | length == 0
+          - upd_now.cloudflared | default('') == pins.cloudflared_version
+          - upd_now.compose | default('') == pins.compose_version
+          - upd_still_missing | length == 0
+          - upd_rpm_ok | bool
+        fail_msg: >-
+          {{ inventory_hostname }} came back, but not whole; the report above says which
+          part. The update is in place: `systemctl status <unit>` there says why a unit
+          failed, and `sudo transactional-update rollback` then a reboot goes back to the
+          snapshot before.
+        success_msg: done
+      when: not ansible_check_mode

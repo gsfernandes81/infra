@@ -1,5 +1,5 @@
 ---
-# send2ereader's check before the plan, included by playbooks/_deploy-compose-one.yml (the
+# send2ereader's check before the plan, included by playbooks/containers/_deploy-compose-one.yml (the
 # contract is in ansible/README.md). It proves `one` can fetch the pinned
 # image from ghcr, because nothing is built there: the app is the fork's CI-built image, a
 # literal in compose.yaml with its tag (the fork commit) and digest. Runs under --check too,

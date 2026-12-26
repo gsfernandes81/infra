@@ -1,5 +1,5 @@
 ---
-# garmin-mcp's host-side preparation, included by playbooks/_deploy-compose-one.yml AFTER the
+# garmin-mcp's host-side preparation, included by playbooks/containers/_deploy-compose-one.yml AFTER the
 # question is answered y and BEFORE `up`, so nothing here is written for a change you
 # declined and nothing here runs under --check. Reads garmin_home, garmin_src, garmin_source,
 # garmin_url and garmin_consent_file from preflight.yml, which ran in the same pass.

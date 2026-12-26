@@ -80,7 +80,7 @@ services:
     user: "1001:1001"
     profiles: [tunnel]
     # THE PROFILE IS THE SWITCH, not the id: `tunnel` in COMPOSE_PROFILES once
-    # server-create-dev-container.yml -e container=dev has made the tunnel. `:-`, not `:?`,
+    # dev/provision.yml -e container=dev has made the tunnel. `:-`, not `:?`,
     # for the one reason the invariant allows — a required variable stops Compose even with
     # this profile off, so `:?` would hold every container hostage to a tunnel. With the
     # profile on and no id, the connector refuses at start and says so in `make tunnel-log`.
