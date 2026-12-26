@@ -162,14 +162,32 @@ local credential files before retrying.
 
 ## Assigning a deployment
 
-Each Docker host has a `compose_deployments` list at the end of its
-[host_vars file](host_vars/). Use one plain name per line. The Leap stick builder
-reads this block to carry deployment `.env` files from the old system. Keep it
-last and use the same format. Each name must have a `deployments/<name>/compose.yaml`
-and exactly one owner. Unassigned directories are inactive.
+Each Docker host lists `compose_deployments` in its [host_vars file](host_vars/).
+Use literal strings and quote names like `"on"` that YAML readers may interpret
+as booleans. Each name must have a `deployments/<name>/compose.yaml` and exactly
+one owner. Unassigned directories are inactive. For `deployment=all`, lower
+`compose_deploy_order` values run first (default 0); ties use host name, then
+deployment name. This order applies only to Compose rollout.
+
+Declare `x-required-mounts` at the top level of each assigned Compose file.
+For example, `x-required-mounts: [/media/backup]` requires that filesystem before
+start or deploy. Use `[]` when no mounts are needed. Compose ignores this
+extension. Ansible reads it from the controller without expanding `.env`.
 
 Changing ownership here does not migrate data, secrets, volumes or containers.
 Plan the transfer and shutdown on the old host before starting the new copy.
+
+### Rebuilding an existing Leap host
+
+`leap/make-stick` needs Mike Farah's **yq v4** and `jq` on the old system for
+carry-over. Leap setup and update install both from [the package list](../leap/packages).
+Existing systems need that update before using carry-over if either tool is
+missing. New-host and bench builds skip these reads. The builder checks the
+inventory before writing and refuses unassigned deployment `.env` files or
+unexpected `~gavin/.*-secrets` directories. A directory must belong to an
+assigned deployment or be named by an assigned `.env` using a literal
+`*_SECRETS` or `TUNNEL_CREDENTIALS` path. Review and back up unexpected files
+outside the checkout before retrying. CI compares the reader with Ansible.
 
 ## Maintaining the plays
 

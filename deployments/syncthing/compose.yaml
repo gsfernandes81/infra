@@ -2,6 +2,7 @@
 # string Compose already derived from the old directory name — so project identity
 # is unchanged and no container is recreated by this file moving.
 name: syncthing
+x-required-mounts: [/media/syncthing]
 
 services:
   syncthing:

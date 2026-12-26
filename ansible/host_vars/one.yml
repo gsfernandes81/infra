@@ -12,7 +12,6 @@ leap_groups:
     gid: 1001
     members: [gavin]
 
-# One name per line: leap/make-stick reads this list before Ansible is available.
 compose_deployments:
   - calibre-web
   - dev

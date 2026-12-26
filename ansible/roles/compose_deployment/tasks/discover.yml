@@ -3,11 +3,12 @@
   ansible.builtin.assert:
     that:
       - item in groups['fleet']
+      - hostvars[item].compose_deploy_order | default(0) is integer
       - hostvars[item].compose_deployments is defined
       - hostvars[item].compose_deployments is sequence
       - hostvars[item].compose_deployments is not string
       - hostvars[item].compose_deployments is not mapping
-    fail_msg: "Check compose_deployments in host_vars/{{ item }}.yml."
+    fail_msg: "Check compose_deployments and compose_deploy_order in host_vars/{{ item }}.yml."
     quiet: true
   loop: "{{ groups['containerized'] }}"
 
@@ -17,7 +18,8 @@
       {%- set placements = [] -%}
       {%- for host in groups['containerized'] | sort -%}
         {%- for name in hostvars[host].compose_deployments -%}
-          {%- set _ = placements.append({'host': host, 'name': name}) -%}
+          {%- set _ = placements.append({'host': host, 'name': name,
+                                         'order': hostvars[host].compose_deploy_order | default(0)}) -%}
         {%- endfor -%}
       {%- endfor -%}
       {{ placements }}

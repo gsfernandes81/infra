@@ -12,6 +12,7 @@
 # No `network_mode: host` here. Both services share the project's own network, which is
 # how the sidecar's ingress reaches `http://send2ereader:3001` with no port on the host.
 name: send2ereader
+x-required-mounts: []
 
 services:
   send2ereader:

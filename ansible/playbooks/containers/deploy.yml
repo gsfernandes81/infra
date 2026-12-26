@@ -18,11 +18,9 @@
       ionic-traces: excluded here, since up would start it if it is stopped
     deploy_keep: >-
       {{ compose_deployment_known | rejectattr('name', 'in', deploy_excluded) | list }}
-    # Explicit rollout order: zero goes last because an outage there costs most.
+    # Alphabetical deployments within each host, lower orders first.
     deploy_targets: >-
-      {{ (deploy_keep | selectattr('host', 'eq', 'one') | sort(attribute='name'))
-         + (deploy_keep | selectattr('host', 'eq', 'three') | sort(attribute='name'))
-         + (deploy_keep | selectattr('host', 'eq', 'zero') | sort(attribute='name')) }}
+      {{ deploy_keep | sort(attribute='order,host,name') }}
   tasks:
     - name: Check what to redeploy was named
       ansible.builtin.assert:

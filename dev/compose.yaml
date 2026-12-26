@@ -1,4 +1,5 @@
 name: dev
+x-required-mounts: []
 services:
   dev:
     build: .

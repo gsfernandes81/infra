@@ -18,6 +18,7 @@ argument_specs:
         options:
           name: {type: str, required: true}
           host: {type: str, required: true}
+          order: {type: int}
   immich:
     short_description: Start existing Immich containers in order after checking storage
     options:

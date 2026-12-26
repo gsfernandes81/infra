@@ -27,7 +27,9 @@ leap_firewalld_services:
 leap_extra_units_enabled:
   - snapper-immich.timer
 
-# One name per line: leap/make-stick reads this list before Ansible is available.
 compose_deployments:
   - immich
   - syncthing
+
+# An outage here is the most disruptive, so roll out last.
+compose_deploy_order: 100

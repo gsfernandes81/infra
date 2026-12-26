@@ -13,6 +13,7 @@
 # by design — `--no-autoupdate` is in the image's entrypoint,
 # and an in-container update would land in a layer the next recreate throws away.
 name: calibre-web
+x-required-mounts: []
 
 x-logging: &logging
   # Capped, because the Kobo's path is reachable without a login and every hit on it —

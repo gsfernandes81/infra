@@ -21,7 +21,8 @@ leap_extra_units_enabled:
 leap_firewalld_services:
   - syncthing
 
-# One name per line: leap/make-stick reads this list before Ansible is available.
 compose_deployments:
   - samba
   - syncthing-three
+
+compose_deploy_order: 50

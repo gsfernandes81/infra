@@ -28,7 +28,12 @@ class Placement(unittest.TestCase):
             self.assertEqual(names, carried)
             for name in names:
                 self.assertNotIn(name, assigned)
-                self.assertTrue((ANSIBLE.parent / "deployments" / name / "compose.yaml").is_file(), name)
+                compose = ANSIBLE.parent / "deployments" / name / "compose.yaml"
+                mounts = json.loads(subprocess.check_output(
+                    ["yq", "-o=json", '.["x-required-mounts"]', compose]))
+                self.assertIsInstance(mounts, list, name)
+                for mount in mounts:
+                    self.assertTrue(mount.startswith("/"), name)
                 assigned.add(name)
 
     def test_stick_refuses_invalid_placement(self):
@@ -152,7 +157,8 @@ esac
     def place(self, host, name):
         folder = self.root / "deployments" / name
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "compose.yaml").touch()
+        mounts = ["/media/immich"] if name == "immich" else []
+        (folder / "compose.yaml").write_text(json.dumps({"x-required-mounts": mounts}))
         variables = self.root / "host_vars"
         variables.mkdir(exist_ok=True)
         self.placements.setdefault(host, []).append(name)
@@ -207,6 +213,20 @@ esac
         self.play("deploy", deployment="books", services="web", failure="Omit --limit")
         self.play("deploy", deployment="all", assume_yes=True, failure="refused with all")
         self.play("bring-up", deployment="books", target="one", failure="Omit --limit")
+
+    def test_deploy_order(self):
+        with self.inventory.open("a") as inventory:
+            inventory.write("[containerized]\nfour ansible_connection=local\n")
+        self.place("four", "new")
+        (self.root / "host_vars/zero.yml").write_text("compose_deploy_order: -1\ncompose_deployments: [immich]\n")
+        self.git("add", "deployments", "host_vars")
+        self.git("-c", "user.name=Sim", "-c", "user.email=sim@example.invalid", "commit", "-qm", "new host")
+        output = self.play("deploy", "--check", deployment="all", failure="Cannot verify /media/immich")
+        self.assertIn("zero/immich, four/new, one/books", output)
+
+    def test_missing_storage_declaration(self):
+        (self.root / "deployments/books/compose.yaml").write_text("services: {}\n")
+        self.play("start", deployment="books", failure="Check x-required-mounts")
 
     def test_recovery_requires_immich_on_zero(self):
         (self.root / "host_vars/zero.yml").write_text("compose_deployments: []\n")

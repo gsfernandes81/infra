@@ -1,4 +1,5 @@
 name: torrents
+x-required-mounts: [/media/torrents, /media/torrents-config, /media/syncthing-config]
 services:
   gluetun:
     # Pinned by digest to the build running on 2026-10-25, which no version tag points at

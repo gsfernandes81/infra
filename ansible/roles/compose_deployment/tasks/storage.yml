@@ -1,5 +1,24 @@
 ---
 # A bare mount directory can accept writes on the root filesystem.
+- name: Read the deployment's required mounts from its Compose extension
+  ansible.builtin.set_fact:
+    compose_required_mounts: >-
+      {{ (lookup('file', control_checkout ~ '/deployments/' ~ compose_deployment_item.name ~ '/compose.yaml')
+          | from_yaml)['x-required-mounts'] | default(none) }}
+  no_log: true
+
+- name: Require an explicit list of absolute mount paths
+  ansible.builtin.assert:
+    that:
+      - compose_required_mounts is sequence
+      - compose_required_mounts is not string and compose_required_mounts is not mapping
+      - compose_required_mounts | reject('string') | list | length == 0
+      - compose_required_mounts | reject('match', '^/[^/]+') | list | length == 0
+    fail_msg: >-
+      Check x-required-mounts in deployments/{{ compose_deployment_item.name }}/compose.yaml.
+      Use [] only when no backing mounts are required.
+    quiet: true
+
 - name: Check backing filesystems for {{ compose_deployment_item.name }}
   ansible.builtin.command:
     argv: [mountpoint, -q, "{{ required_mount }}"]
@@ -8,7 +27,7 @@
   changed_when: false
   failed_when: false
   register: compose_deployment_mount_check
-  loop: "{{ compose_deployment_mounts.get(compose_deployment_item.name, []) }}"
+  loop: "{{ compose_required_mounts }}"
   loop_control:
     loop_var: required_mount
 

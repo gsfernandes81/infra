@@ -8,9 +8,3 @@ sd_from_states: "{{ ['exited', 'created'] if sd_start else ['running', 'restarti
 sd_to_state: "{{ 'running' if sd_start else 'exited' }}"
 sd_hosts: "{{ sd_run | map(attribute='host') | unique | list }}"
 sd_todo_deps: "{{ sd_run | selectattr('name', 'in', sd_todo | map(attribute='dep') | list) | list }}"
-compose_deployment_mounts:
-  immich: [/media/immich]
-  syncthing: [/media/syncthing]
-  syncthing-three: [/media/backup]
-  samba: [/media/backup]
-  torrents: [/media/torrents, /media/torrents-config, /media/syncthing-config]

@@ -15,6 +15,7 @@
 # cloudflared autoupdate by design: `--no-autoupdate` is in the
 # image's entrypoint, and an in-container update would land in a layer a recreate discards.
 name: garmin-mcp
+x-required-mounts: []
 
 x-logging: &logging
   # Capped, because /healthz, the OAuth endpoints and every 401 are reachable by anyone,
