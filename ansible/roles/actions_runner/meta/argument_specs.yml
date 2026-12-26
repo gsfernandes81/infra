@@ -1,0 +1,17 @@
+---
+argument_specs:
+  main:
+    short_description: Manage isolated GitHub Actions runners on a verified checkout
+    options:
+      actions_runner_platform:
+        type: str
+        choices: [one, g14]
+        required: true
+      actions_runner_repo_root:
+        type: path
+        required: true
+      actions_runner_action:
+        type: str
+        choices: [install, update, self-test, status, start, stop, enable, disable, unregister, remove, purge-cache]
+      actions_runner_repo_id:
+        type: str

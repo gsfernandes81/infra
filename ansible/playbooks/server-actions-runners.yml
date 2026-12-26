@@ -1,21 +1,7 @@
 ---
-# GITHUB ACTIONS RUNNERS ON `one` (ARM64 openSUSE Leap). Server play, limited to one.
-#
-#     cd ansible
-#     ansible-playbook playbooks/server-actions-runners.yml --check -K
-#     ansible-playbook playbooks/server-actions-runners.yml -K
-#     ansible-playbook playbooks/server-actions-runners.yml -e actions_runner_action=status -K
-#     ansible-playbook playbooks/server-actions-runners.yml -e actions_runner_action=disable -K
-#     ansible-playbook playbooks/server-actions-runners.yml -e actions_runner_action=unregister -K
-#     ansible-playbook playbooks/server-actions-runners.yml -e actions_runner_action=remove -K
-#     ansible-playbook playbooks/server-actions-runners.yml -e actions_runner_action=purge-cache -K
-#
-# The untracked allowlist and admin token are read on the control node; see
-# docs/github-actions-runners.md and ansible/group_vars/all.yml. The generic lifecycle
-# lives in _actions-runner.yml, shared with client-laptop-actions-runner.yml (g14).
-# --check does preflight, reads remote state and prints the plan; it requests no token
-# and changes nothing on one. The host checkout is checked read-only on every run and
-# never pulled by this play: a behind or dirty checkout is refused with guidance.
+# Manage the GitHub Actions runners on one. Default: install for the allowlist.
+# Preview with --check -K or inspect with -e actions_runner_action=status -K.
+# Real runs apply without prompting. See ../docs/github-actions-runners.md from ansible/.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: _assert-inventory.yml
@@ -65,7 +51,8 @@
         host_checkout_untouched: Nothing was changed on one.
 
     - name: Run the shared runner lifecycle against one
-      ansible.builtin.import_tasks: _actions-runner.yml
+      ansible.builtin.import_role:
+        name: actions_runner
       vars:
-        runner_platform: one
-        runner_repo_root: "{{ infra_checkout }}"
+        actions_runner_platform: one
+        actions_runner_repo_root: "{{ infra_checkout }}"

@@ -1,18 +1,7 @@
 ---
-# GITHUB ACTIONS RUNNERS ON THE WSL LAPTOP g14 (x86-64 Arch Linux WSL2). Local client
-# play: runs on the laptop itself, reaches no fleet host. It refuses WSL without
-# systemd, Termux, a non-x86-64 machine, a non-WSL host and an unsupported distro in
-# preflight (bin/actions-runner).
-#
-#     cd ansible
-#     ansible-playbook playbooks/client-laptop-actions-runner.yml --check -K
-#     ansible-playbook playbooks/client-laptop-actions-runner.yml -K
-#     ansible-playbook playbooks/client-laptop-actions-runner.yml -e actions_runner_action=status -K
-#     ansible-playbook playbooks/client-laptop-actions-runner.yml -e actions_runner_action=disable -K
-#
-# The control-node files and short-lived token flow are the same as the server play;
-# the generic lifecycle is _actions-runner.yml. Do not assume WSL keeps running: a
-# stopped distro stops the service, and the next WSL session starts it only if enabled.
+# Manage the GitHub Actions runners on g14 (local WSL). Default: install for the allowlist.
+# Preview with --check -K or inspect with -e actions_runner_action=status -K.
+# Real runs apply without prompting. See ../docs/github-actions-runners.md from ansible/.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: _assert-inventory.yml
@@ -34,7 +23,8 @@
         host_checkout_untouched: Nothing was changed.
 
     - name: Run the shared runner lifecycle against g14
-      ansible.builtin.import_tasks: _actions-runner.yml
+      ansible.builtin.import_role:
+        name: actions_runner
       vars:
-        runner_platform: g14
-        runner_repo_root: "{{ control_checkout }}"
+        actions_runner_platform: g14
+        actions_runner_repo_root: "{{ control_checkout }}"
