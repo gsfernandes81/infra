@@ -14,12 +14,12 @@ collections:
   - name: ansible.posix
     version: ">=2.2.2"
 
-  # apk. There is no ansible.builtin.apk and there never was.
+  # Controller filters: from_csv for fleet inventory, dict_kv for deployment
+  # tunnels. The Arch client also uses pacman.
   - name: community.general
     version: ">=13.3.0"
 
-  # docker_compose_v2: what replaced bin/compose at Phase 3. docker_container_info is not
-  # used: it needs the Docker SDK on the target.
+  # Deployments use the host's Compose CLI and the module's container IDs.
   - name: community.docker
     version: ">=5.2.2"
 

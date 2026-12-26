@@ -199,10 +199,7 @@
       delegate_to: localhost
       run_once: true
       vars:
-        # lookups always run on the control node, so this is its clock and not
-        # some audited host's — which matters, since one thing this play has already
-        # found is a host whose container timestamps sit in 1970.
-        report_generated: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+        report_generated: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
         # Which hosts this run actually asked. A --limit run renders the others as
         # UNREACHABLE, and without this line a partial report is indistinguishable from
         # a full one where two hosts were down.
