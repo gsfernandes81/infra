@@ -1,46 +1,12 @@
 ---
-# Install the tracked /etc copies onto each host, through bin/install-system-file.
+# Install tracked system files across the fleet. Use --limit three --check --diff -K
+# to preview one host, optionally -e only=cloudflared (full filename regex).
+# Real runs fast-forward the host checkout and install without a prompt. This
+# play leaves service restarts to the caller; check its closing summary.
 #
-#   ansible-playbook playbooks/server-install-system-files.yml --check --diff -K    # what WOULD change
-#   ansible-playbook playbooks/server-install-system-files.yml -K                   # install it
-#   ansible-playbook playbooks/server-install-system-files.yml -l zero -K           # one host
-#   ansible-playbook playbooks/server-install-system-files.yml -e only=cloudflared -K
-#   ansible-playbook playbooks/server-install-system-files.yml -l three -e only=cloudflared-config.yml -K
-#
-# THIS IS A DRIVER, NOT A REIMPLEMENTATION. Every guard lives in bin/install-system-file
-# and stays there: the infra- header, the refusal to change content without being told,
-# the per-type validators (sshd -t, OpenRC syntax, fstab UUIDs against /sys/fs/btrfs),
-# the backup outside /etc/init.d, and the post-install check that rolls back. That tool
-# is a dry run by default and writes only with --commit — which is exactly Ansible's
-# check-mode contract, so --check here runs it without --commit and a normal run with.
-# Nothing is duplicated, and a bug in the guard is fixed in one place.
-#
-# WHAT IT STILL DOES NOT DO: restart anything. That separation is the tool's whole
-# design and this play preserves it. After a real run, the services whose files changed
-# need cycling by hand — the summary at the end names them. This is the reversible phase 1
-# of the two-phase procedure, for every file, on every host, in one command. Imported by
-# server-setup-leap.yml, which restarts by its own rule, it leaves that summary out.
-#
-# WHERE THE BYTES COME FROM
-# Each host must match the controller's reviewed HEAD. Real runs can fast-forward
-# main to that commit. --check verifies the existing checkout without fetching.
-# If behind, run playbooks/server-sync-checkout.yml with the same limit first.
-#
-# Bytes deliberately do NOT travel over the Ansible connection, although that is how
-# Ansible normally works, for three reasons: a working tree can be dirty where a commit
-# cannot, so copying from the control node's checkout can ship unreviewed bytes;
-# check-system-drift runs on the host against the host checkout and must read ok
-# immediately after a correct deploy, which a control-node-ahead copy breaks by design; and
-# the tool's provenance guard IS the tracked path — a --source bypass would let any file
-# with a plausible header onto the boot path.
-#
-# GitHub stays in the deploy path. Acceptable: every checkout already syncs through it,
-# there is deliberately no host-to-host git, and the manual scp-plus-tool path still
-# exists for an outage.
-#
-# --allow-content-change is passed on every real run. The tool's refusal exists to stop
-# a human smuggling an edit past a header-only review; here the review is the git diff
-# that was pushed, and the --check run shows every byte before anything is written.
+# bin/install-system-file validates provenance, backs up and checks each install.
+# It reads the reviewed host checkout so the on-host drift check uses the same
+# source. All selected hosts must pass preflight before any installation.
 
 - name: Install tracked system files on the fleet
   # fleet, unless server-setup-leap.yml imports this play for its one target and says so in
@@ -58,6 +24,14 @@
     # group_vars.
 
   tasks:
+    - name: Check the selection before updating any checkout
+      ansible.builtin.assert:
+        that:
+          - target is not defined or (system_files_hosts is defined and target == inventory_hostname)
+          - host is not defined and deployment is not defined and services is not defined
+        fail_msg: Use --limit zero to select a host and optionally -e only=<filename-regex>.
+        quiet: true
+
     # ── the review anchor: what the person running this actually has ─────────
     # A dirty hosts/ tree means the files reviewed locally are not the files the commit
     # contains: the diff on screen and the diff that deploys would differ.
@@ -82,13 +56,7 @@
         host_checkout_commit: "{{ host_checkout_review.stdout | trim }}"
         host_checkout_untouched: Nothing was installed.
 
-    # WHICH FILES, asked of the tool on the host rather than found here. The tool reads
-    # hosts/<host>/system/, or hosts/<host>/leap/system/ once hosts/<host>/leap/MOVED says
-    # the host runs Leap (bin/_infra.py system_dir()), and the play installs through that
-    # tool, so a list made here by a rule of its own could name files the tool then cannot
-    # find. Until 2026-11-18 it did: the play searched system/ only, so it found nothing for
-    # three and the Alpine copies for one. The host's checkout is the reviewed commit by now
-    # (above), so a file added to the repo still shows up without editing this play.
+    # Let the installer select the active system directory for this host's OS.
     - name: Read the tracked system files for {{ inventory_hostname }}
       ansible.builtin.command:
         cmd: "{{ tool }} --list"

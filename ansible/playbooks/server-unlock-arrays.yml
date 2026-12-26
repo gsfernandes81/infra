@@ -1,66 +1,13 @@
 ---
-# UNLOCK AND MOUNT THE ENCRYPTED VOLUMES each host keeps behind a typed passphrase, asking
-# once per mount. From the control node:
+# Discover, unlock and mount encrypted storage across the fleet. Narrow with
+# --limit zero and optionally -e 'only=^/media/immich$' (a regular expression).
+# --check reads state. Run with -K in a terminal: entering a passphrase authorises
+# that mount, Enter skips it. Open volumes may mount without asking. Check the
+# summary for skipped mounts, failures and unreachable hosts before starting apps.
 #
-#     cd ansible
-#     ansible-playbook playbooks/server-unlock-arrays.yml -K
-#     ansible-playbook playbooks/server-unlock-arrays.yml -l three -K
-#     ansible-playbook playbooks/server-unlock-arrays.yml -l three -e only=/media/backup -K
-#
-# THE VOLUMES ARE FOUND ON EACH HOST, never listed here: every crypttab line marked `noauto`
-# with no key file, grouped by the fstab mount ordered after its unit
-# (`x-systemd.after=systemd-cryptsetup@<name>.service`). A btrfs RAID is one mount with
-# several volumes, all opened before it mounts. A volume no fstab line names is unlocked
-# and not mounted; a crypttab name with a `-` must be written `\x2d` in that option, since
-# that is its unit's name. A volume behind more than one mount is mounted at the first, and
-# the summary names the rest. -e only=<pattern> keeps the mounts it matches, and the unmounted
-# volumes whose names it matches, as a regular expression searched in each. A host with
-# nothing to unlock says so.
-#
-# WHAT IT DOES:
-#   1. Finds and reads every volume on every host, unprivileged: open and mounted, open and
-#      not mounted, locked, or something that stops it (the drive not attached, an init this
-#      play has no branch for). A mount with a volume that cannot open is reported and not
-#      asked for. A host it cannot reach is noted and left.
-#   2. Asks once for each mount with a locked volume, naming the mount, the host and its
-#      volumes, without echoing what is typed. EMPTY ANSWER = DECLINE: Enter alone leaves
-#      that mount's volumes locked, and the summary says "left locked: no passphrase given".
-#      Anything typed is the passphrase, and typing it is the consent to unlock. A mount
-#      whose volumes are all open is never asked for: if it is not mounted, it is mounted,
-#      which needs no passphrase. Before asking, it checks sudo answers on each host that
-#      needs it, so a missing -K stops there.
-#   3. Unlocks each locked volume of a mount given a passphrase, in turn, then mounts it once
-#      all its volumes are open. On systemd that is the same units as the manual unlock:
-#      files/unlock-volumes.sh starts systemd-cryptsetup@<name>.service and answers its
-#      passphrase request through systemd-reply-password, so every crypttab option applies
-#      and the units are active afterwards; locking stays as manual. With crypttab's default
-#      cache, a second member finds the passphrase and asks nothing; one that asks is given
-#      the same passphrase. A wrong passphrase is reported and the mount left unmounted; the
-#      play goes on to the next mount and host.
-#   4. Prints one line per host and mount: already open, unlocked and mounted, left locked
-#      with no passphrase given, failed with the reason, nothing to unlock, or unreachable.
-#      A host with a failed mount then fails its last check, so the recap shows it.
-#
-# THE PASSPHRASE reaches the box on the unlock command's stdin, never on a command line,
-# which `ps` shows and sudo's journal keeps. Under pipelining (ansible.cfg) the module's
-# arguments, stdin among them, travel on the ssh session's own stdin, so the passphrase is
-# written to no file at either end. Every task that carries it is no_log. It is asked for
-# at a prompt and never read from a file or from -e: a file would keep a copy where the box
-# is meant to be the only place the array opens, and an extra var lands in shell history.
-#
-# THE PROMPT is `pause`, looped over every mount with a locked volume, on every host. pause
-# runs once for the whole play, on the first host, not once per host (it bypasses the host
-# loop), so the loop is over all hosts' mounts, and the answers are copied to every host
-# with a run_once set_fact. RUN IT FROM A TERMINAL: without one, pause does not wait and
-# every prompt reads as empty, so every locked volume is left locked, which is why the
-# summary says "no passphrase given" and not who chose it. microos-sim.yml's three job
-# answers the prompts through a terminal.
-#
-# Under --check it reads and reports, asks nothing and changes nothing. Without -K, or with
-# a wrong sudo password, the play stops on that host at "Check sudo answers", which says
-# why, before it asks for any passphrase there; the read needs no sudo and has run.
-#
-# -K IS REQUIRED to unlock: the units are root's.
+# Discovery groups crypttab noauto entries without key files by their fstab
+# dependencies. Unlock every member of a RAID before mounting it. The helper
+# answers systemd requests over stdin; keep pipelining and no_log on for secrets.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: _assert-inventory.yml
@@ -78,6 +25,14 @@
     # host. It is read as `only | default('')`.
 
   tasks:
+    - name: Check the fleet selection before discovering volumes
+      ansible.builtin.assert:
+        that:
+          - target is not defined and host is not defined
+          - deployment is not defined and services is not defined
+        fail_msg: Use --limit zero to select a host and optionally -e only=<mount-regex>.
+        quiet: true
+
     # Unprivileged, so --check needs no -K. ignore_unreachable keeps a host it cannot reach in
     # the play long enough to be noted for the summary.
     - name: Find the volumes {{ inventory_hostname }} keeps locked

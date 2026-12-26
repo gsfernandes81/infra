@@ -245,8 +245,9 @@ cd ~/infra/ansible; and ansible-playbook playbooks/client-laptop-actions-runner.
 prints what it would do; it makes no registrations, requests no short-lived token,
 writes no state/support files and changes nothing. On the server play the host
 checkout is checked read-only on every run and never pulled, including under
-`--check`; a behind or dirty host checkout is refused with fish guidance to run
-`git pull --ff-only` on the host. Every action uses `-e actions_runner_action=<name>`:
+`--check`. If `one` is behind, use the [checkout sync play](../ansible/README.md#deploy)
+with `--limit one` on the controller. Investigate local edits or divergence first.
+Every action uses `-e actions_runner_action=<name>`:
 
 | Action | What it does |
 |---|---|

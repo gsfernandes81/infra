@@ -17,6 +17,13 @@ def git(repo, *args):
     return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
 
 
+class Guide(unittest.TestCase):
+    def test_public_plays_are_linked(self):
+        guide = (PLAYS.parent / "README.md").read_text()
+        for play in PLAYS.glob("[!_]*.yml"):
+            self.assertIn(f"](playbooks/{play.name})", guide, play.name)
+
+
 class Safety(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -69,6 +76,10 @@ fi
         else:
             self.assertEqual(result.returncode, 0, result.stdout)
         return result.stdout
+
+    def test_fleet_scope(self):
+        for name in [INSTALL, SYNC, "server-unlock-arrays.yml"]:
+            self.play("-e", "target=alpha", name=name, failure="Use --limit")
 
     def test_clean(self):
         self.play("--check")

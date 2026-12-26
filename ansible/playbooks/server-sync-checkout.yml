@@ -13,6 +13,14 @@
   strategy: linear
   any_errors_fatal: true
   tasks:
+    - name: Reject selectors that would leave the whole fleet selected
+      ansible.builtin.assert:
+        that:
+          - target is not defined and host is not defined and only is not defined
+          - deployment is not defined and services is not defined
+        fail_msg: Use --limit zero to sync one host. Sync always covers its entire checkout.
+        quiet: true
+
     - name: Require a clean controller checkout
       ansible.builtin.import_role:
         name: host_checkout
