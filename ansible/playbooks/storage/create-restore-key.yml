@@ -1,40 +1,9 @@
 ---
-# MAKE zero's RESTORE KEY, the read-only key zero uses to read its own backups back from
-# `three`, and print the three values `three` needs. From the control node:
-#
-#     cd ansible
-#     ansible-playbook playbooks/storage/create-restore-key.yml --limit zero -K
-#
-# WHAT IT DOES:
-#   1. Refuses a host whose snapshots three does not pull (no rsyncd-backup.conf in its
-#      tracked copies), and one that is not on the tailnet, because the second value it
-#      prints is the box's tailnet address: join it to the tailnet first.
-#   2. Makes /root/.ssh (0700), then /root/.ssh/restore, ed25519, comment "<host> restore",
-#      only if no key is there. It NEVER replaces one: three's authorized_keys names the
-#      key, so a new one would lock restores out until three's line is changed too.
-#      Rotating it is deleting both files by hand, then this play, then three's line.
-#   3. Checks the private key is root's at 0600 and the public key is its pair.
-#   4. Prints the public key, `tailscale ip -4` and the box's own ssh host key. Send all
-#      three to the infra agent: the key and the address go in
-#      hosts/three/leap/system/restore-authorized-keys, and the host key in
-#      hosts/three/leap/system/zero-known-hosts, which pins zero for three's pull, in place
-#      of their placeholders; until then leap/make-stick refuses three's stick. It prints
-#      each key's fingerprint too, which the agent checks the key against: a key wraps on a
-#      phone's screen.
-#
-# A HOST ON LEAP is told apart as everywhere else, by hosts/<host>/leap/MOVED, the rule
-# bin/_infra.py's system_dir() keeps: with it, the tracked copies are hosts/<host>/leap/system/
-# and tailscale is the repo package's /usr/bin/tailscale; without it, hosts/<host>/system/
-# and the static tarball's /usr/local/bin/tailscale.
-#
-# The private key never leaves the box and never reaches this play's output; only public
-# halves are read. Under --check it reads and says whether it would make the key.
-# What the key can do on three: read zero's backups, and nothing else.
-#
-# Remove any legacy /root/.ssh/mirror-backup key manually only after removing
-# its authorised key on three.
-#
-# -K IS REQUIRED: /root/.ssh is root's.
+# Run after joining the tailnet with --limit zero -K. Never replace an existing key: three
+# must authorise its public half before restores can work. Verify the printed fingerprints
+# before updating restore-authorized-keys and zero-known-hosts under hosts/three/leap/system/.
+# The private key stays on zero. Remove a legacy mirror-backup key only after revoking it on
+# three.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -52,8 +21,7 @@
   vars:
     key: /root/.ssh/restore
     host_key: /etc/ssh/ssh_host_ed25519_key.pub
-    # The tracked copy and the tailscale binary, by system_dir()'s rule (the header).
-    # Repo-relative, for the messages.
+    # Match bin/_infra.py: leap/MOVED selects the Leap paths for system files and Tailscale.
     bk_host_dir: "{{ control_checkout }}/hosts/{{ inventory_hostname }}"
     bk_conf: >-
       hosts/{{ inventory_hostname }}/{{ 'leap/system' if (bk_host_dir ~ '/leap/MOVED') is file

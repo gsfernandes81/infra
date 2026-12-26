@@ -1,30 +1,14 @@
 ---
-# garmin-mcp's checks after a redeploy, included by playbooks/containers/_deploy-compose-one.yml once
-# every container is up. End to end from this control node: tunnel, nginx, the OAuth
-# metadata, the one property the whole design rests on (the server serves only read tools
-# and the allowed writes), and last the Garmin login. Reads dep_dir, garmin_url and
-# garmin_consent_file (preflight.yml).
-#
-# THE LOGIN COMES LAST, and waits for you. The tool list does not need it: upstream registers
-# tools at start-up and logs in on a background thread (Taxuspt's _PendingGarminClient), so
-# the allowlist is proved first, even on a first bring-up. If /readyz then says the login is
-# missing or refused, this prints the login block and PAUSES: do the block in another
-# terminal, press Enter here, and the play waits for `ready`. It has to be here rather than
-# on a re-run, because a re-run has nothing to change and never reaches a probe.
-#
-# Each probe retries (a new tunnel's DNS, a first boot, a background login), never stops on
-# the module's own failure, and is followed by an assert that says what it means. Both
-# failed_when: false AND ignore_errors: true: -1 (no answer) fails `uri` whatever
-# failed_when says, and exhausted retries mark a task failed.
+# Tools register before the background login completes. Verify the allowlist first and handle
+# login here: an unchanged rerun skips this probe. Let the assertions explain transport errors
+# and exhausted retries.
 
 - name: Note the allowlist and the probe timing
   ansible.builtin.set_fact:
     # Every read tool at the pinned Taxuspt sha matches this, and no write tool does (the
     # derivation is in compose.yaml beside GARMIN_ENABLED_TOOLS).
     garmin_read_prefix: '^(get|count|search)_'
-    # The owner's five, 2026-10-24, the same names compose.yaml appends to the allowlist. A
-    # write tool enabled later goes in compose.yaml AND here, in one commit: that is the whole
-    # procedure.
+    # Change this write allowlist and GARMIN_ENABLED_TOOLS together.
     garmin_allowed_writes: [schedule_workout, set_activity_description, unschedule_workout, upload_workout, upload_workouts]
     # The single copy of the allowlist, read from compose.yaml rather than repeated.
     garmin_enabled: >-
@@ -34,7 +18,6 @@
     probe_retries: 20
     probe_delay: 15
 
-# ── the edge and the gate ────────────────────────────────────────────────────
 - name: Wait for /healthz through the tunnel
   ansible.builtin.uri:
     url: "{{ garmin_url }}/healthz"
@@ -85,7 +68,6 @@
       (want {{ garmin_url }}/mcp).
     success_msg: "/mcp → 401 without a token; metadata names {{ garmin_url }}/mcp"
 
-# ── the tools it serves ──────────────────────────────────────────────────────
 - name: Read the bearer token from .env
   ansible.builtin.slurp:
     src: "{{ dep_dir }}/.env"
@@ -160,7 +142,6 @@
       in {{ dep_dir }}.
     success_msg: "{{ garmin_served_tools | length }} tools served, {{ garmin_allowed_writes | length }} of them the allowed writes"
 
-# ── the Garmin login, last ───────────────────────────────────────────────────
 - name: Wait for the Garmin login to settle
   # Login runs in the background after a start, so `pending` is waited out. 200 is ready;
   # 503 carries pending or failed.
@@ -233,7 +214,6 @@
       this one passed.
     success_msg: "/readyz → ready"
 
-# ── the record ───────────────────────────────────────────────────────────────
 - name: Read garmin-mcp memory use
   ansible.builtin.command:
     argv: [docker, stats, --no-stream, --format, "{% raw %}{{.Name}} {{.MemUsage}}{% endraw %}", garmin-mcp, garmin-mcp-cloudflared]

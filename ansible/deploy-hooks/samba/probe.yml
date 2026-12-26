@@ -1,10 +1,6 @@
 ---
-# samba's check after a redeploy, included by playbooks/containers/_deploy-compose-one.yml once the
-# container is up and healthy, which already proves smbd answers SMB3 on 127.0.0.1.
-#
-# What this adds is that decision: the LAN only. The firewall's
-# port is open on tailscale0 as well, so smb.conf's interface list is the only thing
-# keeping the share off the tailnet, and a wildcard bind would pass every other check.
+# The local health check cannot detect a wildcard bind. The firewall also opens SMB on
+# tailscale0, so check that smbd listens only on the intended interfaces.
 
 - name: Read the sockets on port 445 on {{ dep.host }}
   ansible.builtin.command:

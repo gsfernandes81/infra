@@ -1,13 +1,10 @@
 ---
-# Discover, unlock and mount encrypted storage across the fleet. Narrow with
-# --limit zero and optionally -e 'only=^/media/immich$' (a regular expression).
-# --check reads state. Run with -K in a terminal: entering a passphrase authorises
-# that mount, Enter skips it. Open volumes may mount without asking. Check the
-# summary for skipped mounts, failures and unreachable hosts before starting apps.
-#
-# Discovery groups crypttab noauto entries without key files by their fstab
-# dependencies. Unlock every member of a RAID before mounting it. The helper
-# answers systemd requests over stdin; keep pipelining and no_log on for secrets.
+# Without --limit this covers the fleet. Narrow with --limit zero and optionally
+# -e 'only=^/media/immich$'. Preview with --check. Run with -K in a terminal:
+# Enter skips a passphrase prompt, but open volumes may mount without asking.
+# Check the summary before starting applications.
+# Unlock all RAID members before mounting. Keep pipelining and no_log enabled:
+# the helper receives passphrases on stdin.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -174,12 +171,9 @@
       run_once: true
       no_log: true
 
-    # no_log because the passphrase is in the arguments; failed_when: false so a refusal is
-    # not censored with it. The script exits 0 whatever happens and says what did in its
-    # result= and reason= lines, which cannot hold the passphrase; a failure before the
-    # script ran (sudo, say) is in msg. The outcome task reads those and never the
-    # invocation, which holds the passphrase. The loop keeps a mount's volumes together, in
-    # turn, so the second finds the first's cached passphrase.
+    # The invocation contains the passphrase. Keep no_log and report only the helper’s result
+    # and reason, or a failure before execution. Process each mount’s members together to
+    # reuse the cached passphrase.
     - name: Unlock each locked volume given a passphrase
       ansible.builtin.command:
         argv: [sh, -c, "{{ unlock_script }}", unlock-volumes, unlock, "{{ item.name }}"]

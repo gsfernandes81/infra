@@ -172,7 +172,6 @@
     # host-specific values live.
 
   tasks:
-    # ── before anything is made: every input this run will need ─────────────
     - name: Read and check the Cloudflare API token
       ansible.builtin.import_role:
         name: cloudflare
@@ -231,7 +230,6 @@
         state: directory
         mode: "0700"
 
-    # ── 0–2  the zone and account, the tunnel, the DNS record ──────────────
     - name: Create the deployment tunnel and its DNS record
       ansible.builtin.import_role:
         name: cloudflare
@@ -249,7 +247,6 @@
           The sidecar reads it and cannot connect until you do; the deployment's other services
           are unaffected.
 
-    # ── 3  what Access exists on this hostname, against what edge.yml asks for ──
     - name: Read the account's Access applications
       ansible.builtin.uri:
         url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/apps"
@@ -306,7 +303,6 @@
       vars:
         cf_unexpected: "{{ cf_mine | rejectattr('name', 'in', cf_expected_apps) | list }}"
 
-    # ── 4  the Access login, for `access: browser` only ─────────────────────
     - name: "Access login: write the application and policy"
       ansible.builtin.import_role:
         name: cloudflare
@@ -348,13 +344,8 @@
         - deployment_edge.access == 'browser'
         - deployment_edge.bypass_path is defined
 
-    # ── 4b  request headers Cloudflare sets before the tunnel, if edge.yml asks ──
-    # One rule in the zone's http_request_late_transform phase, matching this hostname only.
-    # That phase's rules are ONE LIST for the whole zone, which other hostnames may use, so
-    # this never PUTs the list: it adds our rule (POST .../rules, which appends) or updates
-    # it (PATCH .../rules/<id>), found by a `ref` this play owns. Only when the zone has no
-    # list yet does it create one, holding this rule alone. Needs Zone : Transform Rules :
-    # Edit on the API token — only for a deployment with request_headers.
+    # Transform rules share a zone-wide list. Append or patch only our ref; replacing the list
+    # could erase other hosts’ rules. request_headers requires Zone: Transform Rules: Edit.
     - name: Read the {{ cf_zone }} request-header rules
       ansible.builtin.uri:
         url: "{{ cf_api }}/zones/{{ cf_zone_id }}/rulesets/phases/http_request_late_transform/entrypoint"
@@ -500,17 +491,9 @@
         - deployment_edge.request_headers is defined
         - not ansible_check_mode
 
-    # ── 5  the probe: is the login in front, before anything answers behind it ──
-    # Access answers at the edge before a request reaches the tunnel, so all of this is
-    # provable with the deployment still stopped: a login is a 302 to
-    # <team>.cloudflareaccess.com. Calibrated first against a hostname known to be behind
-    # a login — if that does not read as one, the probe is wrong, not the new application.
-    #
-    # Each probe carries failed_when: false AND ignore_errors: true, so `uri` never stops the
-    # play on its own and the assert after it is what speaks, with the reason in words.
-    # Both, because -1 (no answer: DNS, TLS, refused) fails `uri` whatever failed_when says,
-    # and because ansible-core marks a task failed when its retries run out — 2.21 does not
-    # let that stop the play, but the control node's core may be older.
+    # Access responds before the tunnel even with the deployment stopped. Calibrate against a
+    # known login first. Handle transport and retry failures in the following assertion so the
+    # operator sees the cause.
     - name: "Access login: probe the login in front of {{ deployment }}"
       when:
         - deployment_edge.access == 'browser'
@@ -598,7 +581,6 @@
               ' — no connector yet, as expected before the deployment starts' if probe_bypass.status == 530 else '' }})
           when: deployment_edge.bypass_path is defined
 
-    # ── 6  last: the two .env lines that let the deployment start ───────────
     - name: Write the tunnel settings to {{ deployment }}/.env on {{ inventory_hostname }}
       # lineinfile, so every other line — the ones filled from .env.example — is left alone,
       # and an .env that does not exist yet is created at 0600. Neither value is a secret;
@@ -615,7 +597,6 @@
       loop_control:
         label: "{{ item.key }}"
 
-    # ── what to do next ─────────────────────────────────────────────────────
     - name: "--check only: print what the dry run proved"
       ansible.builtin.debug:
         msg: >-

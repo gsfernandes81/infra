@@ -1,13 +1,6 @@
 ---
-# NOT A PLAYBOOK YOU RUN. Imported, with import_tasks, by hosts/update-leap.yml and
-# hosts/setup-leap.yml before hosts/_leap-pins.yml: what is installed, leap/pins, and whether
-# each binary moves. Moved here from the update play on 2026-11-25 unchanged, apart from
-# defining pins and pins_file here, once, for both plays.
-#
-# Takes:   cloudflared_bin, compose_bin   where each binary lives
-#          pins_untouched                 the last sentence of the failure message
-# Leaves:  upd_before (its .cmd reads the versions again after a reboot), upd_was,
-#          pins_file, pins, upd_asset, upd_cfd_moves, upd_compose_moves
+# Read leap/pins and installed versions for setup and update. Keep upd_before.cmd available
+# for the post-reboot comparison.
 
 # key=value lines, each printed even when its value is empty, so a missing or odd
 # binary cannot shift the others. check_mode: false, here and below, on reads that

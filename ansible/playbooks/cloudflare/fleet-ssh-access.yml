@@ -1,53 +1,9 @@
 ---
-# GATE ONE BOX'S SSH HOSTNAME BEHIND CLOUDFLARE ACCESS, admitting the fleet's per-client
-# service tokens. Run from the control node, one host per run, `one` first and `zero` last:
-#
-#     cd ansible
-#     ansible-playbook playbooks/cloudflare/fleet-ssh-access.yml -e host=one --check
-#     ansible-playbook playbooks/cloudflare/fleet-ssh-access.yml -e host=one
-#     ansible-playbook playbooks/cloudflare/fleet-ssh-access.yml -e host=one -e remove=true   # undo
-#
-# No -K: it touches no host. It writes only at Cloudflare, with the API token at
-# ~/.config/cloudflare/api-token on this machine, and it probes from here.
-#
-# WHY IT IS SHAPED THIS WAY. Each box's ssh hostname is the only way into it from outside
-# the house, and every jump alias crosses one of them, so a gate that admits no client is
-# a lockout of every Pi at once. So:
-#
-#   - Every client mints its own `fleet-<client>` token first (clients/ssh-config.yml),
-#     while presenting it is still harmless. This play admits every such token that exists
-#     and stops for a yes on the list, because only the owner knows every client.
-#   - One reusable policy, `fleet ssh service tokens`, and one application per host,
-#     `fleet ssh <host>`, created already linked to it. An application never exists
-#     admitting nobody, and undoing a host is deleting its application, which leaves the
-#     others as they were.
-#   - It proves the result from here with probes that cannot pass for the wrong reason:
-#     an unauthenticated probe must first read the dev workspace's hostname as gated and this
-#     host as it is; the same ssh probe is first run against the OPEN host, so a probe
-#     that cannot pass from this client stops the run before anything is written; then it
-#     waits until the hostname refuses an unauthenticated request, because Access changes
-#     take time to reach the edge; only then does it run the ssh probe again, with -S none
-#     so an open multiplexed connection cannot answer for Cloudflare.
-#   - Any failure after the application is created deletes it again, so a run ends either
-#     gated and working or open as before.
-#
-# It can prove only THIS machine's token. After each host, check the laptop (the summary
-# prints how) before gating the next.
-#
-# It gates ssh-<host> and nothing else in the host's ingress. A browser hostname on the same
-# tunnel, such as a Syncthing GUI, wants a login rather than a service token, and is
-# cloudflare/browser-login.yml's.
-#
-# The tracked routing is hosts/<host>/system/cloudflared-config.yml, or
-# hosts/<host>/leap/system/ for a host whose hosts/<host>/leap/MOVED says it runs Leap: the
-# rule bin/_infra.py's system_dir() keeps. A host with both directories and no MOVED is
-# still on Alpine, and system/ wins.
-#
-# Refuses, rather than guesses: a host not in the fleet; a host with no tracked tunnel
-# config; a hostname that is not that host's tracked ssh rule; an application on the
-# hostname it did not make (the ones from August may still exist, set to bypass, and
-# removing Access in front of something is the owner's call); a fleet token that expires;
-# no token for this client.
+# Provision fleet tokens on every client and confirm an independent recovery route.
+# The shared Access policy affects every jump route. Start with -e host=one --check,
+# then apply one host at a time, zero last. Test other clients after each host.
+# A failed probe triggers rollback for a newly created application. To reopen the
+# SSH hostname manually, use -e remove=true with the same host.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -67,13 +23,10 @@
     cf_api: https://api.cloudflare.com/client/v4
     # The probes. URLs are variables so a test can point them at a stand-in.
     fleet_url: "https://{{ fleet_hostname }}/"
-    # The known-gated control: the dev workspace's hostname, behind its own Access application,
-    # which refuses an unauthenticated request as the gate here must. It was infra-dev's
-    # until that hostname was deleted on 2026-10-27, after which the probe reached nothing.
+    # Use the protected dev hostname to check that the probe recognises an Access challenge.
     control_hostname: "dev.{{ dns_zone }}"
     control_url: "https://{{ control_hostname }}/"
-    # The tracked routing, by system_dir()'s rule (the header): leap/system/ when
-    # leap/MOVED exists, system/ otherwise. Repo-relative, for the messages.
+    # Match bin/_infra.py: leap/MOVED selects leap/system, otherwise use system.
     fleet_host_dir: "{{ control_checkout }}/hosts/{{ fleet_host }}"
     fleet_config: >-
       hosts/{{ fleet_host }}/{{ 'leap/system' if (fleet_host_dir ~ '/leap/MOVED') is file
@@ -92,7 +45,6 @@
     home: "{{ lookup('env', 'HOME') }}"
 
   tasks:
-    # ── what is being gated ──────────────────────────────────────────────────
     - name: Check -e host names a box in the fleet
       ansible.builtin.assert:
         that: fleet_host in groups['fleet']
@@ -125,7 +77,6 @@
           ssh://127.0.0.1:22. Nothing done.
         success_msg: "{{ fleet_hostname }} -> ssh://127.0.0.1:22 on {{ fleet_host }}'s tunnel"
 
-    # ── this client: the probe has to be able to run from here ───────────────
     - name: Read this client's ssh settings for {{ fleet_host }}
       ansible.builtin.command:
         argv: [ssh, -G, "{{ fleet_host }}"]
@@ -152,7 +103,6 @@
           clients/ssh-config.yml here first. Nothing done.
         success_msg: "this client loads its fleet token for {{ fleet_host }}"
 
-    # ── Cloudflare: the account, and what already covers the hostname ────────
     - name: Read the Cloudflare API token
       ansible.builtin.import_role:
         name: cloudflare
@@ -218,7 +168,6 @@
           re-run. Nothing done.
         success_msg: "{{ 'only ' ~ fleet_app_name ~ ' covers it' if fleet_app else 'nothing covers it yet' }}"
 
-    # ── undo: -e remove=true ─────────────────────────────────────────────────
     - name: "If removing: delete {{ fleet_app_name }}"
       ansible.builtin.uri:
         url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/apps/{{ fleet_app.id }}"
@@ -253,7 +202,6 @@
       ansible.builtin.meta: end_host
       when: fleet_remove
 
-    # ── calibrate the probes against known states ────────────────────────────
     - name: Probe {{ control_hostname }}, the known-gated control
       ansible.builtin.uri:
         url: "{{ control_url }}"
@@ -326,7 +274,6 @@
         success_msg: "ssh {{ fleet_host }} works from here, the probe is calibrated"
       when: not fleet_app
 
-    # ── the tokens to admit ──────────────────────────────────────────────────
     - name: Read the account's service tokens
       ansible.builtin.uri:
         url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/service_tokens"
@@ -402,7 +349,6 @@
           Nothing was written.
       when: ansible_check_mode
 
-    # ── the write, the proof, and the undo if the proof fails ────────────────
     - name: Gate {{ fleet_hostname }} and prove it
       when: not ansible_check_mode
       block:

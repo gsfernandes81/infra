@@ -1,33 +1,8 @@
 ---
-# NOT A PLAYBOOK YOU RUN. clients/ssh-config.yml imports it; run that. This half mints
-# THIS client's Access service token for the fleet's ssh hostnames and writes it where the
-# fleet ProxyCommand script (~/.config/fleet/access-ssh, written by clients/_client-fleet-ssh.yml)
-# loads it from.
-#
-#     cd ansible
-#     ansible-playbook playbooks/clients/ssh-config.yml --tags access
-#
-# One token per client, named `fleet-<client>`, admitted on all fleet hosts by one reusable
-# Access policy, `fleet ssh service tokens`, which cloudflare/fleet-ssh-access.yml
-# creates and links to each host's application. The dev SSH tokens work the same
-# way (clients/_client-dev-ssh.yml), and most of the reasoning there applies unchanged: why the
-# token is a sourced file and not a profile or a command line, why WSL writes both of the
-# laptop's sides, why the Windows file has no mode. Three things differ here:
-#
-#   - THE TOKEN NEVER EXPIRES ON ITS OWN. Cloudflare's default lifetime is one year, and a
-#     fleet token minted with it would shut this client out of every Pi a year later, with
-#     the same `websocket: bad handshake` the August browser-login expiry gave. So it is
-#     minted with `duration: forever`, a rotation first sets that duration on an existing
-#     token, and the play reads the token back and refuses to write the file unless
-#     Cloudflare reports `forever`.
-#   - MINTING NEEDS NO APPLICATION. A service token is an account object, and presenting
-#     one to a hostname with no gate changes nothing, so a client gets its token before
-#     any gate exists, which is the order the rollout depends on.
-#   - THE POLICY MAY NOT EXIST YET. If it does, this client's token is added to it; if it
-#     does not, the server play includes every `fleet-*` token when it creates it.
-#
-# A lost laptop is one token to disable in Zero Trust (a token a policy lists cannot be
-# deleted). The token's own name says whose it is.
+# Mint fleet-<client> before enabling Access on any SSH hostname. Add it to the shared policy
+# if present; cloudflare/fleet-ssh-access.yml includes existing tokens when creating the
+# policy. Verify duration forever before installing the token: expiry would cut off every
+# tunnel for this client. Disable a lost client’s token in Zero Trust.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -43,8 +18,7 @@
     fleet_token_file: "{{ home }}/.config/fleet/token"
     cf_api: https://api.cloudflare.com/client/v4
     fleet_zone: "{{ zone | default(dns_zone) }}"
-    # The same naming as clients/_client-dev-ssh.yml: -e client=laptop, else `phone` on Termux,
-    # else `uname -n`.
+    # Keep client names consistent with _client-dev-ssh.yml.
     client_name: >-
       {{ client if client is defined
          else ('phone' if (lookup('env', 'TERMUX_VERSION') | length) > 0
@@ -60,8 +34,6 @@
 
   tasks:
     - name: Check no secret or retired flag was passed with -e
-      # The same refusal as clients/_client-dev-ssh.yml's, for the same reason: a secret passed with
-      # -e has already been through a shell.
       ansible.builtin.assert:
         that:
           - cf_api_token is not defined
@@ -171,11 +143,8 @@
           ' and ' ~ win_fleet_token_file if on_windows_client | bool else '' }}. Nothing done.
       when: (fleet_minting | bool) and ansible_check_mode
 
-    # ── the token, never expiring ────────────────────────────────────────────
     - name: "If {{ st_name }} exists: set it to never expire"
-      # Before the rotation, so a token minted with the one-year default by anything else
-      # comes out of this run unexpiring. failed_when: false, print, assert: the pattern
-      # for a no_log call that can be refused.
+      # Set the lifetime before rotation so the replacement cannot inherit an expiry.
       ansible.builtin.uri:
         url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/service_tokens/{{ cf_st_existing.id }}"
         method: PUT
@@ -234,12 +203,8 @@
         success_msg: "{{ st_name }} {{ 'rotated' if cf_st_existing else 'minted' }}"
       when: cf_st_w is not skipped
 
-    # ── the files, at once ───────────────────────────────────────────────────
-    # STRAIGHT AFTER THE MINT OR ROTATION, before anything else can fail. A rotation ends
-    # the previous secret immediately, so a file written last would be left holding a dead
-    # one whenever a later step failed, and a plain re-run keeps an existing file: on a
-    # gated fleet that is this client shut out of every Pi. Written first, the file always
-    # holds the live secret, and the checks below stop the run loudly instead.
+    # Save the returned secret immediately. Cloudflare cannot return it again without
+    # rotation.
     - name: "New token only: create ~/.config/fleet, mode 700"
       ansible.builtin.file:
         path: "{{ fleet_token_file | dirname }}"
@@ -310,7 +275,6 @@
         success_msg: "{{ st_name }} never expires"
       when: cf_st_w is not skipped
 
-    # ── the policy, if the gate exists yet ───────────────────────────────────
     - name: "New token only: read the account's reusable Access policies"
       ansible.builtin.uri:
         url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/policies"

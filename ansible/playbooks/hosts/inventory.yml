@@ -1,26 +1,8 @@
 ---
-# Phase 1 — the read-only fleet inventory. What actually runs where.
-#
-#     cd ansible && ansible-playbook playbooks/hosts/inventory.yml -K
-#
-# This CHANGES NOTHING on any host. Every task is a read, every one is
-# `changed_when: false`, and there is no handler, no template and no copy aimed at a
-# target. The only file written is the report, on the control node. A full run then
-# commits it there and asks before pushing (the vars below).
-#
-# WHY -K IS NEEDED, and why that is the design rather than a wart:
-#   `gavin` is not in the `docker` group — it is root-equivalent — and NOPASSWD sudo is
-#   refused here. So reading the docker socket costs one password prompt per run. That is
-#   fine for a human-run inventory and it is exactly
-#   why a scheduled run of it was never simple: it would need passwordless sudo on zero
-#   and one, which this repo refuses. The scheduled read-only run from `two` (Phase 8) was
-#   dropped on 2026-10-25, no control node inside the fleet; if scheduled reports come back,
-#   the shape is probably the one bin/hw-inventory already uses — each host writes its own
-#   report locally, and the control node fetches it unprivileged.
-#
-# `check_mode: false` on the command tasks is deliberate: under --check, command/shell are
-# skipped by default, so a `--check` run of a read-only playbook would report nothing and
-# look like success. A read is safe in check mode by definition.
+# Read fleet state and write the report on the controller. A changed full report commits by
+# default and prompts before push. Use -e commit=false for file only or -e push=false to
+# commit locally. Partial and check runs never commit or push. Read-only probes run even in
+# check mode so previews contain observations.
 
 - name: Read what runs on the fleet and write the report
   hosts: fleet
@@ -28,19 +10,12 @@
   become: false
 
   vars:
-    # COMMITTING THE REPORT, 2026-10-24 (owner). A FULL run with a real change commits
-    # docs/fleet-inventory.md on its own, with a short machine-written message, and asks
-    # before pushing. -e commit=false writes the file only; -e push=true pushes without
-    # asking (for a scheduled run); -e push=false commits and leaves the push to you.
-    # A partial run and --check never commit or push: the file's header says a partial
-    # report must not be committed over a full one. Partial means a host left out by --limit
-    # OR one that did not answer — ansible_play_hosts drops a host once it is unreachable or
-    # fails, where ansible_play_hosts_all would still list it and commit its section erased.
+    # ansible_play_hosts excludes failed and unreachable hosts. Using ansible_play_hosts_all
+    # could commit a partial report over the full inventory.
     inventory_commit: "{{ commit | default(true) | bool }}"
     inventory_full: "{{ (ansible_play_hosts | sort) == (groups['fleet'] | sort) }}"
     inventory_path: docs/fleet-inventory.md
-    # The message (owner, 2026-10-25): when the report was generated, and which machines
-    # changed, from the committed report against the new one with the Generated line ignored.
+    # Ignore the generation timestamp when identifying changed hosts.
     inventory_summary_py: |
       import re, subprocess, sys
       repo, path = sys.argv[1], sys.argv[2]
@@ -68,7 +43,6 @@
       print(f'fleet inventory: regenerated {when}, ' + (f"changed on {', '.join(changed)}" if changed else 'header changed only'))
 
   tasks:
-    # ── before writing anything: this checkout must be origin/main exactly ──────────
     # Read the advertised tip without updating local refs or FETCH_HEAD during --check.
     - name: "Full run: read origin's main commit"
       ansible.builtin.command:
@@ -122,18 +96,8 @@
       when: inventory_commit and inventory_full
 
     - name: Read the listening TCP sockets on {{ inventory_hostname }}
-      # The authoritative answer to "what is published here" — better than any compose
-      # file, because it is what the kernel thinks. -p needs root for process names; the
-      # socket list itself does not, so a failed become still leaves useful output.
-      #
-      # ss(8) is iproute2, which not every host has — BusyBox provides netstat but not ss,
-      # so this read can come back UNREADABLE without the fallback.
-      # netstat is the right fallback rather than a second-best one: it is what this fleet
-      # reaches for after a reboot.
-      #
-      # Spelled as an explicit if/else, not `command -v ss && ss || netstat`: `a && b || c`
-      # tests b's status, so a present-but-failing ss would
-      # silently fall through and the output would not say which tool answered.
+      # Use netstat only when ss is absent. A failing ss must remain visible. Root access adds
+      # process names.
       ansible.builtin.shell: |
         if command -v ss >/dev/null 2>&1; then
           ss -H -ltnp
@@ -148,36 +112,11 @@
       become: true
 
     - name: "If containerized: read containers and their ports"
-      # One inspect per host rather than ps + inspect merged in Jinja. `xargs -r` is what
-      # stops a host with no containers running a bare `docker inspect` and failing.
-      #
-      # The {% raw %} guard is load-bearing: Docker's --format is Go template syntax and
-      # uses the same {{ }} delimiters as Jinja, so without it Ansible tries to resolve
-      # `.Name` as an Ansible variable and the task dies before docker ever sees it.
-      #
-      # NEVER WIDEN THIS FORMAT STRING TO `{{json .}}`, AND NEVER ADD `.Config.Env`.
-      # Eight named fields are extracted on purpose. `ionic-traces` passes its secrets
-      # with `env_file:`, so that container's Config.Env holds a live MySQL root
-      # password — and this task's output is rendered into
-      # docs/fleet-inventory.md, which is COMMITTED. A dump-everything format would put
-      # those secrets in git history only after the fact. `{{json .}}` is the obvious
-      # simplification and it is the bug.
-      #
-      # Naming one more field is not the same act as widening, and .HostConfig.NetworkMode
-      # is here because WITHOUT IT THE REPORT WAS WRONG. NetworkSettings.Ports is empty for
-      # a container that does not own its network stack, so both Syncthings and qBittorrent
-      # rendered a bare `—` under Published — which reads as "publishes nothing" and is the
-      # opposite of true: zero's Syncthing serves 8384/22000 on the host's own stack, and
-      # `torrent` is reachable on 8080 through gluetun's namespace. That is this repo's
-      # recurring failure shape — an empty result and a different answer collapsing into
-      # one cell — so the template distinguishes them and this field is what lets it.
-      #
-      # `.Id` is last and is NOT rendered. It exists so the template can turn NetworkMode's
-      # `container:<64 hex>` back into the peer's name. A container id changes on every
-      # recreate, and recreating gluetun is a routine, expected act here (it is how you get
-      # a new forwarded port), so rendering the raw id would put a
-      # meaningless one-line diff in a COMMITTED file every time. A generated file whose
-      # diffs are usually noise stops being read, which costs more than the id ever bought.
+      # This report enters Git. Never inspect Config.Env or dump the entire object: container
+      # environments can hold live credentials. Keep the Go template inside raw to protect
+      # Docker’s delimiters from Jinja. Empty ports can mean host or shared networking.
+      # Resolve namespace peers by ID but render stable names to avoid churn on recreation.
+      # xargs -r skips inspection when there are no containers.
       ansible.builtin.shell: >-
         set -o pipefail;
         {{ container_cli }} ps -aq | xargs -r {{ container_cli }} inspect --format
@@ -193,9 +132,7 @@
       when: inventory_hostname in groups['containerized'] | default([])
 
     - name: "If containerized: read the named volumes"
-      # Here because a dev container's volume IS its login and its history — 22 MB of
-      # transcripts in or3-dev's case — so a volume nobody has listed is a thing nobody
-      # knows they would lose.
+      # Volumes can hold login state independently of the container.
       ansible.builtin.command: >-
         {{ container_cli }} volume ls --format
         '{% raw %}{{.Name}}{% endraw %}'
@@ -207,24 +144,9 @@
       when: inventory_hostname in groups['containerized'] | default([])
 
     - name: Read the btrfs subvolumes on {{ inventory_hostname }}
-      # Asked for by the owner, 2026-10-24: the inventories named the disks that hold btrfs
-      # but nothing recorded the subvolumes, so on `one` the four older ones existed in this
-      # repo only as subvolid=256…259 in fstab.
-      #
-      # NO MOUNT, and that is the point of how it is spelt. The obvious shape mounts the
-      # array's top level (fstab's noauto /mnt on `one` and `zero`) and lists it,
-      # and the owner's first ask was to do that on a throwaway directory rather than /mnt.
-      # Neither is needed: `btrfs subvolume list -a` lists EVERY subvolume of the filesystem
-      # a path is on, whatever is or is not mounted, so any mounted /media/* path is enough
-      # and this play stays one that changes nothing on any host. Each filesystem is listed
-      # once, through its first mountpoint, keyed by its uuid.
-      #
-      # gen is dropped by the template: it moves on every write, and this file is committed.
-      # Sizes are not read: without qgroups (not enabled here; enabling them is a change)
-      # the only per-subvolume figure is `btrfs filesystem du`, a walk of every file —
-      # hundreds of GiB of Immich on the critical box — which is not a read to put in an
-      # inventory. Each mount is printed with its filesystem's uuid, so the template says
-      # where each subvolume is mounted without confusing two filesystems' subvolume 256.
+      # List each filesystem once through any existing mount. btrfs subvolume list -a needs no
+      # extra mounts. Pair IDs with filesystem UUIDs because IDs repeat across filesystems.
+      # Avoid size scans: without qgroups they walk the entire tree.
       ansible.builtin.shell: |
         if ! command -v btrfs >/dev/null 2>&1; then
           echo "== no btrfs-progs"
@@ -254,8 +176,6 @@
       become: true
 
     - name: "If a read failed: print what could not be read"
-      # A partial inventory that looks complete is the wrong-reason pass this repo keeps
-      # designing against. If a read failed, say so on the host it failed on.
       ansible.builtin.debug:
         msg: >-
           {{ inventory_hostname }}: could not read
@@ -270,14 +190,8 @@
         or '== unreadable' in audit_btrfs.stdout | default('')
 
     - name: Write docs/fleet-inventory.md
-      # In THIS play, delegated, rather than a second play against localhost. A second
-      # play is the obvious shape and it has a trap: `--limit zero` excludes localhost
-      # too, so the play matches no hosts, the report is silently never written, and the
-      # run still reports ok=4 failed=0. Delegating keeps the render inside the play that
-      # gathered the facts, so it happens whatever --limit says.
-      #
-      # run_once with the linear strategy runs this after every host has finished the
-      # tasks above, so hostvars are fully populated by the time the template renders.
+      # Delegate after all hosts have reported. A separate localhost play would be skipped by
+      # --limit.
       ansible.builtin.template:
         src: "{{ ansible_root }}/templates/fleet-inventory.md.j2"
         dest: "{{ fleet_inventory_report }}"
@@ -294,7 +208,6 @@
         # a full one where two hosts were down.
         audited_hosts: "{{ ansible_play_hosts_all }}"
 
-    # ── after writing: commit a real change, then ask before pushing ────────────────
     - name: "If a host is missing: say nothing is committed"
       ansible.builtin.debug:
         msg: >-

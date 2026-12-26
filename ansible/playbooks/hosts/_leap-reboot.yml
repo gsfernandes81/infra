@@ -1,17 +1,6 @@
 ---
-# NOT A PLAYBOOK YOU RUN. Imported, with import_tasks, by hosts/setup-leap.yml for each of
-# its reboots: ask first, showing what is running, then reboot and wait for the new
-# boot. raw throughout, since before the first reboot the box may have no python.
-#
-# Not ansible.builtin.reboot: it runs the setup module first, which needs that python, and
-# it waits at the address it left from, which a new network profile may have moved.
-#
-# Takes:   reboot_for       why, a list of reasons; empty means no reboot is needed
-#          reboot_must      true if a no must stop the play (the packages: nothing after
-#                           them can run until the box boots into them)
-#          reboot_to        an address to reconnect at after the reboot (default none)
-#          confirm          'yes' answers the question for a run nobody types into
-# Leaves:  reboot_go, whether it rebooted. Under --check it never does.
+# Use raw because the first boot may lack Python and the new network profile can change the
+# address. A required package reboot must complete before setup can continue.
 
 - name: "If a reboot is needed: read the containers"
   ansible.builtin.raw: docker ps --format '{{ "{{" }}.Names{{ "}}" }}'
@@ -73,11 +62,8 @@
     timeout: 900
   when: reboot_go | bool
 
-# Retried, since a slow shutdown can still answer on the old boot. The old boot can drop
-# the connection as it goes down and the new boot's sshd answer only a moment later; the
-# until/retries alone reads that dropped connection as unreachable and stops the play, so
-# ansible_ssh_retries has the ssh plugin ride out the transient "banner exchange" timeout.
-# A host that is genuinely down still fails, after those retries.
+# An SSH response can still come from the old boot during shutdown. Wait for a changed boot
+# ID.
 - name: "If rebooting: wait for the new boot's id"
   ansible.builtin.raw: cat /proc/sys/kernel/random/boot_id
   register: reboot_after

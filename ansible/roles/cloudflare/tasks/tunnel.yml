@@ -1,29 +1,9 @@
 ---
-# Call api_token first. Resolve the zone, reconcile the tunnel and credentials,
-# then point DNS at it. Callers choose the appropriate Access policy separately.
-# ── what the caller sets ─────────────────────────────────────────────────────
-#   cf_api            https://api.cloudflare.com/client/v4
-#   cf_zone           the zone — group_vars/all.yml's dns_zone, never a literal
-#   cf_name           the tunnel's name at Cloudflare
-#   cf_hostname       the CNAME this tunnel serves
-#   cf_unknown_id     the inline filler for ids only a write could produce; the reason it is
-#                     inline and not a set_fact is beside its definition in
-#                     dev/_dev-container-tunnel.yml, and it is the reason --check is a real dry run
-#   cf_creds_path     host credentials file outside the checkout
-#   cf_dns_comment    the record's comment at Cloudflare, naming who manages it
-#   cf_dead_tunnel_hint  one sentence on what fails while the credentials name a dead tunnel
-# and, only when the reader of the credentials is not the ssh user:
-#   cf_creds_become   true to read and write the tunnel credentials file as root
-#   cf_creds_mode     the file's mode, default 0600. Only the dev caller widens it, to 0640,
-#                     for the group its containers read through.
-#   cf_creds_owner    / cf_creds_group — e.g. 65532, the uid cloudflare/cloudflared runs as.
-#                     A root-owned 0600 file is unreadable to it and the connector dies on start.
+# Call api_token first. Keep ingress in the tracked local configuration. Callers choose the
+# Access policy and filesystem permissions for the connector.
 
-# ── 0  the token, the zone and the account ─────────────────────────────
-# `check_mode: false` on every read, the same reason hosts/inventory.yml
-# carries it: under --check a task is skipped by default, so a dry run would resolve
-# nothing and then fail on every id it needed. A read is safe in check mode by
-# definition. The writes below carry no such line, so --check skips exactly those.
+# Run reads during previews so dependent tasks can resolve existing IDs. Leave writes subject
+# to check mode.
 - name: Read the {{ cf_zone }} zone and its account
   ansible.builtin.uri:
     url: "{{ cf_api }}/zones?name={{ cf_zone }}"
@@ -35,9 +15,7 @@
   no_log: true
 
 - name: Check the API token can see the {{ cf_zone }} zone
-  # Cloudflare answers 200 with success:false for an auth failure, so the status code
-  # is not the check — `.json.success` is. A play that read the status alone would
-  # carry on and fail later on an empty id, several tasks from the real cause.
+  # Authentication can fail with HTTP 200 and success:false.
   ansible.builtin.assert:
     that:
       - cf_zone_q.json.success | default(false)
@@ -53,18 +31,11 @@
     cf_account_id: "{{ cf_zone_q.json.result[0].account.id }}"
 
 - name: Print the zone and account ids in use
-  # Printed because it is the answer to the question that actually comes up: "why
-  # can it not see the object I made?" This id is derived from whoever owns the ZONE,
-  # and Access objects live under an ACCOUNT — if you have more than one, a token
-  # made in the other one is invisible here and the play would say, correctly and
-  # uselessly, that there are none. Neither id is a secret.
+  # Access objects belong to the zone owner’s account. Show both IDs to diagnose tokens
+  # created in another account.
   ansible.builtin.debug:
     msg: "zone {{ cf_zone }} = {{ cf_zone_id }} · account = {{ cf_account_id }}"
 
-# ── 1  the tunnel ───────────────────────────────────────────────────────
-# Locally-managed (config_src: local), so ingress lives in a tracked config.yml rather
-# than in the dashboard, and what this hostname answers on is reviewable in the repo
-# instead of being a screen someone clicked once.
 - name: Read any existing tunnel credentials on {{ inventory_hostname }}
   # Only a missing file permits creation. Treating an unreadable sidecar file
   # as missing could replace live credentials. The next assertion reports
@@ -96,9 +67,7 @@
   no_log: true
 
 - name: "Existing tunnel only: read the tunnel at Cloudflare"
-  # A tunnel credentials file naming a deleted tunnel is the nastiest state here:
-  # the connector starts, cloudflared fails, and the hostname resolves to nothing — which
-  # looks exactly like the service being down. Catch it now, not at 03:00.
+  # A local credentials file can outlive the tunnel it names.
   ansible.builtin.uri:
     url: "{{ cf_api }}/accounts/{{ cf_account_id }}/cfd_tunnel/{{ cf_tunnel_id }}"
     headers: { Authorization: "Bearer {{ cf_token }}" }
@@ -113,20 +82,8 @@
 - name: "Existing tunnel only: check the tunnel is live"
   ansible.builtin.assert:
     that:
-      # Three conditions, in this order, because `result` arrives in four shapes and
-      # only one of them has a `deleted_at` to read. The whole point of allowing the
-      # 404 on this task was to produce the message below, and a raw Jinja error in
-      # its place is the opposite of that — which is what happened twice while
-      # getting this right:
-      #
-      #   200, object with deleted_at: null   the live tunnel — the only pass
-      #   200, object with a timestamp        deleted; caught by the third condition
-      #   404, "result": null                 caught by the first
-      #   anything else                       caught by `is mapping`
-      #
-      # `.get()` rather than `.deleted_at`, because attribute access on a dict that
-      # lacks the key yields Undefined and `Undefined is none` RAISES here rather
-      # than answering false.
+      # Check status and result shape before reading deleted_at. A 404 can return a null
+      # result; a deleted tunnel can still return 200 with a timestamp.
       - cf_tunnel_q.json.success | default(false)
       - cf_tunnel_q.json.result is mapping
       - cf_tunnel_q.json.result.get('deleted_at') is none
@@ -139,9 +96,7 @@
   when: cf_tunnel_id is defined
 
 - name: "New tunnel only: create a tunnel secret"
-  # 32 random bytes, base64. Generated here because Cloudflare never sends a tunnel secret
-  # back — this is the only moment it exists in the clear, which is why the tunnel
-  # credentials file is written two tasks later and not at some more convenient point.
+  # Cloudflare cannot return the tunnel secret later. Save it as soon as creation succeeds.
   ansible.builtin.set_fact:
     cf_tunnel_secret: "{{ lookup('password', '/dev/null length=32 chars=ascii_letters,digits') | b64encode }}"
   when: cf_tunnel_id is not defined
@@ -151,11 +106,7 @@
   ansible.builtin.uri:
     url: "{{ cf_api }}/accounts/{{ cf_account_id }}/cfd_tunnel"
     method: POST
-    # Cloudflare answers 201 Created on some creates and 200 on others, with no
-    # pattern worth memorising. `uri` defaults to accepting 200 ALONE, so a 201
-    # is a task failure on a call that SUCCEEDED — which on the service token
-    # meant the object was made and the response carrying its one-and-only
-    # secret was censored by no_log and thrown away. Accept both, everywhere.
+    # Accept both success statuses so a 201 cannot interrupt credential storage.
     status_code: [200, 201]
     headers: { Authorization: "Bearer {{ cf_token }}" }
     body_format: json
@@ -167,10 +118,7 @@
   changed_when: cf_tunnel_new.status | default(0) in [200, 201] and cf_tunnel_new.json.success | default(false)
   delegate_to: localhost
   when: cf_tunnel_id is not defined
-  # failed_when: false + print the body + assert, the pattern for a no_log write that can
-  # be refused. no_log is for the Authorization header and the secret in the
-  # body; without this it would censor the refusal's reason too, and the likeliest
-  # refusal here has a reason worth reading: a tunnel of this name already exists.
+  # Show refusal details separately from the request and secret response.
   failed_when: false
   no_log: true
 
@@ -202,13 +150,8 @@
   when: cf_tunnel_new is not skipped
 
 - name: "New tunnel only: write the credentials on {{ inventory_hostname }}"
-  # 0600 unless the caller says otherwise, and the content never reaches a log. This is
-  # the one artefact of the whole play that lands on a host, and it is what lets anything
-  # claim to be this tunnel.
-  # mode, owner and group are the caller's to name. The host tunnels name none, so
-  # theirs is 0600 as the ssh user (or root, with cf_creds_become). The dev caller names
-  # 0640 and group 1001: its sidecar runs as uid 1001, which where gavin is 1000 reads
-  # the file through the group.
+  # Keep credentials private but readable by the connector. The dev sidecar needs group 1001
+  # and mode 0640; other callers default to 0600.
   ansible.builtin.copy:
     content: >-
       {{ {'AccountTag': cf_account_id,
@@ -222,6 +165,5 @@
   when: cf_tunnel_new is not skipped
   no_log: true
 
-# ── 2  the DNS record ───────────────────────────────────────────────────
 - name: Write the CNAME for {{ cf_hostname }}
   ansible.builtin.import_tasks: dns.yml

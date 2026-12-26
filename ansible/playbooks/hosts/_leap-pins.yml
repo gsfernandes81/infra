@@ -1,14 +1,6 @@
 ---
-# NOT A PLAYBOOK YOU RUN. Imported, with import_tasks, by the two plays that put leap/pins
-# on a Leap host: hosts/update-leap.yml, which moves a running host to the pins, and
-# hosts/setup-leap.yml, which gives a new one its first. Moved here from the update play on
-# 2026-11-25 unchanged, so both install the same way: download from the release, install
-# only on a SHA-256 match, keep the binary it replaces, prove cloudflared, and put the
-# previous back if the proof fails.
-#
-# Takes what hosts/_leap-pins-read.yml leaves, the four paths cloudflared_bin, cloudflared_previous,
-# compose_bin and compose_previous, and pins_untouched, the stop message's last sentence.
-# Leaves upd_proof. The names keep the update play's upd_ prefix.
+# Use the versions from _leap-pins-read.yml. Verify release hashes before installing and
+# retain the previous binaries. Restore cloudflared if its pre-reboot checks fail.
 
 # A two-minute timeout and up to four tries: get_url's own 10 s ended a simulated run when
 # GitHub was slow to answer, and a Pi's line can be slower. Not under --check, which

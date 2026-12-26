@@ -1,5 +1,4 @@
 ---
-# The controller iterates over {host, name} pairs and delegates host operations.
 - name: Check backing storage before syncing or preparing the deployment
   ansible.builtin.import_role:
     name: compose_deployment
@@ -13,8 +12,7 @@
     tasks_from: sync
   vars:
     host_checkout_target: "{{ dep.host }}"
-    # The deployment directory's REAL path: `dev` is a link to the repo's dev/, where the dev
-    # containers' project lives, and a pathspec through a link checks only the link itself.
+    # Resolve dev’s symlink: a Git pathspec on the link misses changes to its target.
     host_checkout_paths: >-
       {{ [((control_checkout ~ '/deployments/' ~ dep.name) | realpath | relpath(control_checkout)) ~ '/'] }}
     host_checkout_commit: "{{ host_checkout_review.stdout | trim }}"
@@ -40,9 +38,7 @@
       /usr/local/lib/docker/cli-plugins/docker-compose. Nothing was built or touched.
     success_msg: "Compose {{ dep_compose_version.stdout | trim }}"
 
-# The preflight hook runs before the .env check, because a hook may be what fills .env in:
-# garmin-mcp's writes the lines it generates itself when they are missing, so a first
-# bring-up can be planned. The check after it is then the backstop for the hook as well.
+# Preflight can supply missing .env values. Validate the resulting file before planning.
 - name: Stat the preflight hook for {{ dep.name }}
   ansible.builtin.stat:
     path: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/preflight.yml"
@@ -53,9 +49,7 @@
   when: dep_preflight.stat.exists
 
 - name: Note the variables compose.yaml requires
-  # Every ${VAR:?message}, which is how this repo says "absent should stop Compose". The
-  # pattern avoids backslashes on purpose: a folded YAML scalar passes them to Jinja as they
-  # are, and a lookbehind-free [$][{] reads the same everywhere.
+  # Match Compose’s required ${VAR:?message} form without YAML or Jinja backslash escapes.
   ansible.builtin.set_fact:
     dep_required: >-
       {{ lookup('file', control_checkout ~ '/deployments/' ~ dep.name ~ '/compose.yaml')
@@ -75,18 +69,8 @@
   delegate_to: "{{ dep.host }}"
 
 - name: Note the one-shots of {{ dep.name }}
-  # The pattern matches a status line of a one-shot that has exited 0, and nothing at all when
-  # there is none: `(?!)` fails every match.
-  #
-  # Blank lines are dropped, because a container name is never blank and the ssh channel
-  # can add one. `script` is not pipelined, so ssh opens a terminal for become (`-tt`,
-  # ansible-core's connection/ssh.py), and the line break sudo prints after reading the
-  # password with echo off most likely stays in stdout. On a first deploy the script found
-  # no one-shots and stdout_lines still read [''], whose empty name "did not run in this
-  # up", so a deploy whose container came up healthy was reported as failed. Only lines
-  # shaped like a container name are kept, so a line that is not a name
-  # (sudo's line break, a diagnostic merged in by `-tt`) is dropped, since it would
-  # otherwise become a one-shot that "did not run".
+  # Discard blank lines and diagnostics from the SSH pseudo-terminal before matching container
+  # names. With no one-shots, (?!) matches nothing.
   vars:
     names: >-
       {{ dep_oneshot_out.stdout_lines | default([]) | map('trim')
@@ -125,10 +109,8 @@
     - dep_required | length > 0
     - not (ansible_check_mode and (bringup | default(false) | bool))
 
-# ── a --check of a first bring-up stops here ─────────────────────────────────
-# Compose cannot plan without the variables it requires, and for a first bring-up those
-# include the tunnel keys that only a real run of the tunnel play writes. So the plan and
-# everything after it wait for the real run, where the tunnel half has written them first.
+# A first preview lacks the tunnel keys that only a real provisioning run writes. Compose
+# cannot plan without them.
 - name: "--check, bring-up: say the plan waits"
   ansible.builtin.debug:
     msg: >-
@@ -139,12 +121,9 @@
 - name: Plan, ask, redeploy and check
   when: not (ansible_check_mode and (bringup | default(false) | bool))
   block:
-    # ── images the host lacks, which Compose's dry run cannot plan past ────────
-    # The dry run fakes the pull and then asks the REAL daemon about the image when it plans the
-    # recreate (compose v5.6.1, pkg/dryrun/dryrunclient.go: ImageInspect is faked only for
-    # pullServiceImage and buildContainerVolumes), so any bump fails with "No such image". So
-    # what the host lacks is read first. A real run pulls it before the plan; that touches no
-    # container. Under --check, or for an image only `up` can build, the plan names it instead.
+    # Compose simulates pulls but inspects real images when planning recreation. Pull missing
+    # images before a real plan; report missing or build-only images when a full preview is
+    # impossible.
     - name: Read the images {{ dep.name }} uses
       # Image references only, and each is pinned in compose.yaml or its override, so no .env
       # value is printed.
@@ -173,19 +152,9 @@
         dep_missing: "{{ dep_img_before.results | rejectattr('rc', 'eq', 0) | map(attribute='item') | list }}"
 
     - name: "If images are missing: pull images for {{ dep.name }}"
-      # Under --check the module runs `pull --dry-run`, which still asks the registry for each
-      # reference, so a pinned digest that does not exist fails here, before any question.
-      # The module's default policy passes NO --policy flag: --policy, like `up --pull`,
-      # overrides every service's pull_policy (cmd/compose/pull.go). Without it a service that
-      # sets none is refreshed, which for a pinned digest already present is a registry check
-      # and no download. ignore_buildable leaves an image with a build: section to `up`.
-      #
-      # Parallel pulls can overload zero and drop SSH. Pull one image at a
-      # time and poll a detached job so the download survives a disconnect.
-      # The budget is generous on purpose: the task returns when the pull ends, and a pull
-      # killed at the limit loses every layer it had not finished an image with. A re-run
-      # while a detached pull is still going starts a second one beside it; the daemon shares
-      # the layer transfers, so nothing downloads twice.
+      # Dry-run pulls still query the registry. Preserve per-service pull_policy and defer
+      # buildable images to up. Serial, detached pulls limit load on zero and survive SSH
+      # disconnects.
       community.docker.docker_compose_v2_pull:
         project_src: "{{ dep_dir }}"
         ignore_buildable: true
@@ -218,17 +187,9 @@
              (dep_img_after.results | default([]) | selectattr('rc', 'defined') | rejectattr('rc', 'eq', 0)
               | map(attribute='item') | list) }}
 
-    # ── the plan: Compose's own dry run, nothing changed ───────────────────────
     - name: "If no image is missing: plan {{ dep.name }}, dry run"
-      # check_mode true on the task itself, so even a real run only ever asks here. The module
-      # runs `up --dry-run`; `actions` lists what it would do to each container and image.
-      #
-      # pull: policy, here and on the real `up`, and never `missing`: any --pull overrides
-      # EVERY service's pull_policy (compose v5.6.1, cmd/compose/create.go, Apply), so
-      # `missing` would make garmin-mcp's `pull_policy: never` look for its tag on Docker Hub
-      # before building it. A service that sets none gets Compose's default, which is
-      # `missing` anyway. A dry run builds nothing (pkg/dryrun's ImageBuild is a no-op, and
-      # bake has its own dry-run branch).
+      # Always preview before approval. Keep pull: policy on both invocations: an explicit
+      # --pull would override pull_policy: never on locally built images.
       community.docker.docker_compose_v2:
         project_src: "{{ dep_dir }}"
         pull: policy
@@ -243,13 +204,9 @@
       when: dep_unplannable | length == 0
 
     - name: Note the plan's lines for {{ dep.name }}
-      # Compose renames a container it is replacing to <12 hex>_<name> while it builds the new
-      # one, and the dry run reports that rename as a second container "Starting". It is the same
-      # container, so those entries are left out. Read defensively: the key names are the
-      # module's to change, and the whole entry is the fallback so a plan is never blanks.
-      # With an image Compose cannot plan past, the plan is that image, and `up` recreates
-      # every container using it; others change only if their own config did.
-      # Ignore a one-shot's routine start, but retain creation and other changes.
+      # Exclude temporary <12 hex>_<name> renames during recreation and routine one-shot
+      # starts. Keep creation events and show the raw action if the module returns unfamiliar
+      # keys.
       ansible.builtin.set_fact:
         dep_plan_lines: >-
           {% if dep_unplannable | length > 0 %}{{ ['the host lacks ' ~ (dep_unplannable | join(', '))
@@ -268,7 +225,6 @@
           {{ dep.name }} on {{ dep.host }}:
           {{ 'would change: ' ~ (dep_plan_lines | join('; ')) if dep_plan_changed | bool else 'nothing to change.' }}
 
-    # ── ask ──────────────────────────────────────────────────────────────────────
     - name: "If changes and not --check: ask about {{ dep.name }}"
       ansible.builtin.pause:
         prompt: >-
@@ -287,7 +243,6 @@
              ((assume_yes | default(false) | bool) or
               ((dep_answer.user_input | default('') | lower) in ['y', 'yes'])) }}
 
-    # ── do ───────────────────────────────────────────────────────────────────────
     - name: Stat the prepare hook for {{ dep.name }}
       ansible.builtin.stat:
         path: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/prepare.yml"

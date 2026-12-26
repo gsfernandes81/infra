@@ -1,18 +1,10 @@
 ---
-# send2ereader's check before the plan, included by playbooks/containers/_deploy-compose-one.yml (the
-# contract is in ansible/README.md). It proves `one` can fetch the pinned
-# image from ghcr, because nothing is built there: the app is the fork's CI-built image, a
-# literal in compose.yaml with its tag (the fork commit) and digest. Runs under --check too,
-# since it changes nothing and a plan for an image that cannot be fetched is not a plan.
-#
-# Anonymous, as `one`'s docker pulls it: no credential is kept on `one`, so the package
-# must be public. Calibrated 2026-10-25 against f7fc0d2's image: token, then 200.
+# The host pulls the pinned image anonymously. Verify public registry access even during
+# preview.
 
 - name: Note send2ereader's pinned image
-  # Read from compose.yaml on the control node, the one copy of it. Matched whole, with no
-  # capture group: a group reference ('\\1') in a folded block reaches regex_search in a form
-  # it cannot parse and fails with "'NoneType' object has no attribute 'group'" (found by
-  # running it, 2026-10-25). The sidecar's image is not on ghcr, so this matches the app's.
+  # Match the whole GHCR reference to exclude the sidecar and avoid capture escaping in folded
+  # YAML.
   ansible.builtin.set_fact:
     s2e_image: >-
       {{ lookup('file', control_checkout ~ '/deployments/send2ereader/compose.yaml')

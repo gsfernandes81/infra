@@ -1,61 +1,8 @@
 ---
-# PUT A BROWSER HOSTNAME ON A HOST'S OWN TUNNEL, BEHIND AN ACCESS LOGIN: `syncthing-three`,
-# three's Syncthing GUI, first, at slice 4 of the November 2026 visit. Run from the control
-# node, one hostname per run:
-#
-#     cd ansible
-#     ansible-playbook playbooks/cloudflare/browser-login.yml -e host=three -e subdomain=syncthing-three --check
-#     ansible-playbook playbooks/cloudflare/browser-login.yml -e host=three -e subdomain=syncthing-three
-#
-# No -K: it touches no host. It writes only at Cloudflare, with the API token at
-# ~/.config/cloudflare/api-token on this machine, and it probes from here.
-#
-# WHAT IT MAKES, IN THIS ORDER, so the hostname is never open for a moment:
-#   1. an Access application on <subdomain>.<dns_zone>, named <subdomain>, with one `allow`
-#      policy, "allowed people", admitting the addresses in ~/.config/cloudflare/access-emails
-#      on this machine, by whatever login methods the Zero Trust account offers. The same
-#      file, policy and code (cloudflare/access_emails, cloudflare/access_app) as a deployment's
-#      login from cloudflare/deployment-tunnel.yml. Read back before anything else;
-#   2. only then, the proxied CNAME to the host's tunnel (cloudflare/dns, the record code every
-#      tunnel play uses). Until it exists the name does not resolve, so there is nothing to
-#      reach; once it does, the application is already in front.
-# Then it proves the result from here: a hostname known to show a login must read as one
-# (torrents.<dns_zone>, as the deployment play calibrates), and then the new hostname must
-# answer an unauthenticated request with a redirect to the Access login. If it answers
-# anything else from behind the edge, the play deletes the CNAME, so a run ends either
-# behind the login or unreachable.
-#
-# WHY A PLAY OF ITS OWN. cloudflare/fleet-ssh-access.yml gates ssh-<host> with service
-# tokens, and a browser cannot present one; cloudflare/deployment-tunnel.yml makes a
-# deployment's own tunnel, and syncthing-three is served by three's host tunnel. What is
-# new is only "a CNAME on a tunnel that exists, after a login": everything else is the
-# shared tasks. It is general to any http(s) rule in a host's tracked ingress, because that
-# costs nothing over naming syncthing-three, and nothing more general than that.
-#
-# WHAT IT READS, and where each value is derived from:
-#   hosts/<host>/system/cloudflared-config.yml, or hosts/<host>/leap/system/ for a host
-#       whose hosts/<host>/leap/MOVED says it runs Leap: the rule bin/_infra.py's
-#       system_dir() keeps. The hostname must be one rule there with an http:// or https:// service, and the tunnel
-#       is that file's `tunnel:`. The CNAME's target is that id, checked live at Cloudflare
-#       and checked against the record ssh-<host> already uses, so a pasted id from another
-#       host's file is refused rather than routed.
-#   group_vars/all.yml dns_zone: the hostname is <subdomain>.<dns_zone>.
-#   ~/.config/cloudflare/access-emails: who may log in. A file on the control node, never
-#       the repo, which is public (group_vars/all.yml, beside cf_access_emails_file).
-#
-# Refuses, rather than guesses: a host not in [fleet]; a host with no tracked tunnel config,
-# or one with no `tunnel:`; a subdomain that is not one of that config's http(s) rules (so
-# ssh-<host>, which is cloudflare/fleet-ssh-access.yml's, is refused); a tunnel that is
-# not live, or that ssh-<host> does not point at; an Access application on the hostname this
-# play did not make; an empty or malformed address list; a probe that cannot read the
-# known login as one.
-#
-# Re-running is the intended way to finish after a partial failure, and a converged run
-# writes nothing: cloudflare/access_app writes the application and its policy only where they
-# differ from what it sets, and reads the policies back on every run (its header says
-# why). There is no -e remove: undo by hand in
-# the reverse order, the CNAME first (DNS -> Records), then the application (Zero Trust ->
-# Access -> Applications), so the name never resolves with nothing in front.
+# Protect a tracked HTTP(S) route on an existing host tunnel. Preview with -e host=three -e
+# subdomain=syncthing-three --check. Only Cloudflare changes. Verify Access before publishing
+# DNS. An open response triggers CNAME removal. To undo manually, remove the CNAME before
+# deleting the Access application so the route is never exposed.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -95,7 +42,6 @@
     probe_delay: 10
 
   tasks:
-    # ── what is being put behind a login ─────────────────────────────────────
     - name: Check -e host names a box in the fleet
       ansible.builtin.assert:
         that:
@@ -147,7 +93,6 @@
           {{ web_choices | join(', ') if web_choices else 'none' }}. Nothing done.
         success_msg: "{{ web_hostname }} is a browser rule on {{ web_host }}'s tunnel"
 
-    # ── the inputs, before anything is read at Cloudflare ────────────────────
     - name: Read the Cloudflare API token
       ansible.builtin.import_role:
         name: cloudflare
@@ -158,7 +103,6 @@
         name: cloudflare
         tasks_from: access_emails
 
-    # ── Cloudflare: the zone, the tunnel, and what covers the hostname ───────
     - name: Read the account for {{ dns_zone }}
       ansible.builtin.uri:
         url: "{{ cf_api }}/zones?name={{ dns_zone }}"
@@ -194,8 +138,7 @@
       no_log: true
 
     - name: Check tunnel {{ web_tunnel_id[:8] }} is live
-      # The same three conditions, in the same order, as cloudflare/tunnel's dead-tunnel check;
-      # the reason for each is beside them there.
+      # A deleted tunnel can return HTTP 200 with a deletion timestamp.
       ansible.builtin.assert:
         that:
           - web_tunnel_q.json.success | default(false)
@@ -263,8 +206,6 @@
         web_foreign: "{{ web_covering | rejectattr('name', 'eq', web_sub) | list }}"
 
     - name: Check no other Access app covers {{ web_sub }}
-      # Adopting or replacing Access in front of something someone else set up is a
-      # person's call, not this play's.
       ansible.builtin.assert:
         that: web_foreign | length == 0
         fail_msg: >-
@@ -275,10 +216,7 @@
           and re-run. Nothing done.
         success_msg: "{{ 'only ' ~ web_sub ~ ' covers it' if web_app else 'nothing covers it yet' }}"
 
-    # ── calibrate the probe before anything is written ───────────────────────
-    # failed_when: false AND ignore_errors: true on every probe, so `uri` never stops the
-    # play on its own and the assert after it speaks: -1 (no answer: DNS, TLS, refused)
-    # fails `uri` whatever failed_when says (the deployment play's note).
+    # Let the assertion report transport errors and exhausted retries.
     - name: Probe {{ access_calibration_hostname }}, a known login
       ansible.builtin.uri:
         url: "{{ calibration_url }}"
@@ -312,7 +250,6 @@
           wait for it to redirect to the login. Nothing was written.
       when: ansible_check_mode
 
-    # ── 1  the login: application and policy, read back ─────────────────────
     - name: Write the login in front of {{ web_sub }}
       ansible.builtin.import_role:
         name: cloudflare
@@ -338,9 +275,7 @@
           {{ web_hostname }}, if any, stays as it was; a re-run finishes it.
 
     - name: Check the login is in place before the CNAME
-      # cloudflare/access_app has already stopped the play on any refusal; this is the ordering
-      # said once more where it matters, so a later edit to that file cannot quietly let the
-      # record below go out ahead of the login.
+      # Require verified protection at the point of DNS publication.
       ansible.builtin.assert:
         that:
           - acc_app_id | default('') | length > 0
@@ -352,7 +287,6 @@
         success_msg: "{{ web_sub }} carries the login; the CNAME may follow"
       when: not ansible_check_mode
 
-    # ── 2  the record, then the proof, and the record undone if the proof fails ──
     - name: Point {{ web_sub }} at {{ web_host }}'s tunnel and prove it
       block:
         - name: Write the CNAME for {{ web_sub }}
@@ -370,15 +304,8 @@
               The login is in place in front of it, and a re-run tries the record again.
 
         - name: Wait for {{ web_sub }} to answer at all
-          # Never probed before the record exists: a lookup of a name that does not exist
-          # yet is cached as absent by the resolver for up to the zone's negative TTL, and
-          # would hold this wait failing long after the record is made.
-          #
-          # RETRIED ONLY WHILE NOTHING ANSWERS (-1). The first HTTP answer ends the wait and
-          # the assert below judges it, so an answer from behind Access goes straight to the
-          # rescue that deletes the record, rather than staying reachable for the whole wait.
-          # The cost, accepted: a non-login answer while a new application is still reaching
-          # the edge also deletes the record, and a re-run makes it again.
+          # Probe after publishing DNS to avoid caching a negative result. Allow time for edge
+          # propagation.
           ansible.builtin.uri:
             url: "{{ web_url }}"
             follow_redirects: none
@@ -408,10 +335,8 @@
 
       rescue:
         - name: "On failure: note whether {{ web_sub }} is open"
-          # An HTTP answer that is not the login is the open state this play exists to
-          # prevent, and the record goes. No answer at all (-1: the name does not resolve
-          # from here yet) is not that: the login was read back in front of the hostname, and
-          # deleting the record would only restart the wait for it to resolve.
+          # Remove DNS on an exposed response. A timeout may just mean propagation
+          # is pending; deleting the record would restart that wait.
           ansible.builtin.set_fact:
             web_open: >-
               {{ probe_web is defined and probe_web is not skipped

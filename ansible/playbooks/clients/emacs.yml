@@ -1,36 +1,7 @@
 ---
-# EMACS ON THE MACHINE YOU RUN IT FROM: the phone (Termux) or Arch in WSL. From ansible/:
-#
-#     ansible-playbook playbooks/clients/emacs.yml          # Termux
-#     ansible-playbook playbooks/clients/emacs.yml -K       # Arch: pacman needs sudo
-#     ansible-playbook playbooks/clients/emacs.yml --check  # what it would install
-#
-# -K is needed on Arch only when a package is missing: the play reads what is installed
-# without sudo and asks pacman for the rest.
-#
-# The editor is Emacs Solo (a distribution, pinned in clients/emacs/SOURCE) with a private
-# layer of ours (clients/emacs/private*.el): NANO's modeline, evil for Vim keys, corfu,
-# minuet's ghost text from llama-server, soft wrap with Helix's ↪. In order, the play:
-#   1. installs Emacs 31 and what the config uses: git, the python and markdown
-#      tree-sitter grammars, ty, ruff, and rass, which runs the two as one language
-#      server for eglot;
-#   2. checks Solo out at the pinned commit in ~/.emacs.d and links our two files into it;
-#   3. installs the four packages our layer uses, headless, so the first start does not
-#      freeze while it downloads them;
-#   4. links clients/emacs/emacs.fish into fish's conf.d: `emacs` becomes emacsclient;
-#   5. on Termux, installs the emacsd runit service, the Emacs server that emacsclient
-#      opens;
-#   6. removes ~/.config/nvim when it is the link the retired Neovim play made.
-#
-# A first run downloads about 5 MB on top of the packages: Solo's clone, the package
-# archive indexes (MELPA's is 2.6 MB uncompressed) and the packages. Later runs download
-# only what the pin moved.
-#
-# It reaches no host in the fleet and changes nothing outside this client. It refuses an
-# ~/.emacs.d it did not make, and an ~/.emacs file, rather than move them.
-#
-# NO NEW COLLECTIONS: ansible.builtin, and community.general for pacman, which
-# requirements.yml already lists.
+# Install the pinned Emacs Solo setup on Termux or Arch in WSL. Arch needs -K to install
+# missing packages. The play refuses an unrelated ~/.emacs or ~/.emacs.d. On Termux it also
+# installs the emacsd service.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -198,10 +169,7 @@
           (and the same for ~/.emacs or ~/.emacs.el).
         quiet: true
 
-    # depth 1 at a sha: GitHub answers a fetch of any reachable commit, but the git module
-    # honours depth for a sha only with a refspec; without one it cloned the whole history
-    # (1.8 MB against 0.3 MB, measured). force: false, so a local edit inside Solo stops
-    # the run instead of being thrown away.
+    # A refspec is required for a shallow fetch of a pinned commit.
     - name: Check Emacs Solo out at the pinned commit
       ansible.builtin.git:
         repo: "{{ solo_pin[0] }}"
@@ -243,7 +211,6 @@
         dest: "{{ config_home }}/fish/conf.d/infra-emacs.fish"
         state: link
 
-    # ── the Emacs server on Termux ─────────────────────────────────────────────
     # Copied, not linked: runsv runs ./run from the service directory, and a copy keeps
     # the running service independent of what the checkout holds mid-pull.
     - name: "Termux: install the emacsd service"
@@ -299,10 +266,8 @@
                  if emacsd_before.stat.exists and emacsd_files is changed
                     and emacsd_status.stdout is search('^run:') else '' }}
 
-    # ── the retired Neovim setup ───────────────────────────────────────────────
-    # client-home-nvim.yml linked ~/.config/nvim to clients/nvim, both retired on
-    # 2026-11-01, so the link dangles after a pull. Only that link goes; Neovim's plugins
-    # and parsers in ~/.local/share/nvim (about 120 MB) are the owner's to delete or keep.
+    # Remove only the managed Neovim symlink. Leave personal configuration and plugin data
+    # alone.
     - name: Read what ~/.config/nvim is now
       ansible.builtin.stat:
         path: "{{ config_home }}/nvim"

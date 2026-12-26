@@ -1,20 +1,7 @@
 ---
-# NOT A PLAYBOOK YOU RUN. Imported, with import_tasks, by hosts/setup-leap.yml at one of two
-# places: first of all where the rest of the play needs what is missing, and otherwise after
-# every /etc write, so that one reboot brings in both. A snapshot takes /etc as it is when it
-# is made, so nothing may write to /etc between this and the reboot.
-#
-# Takes:   setup_lack   what the host lacks, one kind=name a line (the play's first read)
-#          setup_repo   Tailscale's repository file, with its infra- header
-#          setup_key    its signing key, base64, read with the other bytes sent from here
-#          snap_place   first or last, for the task's name
-#
-# --continue from the first command, so a snapshot already waiting is built on, not dropped.
-# ONE snapshot, so a refused reboot changes nothing running and a rollback undoes it all: the
-# key and repository before zypper reads them, the locks before the install, then the
-# packages and the mountpoints the read-only root refuses outside one. The key and repository
-# are the one place bytes for /etc cross the connection, since there is no checkout before
-# git. raw, since a new image may have no python.
+# Use raw until Python is installed. Build on the pending snapshot with --continue, adding the
+# signing key and repository before locks and packages. The snapshot captures /etc at
+# creation: finish live /etc changes before this task or defer them until after reboot.
 - name: "Build the package snapshot, {{ snap_place }}"
   ansible.builtin.raw: |
     set -e

@@ -1,44 +1,9 @@
 ---
-# Add one client's public key to the selected SSH listeners on one.
-#
-#     cd ansible
-#     ansible-playbook playbooks/dev/add-authorized-keys.yml \
-#       -e '{"client_pubkey": "ssh-ed25519 AAAA... you@machine"}' --check --diff
-#     ansible-playbook playbooks/dev/add-authorized-keys.yml \
-#       -e '{"client_pubkey": "ssh-ed25519 AAAA... you@machine"}'
-#
-# JSON, OR A FILE — NOT `-e client_pubkey=...`. Ansible's k=v extra-var form splits on
-# WHITESPACE into several pairs, so a key with a comment on the end arrives as the single
-# word "ssh-ed25519" and `authorized_key` fails with "list index out of range", which
-# names nothing. The other form takes a path and is easier to type:
-#
-#     -e client_pubkey_file=~/laptop.pub
-#
-# RUN IT FROM A CONTROL NODE THAT CAN REACH `one` — the phone, or WSL if `ssh one`
-# works there. This is the only play in the client set that touches a host: the ssh block
-# and the service token are things a client holds, but the key that admits it is a fact
-# about the container, and that lives on one.
-#
-#
-# It APPENDS. `ansible.posix.authorized_key` with the default `exclusive: false` adds a
-# line and leaves every other one alone, which is the whole reason this is not a `copy`:
-# once a container is reached through a tunnel, that file is the only door, and a botched
-# rewrite of it is unrecoverable from anywhere. Re-running with a key already present
-# reports ok and changes nothing.
-#
-# dev admits a shell. Grant the phone's separate reverse-forward access explicitly
-# with -e '{"containers":["or3-dev"]}'. Both lists are individual file binds.
-#
-# THE SECRETS DIRECTORY IS A CONVENTION, AND THIS PLAY PROVES IT RATHER THAN ASSUMING IT.
-# The pattern is ~/.<alias>-secrets; the real paths are HUB_SECRETS and OR3_SECRETS in
-# dev/.env on one — so the play stats the directory and REFUSES if it is not there rather
-# than creating a stray one somewhere nothing is mounted from. Point it somewhere else per
-# run with:
-#
-#     -e secrets_dirs='{"or3-dev": "/home/gavin/somewhere-else"}'
-#
-# NO NEW COLLECTIONS: ansible.builtin, plus ansible.posix.authorized_key, which
-# requirements.yml already carries and already explains.
+# Append a public key on one. Use -e client_pubkey_file=~/laptop.pub or JSON for client_pubkey
+# because key=value splits on spaces. Preview with --check --diff. The default grants a dev
+# shell. Select the phone’s reverse forward separately with -e '{"containers":["or3-dev"]}'.
+# Match secrets_dirs to HUB_SECRETS and OR3_SECRETS in dev/.env. These are individual file
+# binds; preserve existing keys.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -56,23 +21,12 @@
         permitted_hosts: "{{ groups['fleet'] }}"
 
   vars:
-    # Either form. The FILE is the easy one to type on a phone; the inline one has to be
-    # JSON, for the reason the assert below spells out.
-    #
-    # THE PATH IS MADE ABSOLUTE FIRST, because `lookup('file', 'x.pub')` does not mean
-    # "x.pub in the directory I am standing in". A relative path is resolved against the
-    # PLAYBOOK's directory, so a key sitting in ansible/ is looked for in
-    # ansible/playbooks/ and reported missing while `ls` plainly shows it. Expanding ~ and
-    # anchoring anything else to $PWD makes the argument mean what it looks like it means.
     pubkey_path: >-
       {{ (client_pubkey_file | default('')) | regex_replace('^~', lookup('env', 'HOME')) }}
     pubkey_file: >-
       {{ pubkey_path if pubkey_path is match('^/')
          else (lookup('env', 'PWD') ~ '/' ~ pubkey_path) }}
-    # Only ever read AFTER the file assert below has proved it readable. A lookup that
-    # throws inside a fail_msg takes the whole task down while rendering its own error,
-    # which is how this play first reported a missing file: forty lines of traceback
-    # ending in "Finalization of task args failed", for a wrong relative path.
+    # Read the file only after confirming it is accessible on the controller.
     pubkey: >-
       {{ (lookup('file', pubkey_file) if client_pubkey_file is defined
           else client_pubkey | default('')) | trim }}
@@ -102,10 +56,6 @@
         success_msg: "a key was given"
 
     - name: "Key file only: probe for the file on the control node"
-      # delegate_to: localhost, and that is not a detail. This play targets `one`, so an
-      # undelegated stat would look for the key on ONE — where it is not, and never was.
-      # The lookup that reads it runs on the control node like every lookup does, so the
-      # check has to be made in the same place as the read.
       ansible.builtin.stat:
         path: "{{ pubkey_file }}"
       register: pkf
@@ -126,9 +76,7 @@
       when: client_pubkey_file is defined
 
     - name: Check the given key looks like a public key
-      # No default. Authorising "" would be a no-op that reports changed, and authorising
-      # a private key by mistake is the accident worth spending an assert on: the two
-      # differ by one word at the front, and this play's argument is pasted by hand.
+      # Reject empty or private keys before modifying the listener’s access list.
       ansible.builtin.assert:
         that:
           - pubkey | length > 0

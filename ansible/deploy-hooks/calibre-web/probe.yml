@@ -1,6 +1,4 @@
 ---
-# calibre-web's checks after a redeploy, included by playbooks/containers/_deploy-compose-one.yml once
-# every container is up. Both used to be checked by hand.
 
 - name: Run kepubify through the link, as the container sees it
   # Proves the link resolves inside the container and the binary runs there. It does not

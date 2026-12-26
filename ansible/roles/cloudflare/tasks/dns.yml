@@ -1,23 +1,9 @@
 ---
-# Reconcile a proxied CNAME after tunnel creation or after protecting a browser
-# hostname with Access. The caller supplies the appropriate refusal guidance.
-# ── what the importer sets ───────────────────────────────────────────────────
-#   cf_api, cf_token, cf_zone_id   from the play, cloudflare/api_token and the zone read
-#   cf_hostname       the CNAME to write
-#   cf_tunnel_id      the tunnel it points at; undefined only under --check, before a
-#                     tunnel exists, where the write is skipped and cf_unknown_id fills it
-#   cf_unknown_id     that filler
-#   cf_dns_comment    the record's comment at Cloudflare, naming who manages it
-#   cf_dns_if_refused optional: what a refused write leaves, for the fail message
-#
-# It registers cf_dns_q and cf_dns_w, which the importer may read afterwards: the record as
-# it was before this ran, and the write, if one was made.
+# Reconcile the proxied CNAME. Callers use cf_dns_q and cf_dns_w to distinguish an existing
+# record from a new write.
 
 - name: Read the CNAME record for {{ cf_hostname }}
-  # &type=CNAME, not name alone. Cloudflare's name filter returns every record type at
-  # that name, so a stale A or AAAA left over from something else would come back
-  # first and the PUT below would rewrite THAT record's id into a CNAME — converting
-  # an unrelated record instead of managing ours.
+  # Filter by record type to avoid converting an unrelated A or AAAA record in place.
   ansible.builtin.uri:
     url: "{{ cf_api }}/zones/{{ cf_zone_id }}/dns_records?type=CNAME&name={{ cf_hostname }}"
     headers: { Authorization: "Bearer {{ cf_token }}" }
@@ -28,13 +14,7 @@
   no_log: true
 
 - name: Note whether the CNAME already points at the tunnel
-  # So a converged run reports changed=0. That matters more here than tidiness: this
-  # repo reads the recap to tell a no-op from a real one, and a play that always says
-  # "changed" is a play whose recap nobody reads.
-  #
-  # `proxied` is compared too, not just the target. An unproxied record resolves to
-  # the tunnel's address and Cloudflare never sees the request, so Access is not in
-  # front of it at all — the same reachability with the protection quietly gone.
+  # A matching target alone is insufficient: Access requires proxying.
   ansible.builtin.set_fact:
     cf_dns_ok: >-
       {{ (cf_dns_q.json.result | length) > 0
@@ -59,9 +39,7 @@
   when: not cf_dns_ok
 
 - name: "If wrong or missing: write the tunnel's CNAME"
-  # PUT when it exists rather than skipping. A record left pointing at a PREVIOUS
-  # tunnel resolves perfectly and reaches nothing — the same failure as above, wearing
-  # the same disguise. Making it match costs one call; assuming it matches is the bug.
+  # A stale CNAME can resolve successfully while pointing at a dead tunnel.
   ansible.builtin.uri:
     url: >-
       {{ cf_api }}/zones/{{ cf_zone_id }}/dns_records{{

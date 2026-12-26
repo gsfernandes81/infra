@@ -55,17 +55,8 @@
     success_msg: "API token in hand"
   run_once: true
 
-# ── is this token even a token? ──────────────────────────────────────────────
-# BEFORE anything reads a box or the API. Cloudflare answers a token it will not accept
-# with `9109 Invalid access token` on whatever endpoint you happened to hit, so the
-# failure lands wherever the play got to and looks like that endpoint's problem.
-# `/user/tokens/verify` asks the one question directly, and separates the two causes that
-# are otherwise indistinguishable: a token string that is wrong, expired, not yet active
-# or account-owned rather than user-owned, versus a valid token missing a permission.
-#
-# failed_when: false + print the body + assert, the pattern for a no_log call that can
-# be refused. The body is the only thing that names the cause; the
-# invocation is never printed, because that is where the Authorization header is.
+# Verify before other calls to distinguish an invalid token from insufficient permissions.
+# Report the API error without logging the Authorization header.
 - name: Read Cloudflare's verdict on the API token
   ansible.builtin.uri:
     url: "{{ cf_api }}/user/tokens/verify"

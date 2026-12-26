@@ -1,8 +1,5 @@
 ---
-# send2ereader's checks after a redeploy, included by playbooks/containers/_deploy-compose-one.yml once
-# every container is up. End to end from the control node, then the two facts the sidecar
-# exists to guarantee: the container runs the pinned image, and it publishes no port.
-# Needs s2e_image, s2e_tag and s2e_repo from preflight.yml, which ran in the same pass.
+# Verify the public route, pinned image and absence of published ports after startup.
 
 - name: Note where send2ereader is served
   # edge.yml's `subdomain:` replaces the deployment's name in its hostname (bookit), and the
@@ -59,10 +56,7 @@
     fail_msg: "{{ s2e_url }}/ as a Kobo answered {{ s2e_p_key.status | default('nothing') }} without the key page."
     success_msg: "{{ s2e_url }}/ gives an e-reader the key page"
 
-# Image IDs, not names: .Config.Image is whatever string the container was created with, and
-# how Docker records a tag-plus-digest reference is not worth betting a false failure on. The
-# ID the container runs against the ID the pinned reference resolves to answers the question
-# directly, and a container left from the old build on `one` fails it.
+# Compare IDs because Docker can render tag-plus-digest references differently.
 - name: Read the image ID the send2ereader container runs
   ansible.builtin.command:
     argv: [docker, inspect, --format, "{% raw %}{{.Image}}{% endraw %}", send2ereader]

@@ -1,13 +1,6 @@
 ---
-# samba's check before the .env check and the plan, included by
-# playbooks/containers/_deploy-compose-one.yml (the contract: ansible/README.md).
-# It writes nothing, so it runs the same under --check.
-#
-# /media/backup/samba is a btrfs subvolume. Docker makes a missing bind-mount source as a
-# plain root-owned directory, so an `up` before the owner makes the subvolume would put the
-# share's data loose in the array's top level, where deleting it later is an `rm -rf` and
-# not a `btrfs subvolume delete`. The subvolume is made by hand.
-# A locked array fails this too: /media/backup is then an empty directory on the root.
+# Docker would create a missing bind source as an ordinary directory. Require the manually
+# created btrfs subvolume before starting the share.
 
 - name: Read whether /media/backup/samba is a subvolume
   # rc 1 for a plain directory, a missing path or a locked array alike; all three stop here.

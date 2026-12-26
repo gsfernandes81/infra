@@ -1,21 +1,7 @@
 ---
-# calibre-web's host-side preparation, included by playbooks/containers/_deploy-compose-one.yml AFTER the
-# question is answered y and BEFORE `up`, so nothing here is written for a change you
-# declined and nothing here runs under --check.
-#
-# It gives Calibre-Web a kepubify it will accept. The image ships the binary as
-# /usr/bin/kepubify, but Calibre-Web 0.6.27 (cps/binary_helper.py) only accepts a file whose
-# real name is kepubify-linux-64bit or kepubify-linux-32bit, so saving "Path to Kepubify
-# E-Book Converter" as /usr/bin/kepubify fails with "Kepubify binary not found". A DIRECTORY
-# is checked differently: it is searched for those names with no real-name test, so a symlink
-# of the right name inside a directory is accepted, and follows the image's own binary when
-# the image changes. Set Calibre-Web's Kepubify path to /config/kepubify.
-#
-# The link lives on the config volume, so it survives a recreate; this hook makes it again
-# on every redeploy and after a rebuilt volume. It points at a path that exists only inside
-# the container, which is why `force: true`: the link is dangling on the host by design.
-#
-# Remove this file if a later Calibre-Web accepts a binary named kepubify.
+# Calibre-Web checks the resolved filename for a binary path but accepts a correctly named
+# symlink inside a directory. Configure /config/kepubify as the directory. The target exists
+# only in the container, so the link must be created with force on the host.
 
 - name: Read where calibre-web's config volume is on the host
   # Names the host side of the volume that compose.yaml maps to /config, and that is
