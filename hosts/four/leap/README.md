@@ -36,10 +36,12 @@ sudo leap/make-image four ~/four.img
 
 It downloads and checks the newest openSUSE Leap 16.1 Immutable Raspberry Pi image
 unless given `--base FILE|URL`, downloads and checks cloudflared at `leap/pins`, and
-prompts for gavin's and kevin's passwords and the Wi-Fi SSID, security and passphrase.
-Use `--authorized-keys FILE` and `--tunnel FILE` to override their default paths. The
-output is mode 0600. It prints the image SHA-256 and `four`'s SSH host-key fingerprint;
-keep both for verification before the first SSH connection.
+prompts for the verified fleet `authorized_keys` file, gavin's and kevin's passwords,
+and the Wi-Fi SSID, security and passphrase. The key file has no implicit default;
+`--authorized-keys FILE` supplies it without a prompt. `--tunnel FILE` overrides the
+default repository-root `tunnel.json`. The output is mode 0600. It prints the image
+SHA-256 and `four`'s SSH host-key fingerprint; keep both for verification before the
+first SSH connection.
 
 The image contains live credentials. Transfer it encrypted and delete the source copy
 and the recipient's downloaded copy after a successful flash. The person at the host
