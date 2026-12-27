@@ -76,6 +76,14 @@ writes; it isn't a confirmation prompt.
   to inspect it.
 - `-e assume_yes=true` bypasses confirmation. Omit it for interactive use.
 
+### Compose credentials
+
+[Install one credential](playbooks/containers/credential.yml) without starting
+containers. Select the host and Vault file together, for example
+`--limit three -e vault_name=deployments/samba/env.vault`. Follow the [Vault preview](../docs/service-vault.md)
+before applying. Replacing an installed file requires `-e '{"vault_rotate":true}'`
+and confirmation. The play makes no backup.
+
 ### Deploy
 
 Commit, review and push the intended changes to `main` first. To change a
