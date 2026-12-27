@@ -72,8 +72,9 @@ install_cloudflared() {
 }
 
 # NetworkManager reads only root-owned files at mode 0600. The profile has no interface
-# name, so it holds on the Pi 5's Wi-Fi device. The regulatory country is in the Pi
-# firmware's extraconfig.txt, installed above.
+# name, so it holds on the Pi 5's Wi-Fi device. cfg80211.conf, installed above, sets the
+# country before NetworkManager loads the module; the builder also puts the same value on
+# the kernel command line for the first boot, when EFI's boot configuration predates us.
 install_wifi() {
 	install -D -m 600 "$stick/carry/wifi.nmconnection" \
 		/etc/NetworkManager/system-connections/wifi.nmconnection
@@ -92,7 +93,7 @@ make_kevin
 install_host_keys
 install_login
 install_tracked "$stick/host/system/sudoers-kevin"
-install_tracked "$stick/host/system/extraconfig.txt"
+install_tracked "$stick/host/system/cfg80211.conf"
 install_wifi
 install_cloudflared
 label_subvolumes
@@ -104,7 +105,8 @@ say "done; $host boots into its configured snapshot next"
 # - Packages, locks, Tailscale, Docker and the checkout from the common Leap play.
 # - Every other tracked file for four, at the path its header names; the cloudflared
 #   files and sudoers already installed here are byte-identical to those copies, so a
-#   later install is a no-op.
+#   later install is a no-op. cfg80211.conf stays in the snapshot so the country survives
+#   a boot-configuration update that replaces the kernel command line.
 # - The ordinary filesystem, firewall and container configuration. Wi-Fi is deliberately
 #   only the profile in the image; the play does not replace it.
 # - cloudflared's later pin updates, which use the same /usr/local/bin path this image

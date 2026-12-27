@@ -4,11 +4,13 @@
 #   sudo leap/make-image four four.img
 #   sudo leap/make-image --base ~/Leap-16.1-Immutable.aarch64-RaspberryPi-BuildN.raw.xz four four.img
 #
-# The delivered image is openSUSE's current Leap 16.1 Immutable Raspberry Pi image with a
-# 256 MiB ext4 partition labelled `combustion` inserted BETWEEN the EFI partition and
-# ROOT. ROOT keeps its partition number, UUID and filesystem, and moves forward with its
-# partition start. ROOT remains the last partition, so the image's own first-boot growth
-# gives it the rest of whatever SD card the recipient flashes.
+# The delivered image is openSUSE's current Leap 16.1 Immutable Raspberry Pi image with
+# the kernel command line in EFI's GRUB wrapper extended with
+# cfg80211.ieee80211_regdom=IN (so the Wi-Fi country is known on the first boot, before
+# NetworkManager), and a 256 MiB ext4 partition labelled `combustion` inserted BETWEEN the
+# EFI partition and ROOT. ROOT keeps its partition number, UUID and filesystem, and moves
+# forward with its partition start. ROOT remains the last partition, so the image's own
+# first-boot growth gives it the rest of whatever SD card the recipient flashes.
 #
 # This is deliberately different from make-stick --card, which puts Combustion after ROOT
 # on an already-sized card. Here the card size is not known when the image is made, and a
@@ -65,7 +67,8 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 hostdir=$repo/hosts/$host/leap
 [ -f "$hostdir/MOVED" ] || die "no Leap host at $hostdir (missing MOVED)"
 [ -f "$hostdir/combustion/script" ] || die "no $hostdir/combustion/script"
-[ -f "$hostdir/system/cloudflared-config.yml" ] || die "no $hostdir/system/cloudflared-config.yml; make the tunnel and commit its routing first"
+[ -f "$hostdir/system/cloudflared-config.yml" ] ||
+	die "no $hostdir/system/cloudflared-config.yml; make the tunnel and commit its routing first"
 if grep -rl 'FILL-FROM-' "$hostdir" >/dev/null 2>&1; then
 	die "a placeholder is left in: $(grep -rl 'FILL-FROM-' "$hostdir" | tr '\n' ' ')"
 fi
@@ -84,9 +87,9 @@ build_home=$(getent passwd "${SUDO_USER:-gavin}" | cut -d: -f6 || true)
 # Every tool named before the first write or download, so a missing package is a message
 # before a multi-gigabyte image exists rather than after it.
 need() { command -v "$1" >/dev/null || die "$1 is missing"; }
-for t in awk basename blkid chmod chown curl cut dd debugfs dirname e2fsck find getent \
-	grep id install jq mkfs.ext4 mktemp mv openssl rm sed sha256sum sfdisk sort \
-	ssh-keygen stat stty sync tail tr truncate xz; do need "$t"; done
+for t in awk basename blkid chmod chown cp curl cut dd debugfs dirname e2fsck find getent \
+	grep id install jq mcopy mkfs.ext4 mktemp mtype mv openssl rm sed sha256sum \
+	sfdisk sort ssh-keygen stat stty sync tail tr truncate xz; do need "$t"; done
 
 umask 077
 work=
@@ -235,8 +238,37 @@ p2_uuid_before=$(probe "$p2_start" "$p2_size" UUID)
 table_id_before=$(printf '%s\n' "$table" | jq -r '.partitiontable.id')
 [ -n "$p2_uuid_before" ] && [ -n "$table_id_before" ] ||
 	die "the base image's ROOT UUID or disk identifier could not be read"
-p1_sha_before=$(dd if="$img" bs="$sector" skip="$p1_start" count="$p1_size" status=none | sha256sum | awk '{print $1}')
 root_sha_before=$(dd if="$img" bs="$sector" skip="$p2_start" status=none | sha256sum | awk '{print $1}')
+
+# The Wi-Fi country has to reach cfg80211 before NetworkManager scans on the first boot.
+# The Pi firmware and GRUB read their configuration before Combustion runs, and the
+# country is a cfg80211 kernel parameter, not a config.txt setting. Extend the GRUB
+# wrapper in EFI so the generated root grub.cfg's extra_cmdline passes it to every
+# kernel boot. Work on an extracted EFI copy and put it back only after reading it back.
+efi_image=$work/efi.vfat
+boot_grub=$work/efi-grub.cfg
+boot_grub_new=$work/efi-grub.cfg.new
+dd if="$img" of="$efi_image" bs="$sector" skip="$p1_start" count="$p1_size" status=none
+mtype -i "$efi_image" ::/EFI/BOOT/grub.cfg >"$boot_grub" ||
+	die "cannot read the base image's EFI/BOOT/grub.cfg"
+grep -q 'source.*grub.cfg' "$boot_grub" ||
+	die "the base image's EFI GRUB wrapper no longer sources the root grub.cfg"
+cp "$boot_grub" "$boot_grub_new"
+printf '%s\n' \
+	'' \
+	'# four: set the Wi-Fi regulatory domain before the first NetworkManager scan.' \
+	'set extra_cmdline="${extra_cmdline} cfg80211.ieee80211_regdom=IN"' >>"$boot_grub_new"
+mcopy -o -i "$efi_image" "$boot_grub_new" ::/EFI/BOOT/grub.cfg ||
+	die "mcopy could not write the updated GRUB wrapper into EFI"
+[ "$(mtype -i "$efi_image" ::/EFI/BOOT/grub.cfg | sha256sum | awk '{print $1}')" = \
+	"$(sha256sum "$boot_grub_new" | awk '{print $1}')" ] ||
+	die "EFI/BOOT/grub.cfg did not read back with the same contents"
+dd if="$efi_image" of="$img" bs="$sector" seek="$p1_start" count="$p1_size" \
+	conv=notrunc status=none
+[ "$(probe "$p1_start" "$p1_size" TYPE)" = vfat ] &&
+	[ "$(probe "$p1_start" "$p1_size" LABEL)" = EFI ] ||
+	die "EFI no longer reads as vfat labelled EFI after adding the Wi-Fi country"
+p1_sha_expected=$(sha256sum "$efi_image" | awk '{print $1}')
 
 # The ext4 filesystem is populated from a directory, so no loop or mount is needed. A
 # fixed 256 MiB is the same allowance make-stick uses for a card's Combustion partition,
@@ -405,7 +437,7 @@ new_bytes=$(stat -c %s "$img")
 [ "$(probe "$p2_start" "$gap_sectors" TYPE)" = ext4 ] &&
 	[ "$(probe "$p2_start" "$gap_sectors" LABEL)" = combustion ] ||
 	die "the Combustion partition does not read back as ext4 labelled combustion"
-[ "$(dd if="$img" bs="$sector" skip="$p1_start" count="$p1_size" status=none | sha256sum | awk '{print $1}')" = "$p1_sha_before" ] ||
+[ "$(dd if="$img" bs="$sector" skip="$p1_start" count="$p1_size" status=none | sha256sum | awk '{print $1}')" = "$p1_sha_expected" ] ||
 	die "EFI's bytes changed while inserting Combustion"
 [ "$(dd if="$img" bs="$sector" skip="$new_p2_start" status=none | sha256sum | awk '{print $1}')" = "$root_sha_before" ] ||
 	die "ROOT's bytes changed while moving them"
