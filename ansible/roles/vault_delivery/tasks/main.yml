@@ -1,0 +1,69 @@
+---
+- name: Resolve one designated credential for this host and verify its envelope
+  ansible.builtin.set_fact:
+    _credential: "{{ vault_name | service_credential(inventory_hostname, groups, hostvars) }}"
+
+- name: Require the reviewed mapping and a boolean rotation choice
+  ansible.builtin.assert:
+    that:
+      - _credential == vault_name | service_credential(inventory_hostname, groups, hostvars)
+      - vault_rotate | default(false) is boolean
+    quiet: true
+
+- name: Check credential destination and install as root
+  become: true
+  become_user: root
+  diff: false
+  block:
+    - name: Require real root-owned directories without group or other write access
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      loop: "{{ _credential.parents }}"
+      register: _parent
+      failed_when: >-
+        _parent is failed or not _parent.stat.isdir | default(false)
+        or _parent.stat.uid != 0 or _parent.stat.wgrp or _parent.stat.woth
+
+    - name: Require a missing or single-link regular file
+      ansible.builtin.stat:
+        path: "{{ _credential.dest }}"
+        follow: false
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      register: _installed
+      failed_when: >-
+        _installed is failed or (_installed.stat.exists and
+        (not _installed.stat.isreg or _installed.stat.nlink != 1))
+
+    - name: Preview credential content and permissions
+      ansible.builtin.copy: &delivery
+        src: "{{ _credential.src }}"
+        decrypt: true
+        dest: "{{ _credential.dest }}"
+        owner: "{{ _credential.owner }}"
+        group: "{{ _credential.owner }}"
+        mode: "0600"
+        backup: false
+        follow: false
+      check_mode: true
+      no_log: true
+      register: _preview
+      when: _installed.stat.exists and not vault_rotate | default(false)
+
+    - name: Require explicit rotation for an existing credential
+      ansible.builtin.assert:
+        that: _preview is not changed
+        fail_msg: Existing credential differs. Review before requesting rotation.
+        quiet: true
+
+    - name: Install {{ _credential.dest }}
+      ansible.builtin.copy:
+        <<: *delivery
+        force: "{{ vault_rotate | default(false) }}"
+      no_log: true
+      when: _preview is skipped

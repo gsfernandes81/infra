@@ -26,7 +26,8 @@ in [host_vars](ansible/host_vars/).
 
 ## Secret checks
 
-The pre-commit hook checks staged paths against the repo's `.gitignore` and
+The pre-commit hook checks staged paths against the repo's `.gitignore`,
+validates [service Vault files](docs/service-vault.md) with Python 3 and
 uses Gitleaks to scan staged changes. `.env.example` is allowed by name and
 still scanned; use placeholders for values. CI repeats the checks on commits
 introduced by pull requests and pushes to `main`. Its logs omit matched
