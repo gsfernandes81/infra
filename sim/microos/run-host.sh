@@ -279,6 +279,7 @@ setup_run() {
 setup_first() {
 	local before after
 	echo "===== setup on the installed guest"
+	as_root baseline.sh
 	root_sh 'set -e
 		for f in /root/sim/env/*.env; do
 			dep=$(basename "$f" .env)
@@ -292,7 +293,10 @@ setup_first() {
 	fi
 	before=$(boot_id)
 	setup_run first -e confirm=yes -e "ansible_host=$play_dhcp"
-	[ "$setup_rc" = 0 ] || { echo "FAIL initial setup (exit $setup_rc)"; return 1; }
+	# Recheck after the package snapshot, even on a host with no new sudo rule.
+	if [ "$setup_rc" != 0 ]; then echo "FAIL initial setup (exit $setup_rc)"; fi
+	as_root baseline.sh
+	[ "$setup_rc" = 0 ] || return 1
 	after=$(boot_id)
 	[ -n "$after" ] && [ "$before" != "$after" ] || { echo "FAIL prerequisite reboot"; return 1; }
 	root_sh 'systemctl reboot' || true
@@ -494,7 +498,7 @@ INV
 		tail -n 30 "deploy-$dep.log" | sed 's/^/    | /'
 		[ "$rc" = 0 ] && echo "PASS the deploy play plans $dep" || echo "FAIL the deploy play could not plan $dep"
 		# Look for the plan itself, since skipped tasks also have headings.
-		line=$(grep -m1 -oE "$dep on $host: (would change|no actions reported)[^|]*" "deploy-$dep.log" || true)
+		line=$(grep -m1 -oE "$dep on $host: (would change|no actions reported|forced recreation requested)[^|]*" "deploy-$dep.log" || true)
 		[ -n "$line" ] && echo "    plan: $line" || echo "FAIL missing plan for $dep"
 	done
 }
