@@ -135,13 +135,13 @@
       ansible.builtin.set_fact:
         dep_activate: "{{ not dep_files_only and (dep_plan_lines | length > 0 or (dep.name == 'dev' and dep_write) or dep_recreate == 'always') }}"
         dep_plan_changed: "{{ dep_write or (not dep_files_only and (dep_plan_lines | length > 0 or dep_recreate == 'always')) }}"
-      changed_when: ansible_check_mode and dep_plan_lines | length > 0
+      changed_when: ansible_check_mode and dep_activate
 
     - name: Print what up would do to {{ dep.name }}
       ansible.builtin.debug:
         msg: >-
           {{ dep.name }} on {{ dep.host }}:
-          {{ 'files only; no container operations.' if dep_files_only else 'would change: ' ~ (dep_plan_lines | join('; ')) if dep_plan_lines else 'no actions reported by Compose.' }}
+          {{ 'files only; no container operations.' if dep_files_only else 'would change: ' ~ (dep_plan_lines | join('; ')) if dep_plan_lines else 'forced recreation requested.' if dep_recreate == 'always' else 'no actions reported by Compose.' }}
 
     - name: "If changes and not --check: ask about {{ dep.name }}"
       ansible.builtin.pause:
@@ -308,7 +308,9 @@
       ansible.builtin.set_fact:
         deploy_summary: >-
           {{ (deploy_summary | default([])) + [dep.host ~ '/' ~ dep.name ~ ': ' ~
-             ('redeployed' if dep_up_go else 'files delivered' if dep_go | bool else
+             ('redeployed' if dep_up_go else
+              'files delivered; when ready to activate dev builds, Samba, ingress or rotated tunnel files, deploy with -e recreate=true even if Compose reports no changes'
+              if dep_go and dep_files_only else 'files delivered' if dep_go | bool else
               'plan only (--check)' if ansible_check_mode and (dep_plan_changed | bool) else
               'nothing to change' if not (dep_plan_changed | bool) else
               'skipped, not confirmed')] }}

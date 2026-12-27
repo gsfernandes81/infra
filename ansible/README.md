@@ -103,8 +103,12 @@ credentials and file metadata outside Git. Do not run competing operations.
 The play overwrites approved files individually; an interruption can leave
 mixed versions. Restore the previous files, modes, ownership and SELinux labels
 before explicitly recovering service with the matching controller and project.
-Retain data and volumes. After file-only delivery, a credential rotation or a
-partial run, use an explicit reviewed recreation to replace old bind mounts.
+Retain data and volumes. After `files_only=true`, a normal deploy can report
+no changes even when dev needs rebuilding or Samba or ingress still uses old
+file contents. Rotating `tunnel.json` can likewise leave the old file bound.
+When ready to activate these changes or recover a partial run, preview and
+deploy that single project with `-e recreate=true` (omit `files_only`).
+This rebuilds dev on a dev deploy and recreates all containers in the project.
 Never start an intentionally stopped workload just to update its definition.
 Ionic Traces remains unassigned and excluded. See [credential delivery](../docs/service-vault.md).
 

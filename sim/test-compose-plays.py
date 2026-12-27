@@ -297,8 +297,14 @@ esac
         (self.root / 'live/books').rmdir()
         output = self.play('deploy', deployment='books', files_only=True, assume_yes=True)
         self.assertIn('files delivered', output)
+        self.assertIn('-e recreate=true', output)
         self.assertTrue((self.root / 'live/books/compose.yaml').is_file())
         self.assertEqual(self.log.read_text(), '')
+        (self.root / 'noop').touch()
+        self.assertIn('changed=0', self.play('deploy', '--check', deployment='books'))
+        forced = self.play('deploy', '--check', deployment='books', recreate=True)
+        self.assertIn('forced recreation requested', forced)
+        self.assertRegex(forced, r'changed=[1-9]')
 
     def test_deploy_validation_and_health(self):
         (self.root / 'deploy').touch()

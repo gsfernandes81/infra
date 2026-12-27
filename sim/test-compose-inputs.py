@@ -9,6 +9,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,10 +37,11 @@ class Inputs(unittest.TestCase):
         path.write_text(self.env + extra)
         path.chmod(0o600)
 
-    def inspect(self, failure=None):
+    def inspect(self, failure=None, **overrides):
         result = subprocess.run([sys.executable, INPUTS, self.dest, self.candidate,
                                  '/home/sim/src/garmin-mcp', 'https://test.invalid'],
-                                text=True, capture_output=True)
+                                text=True, capture_output=True,
+                                env=dict(os.environ, DOCKER_HOST='unix:///nonexistent', **overrides))
         self.assertNotIn('private-synthetic-sentinel', result.stdout + result.stderr)
         if failure:
             self.assertNotEqual(result.returncode, 0)
@@ -115,11 +117,19 @@ DB_USERNAME=sim
 
     def test_dev_context(self):
         self.project('dev')
+        for override in ('COMPOSE_PROFILES=build', 'COMPOSE_PROFILES=tunnel,build',
+                         'export COMPOSE_PROJECT_NAME=other', 'COMPOSE_FILE=other.yaml',
+                         'COMPOSE_BAKE=true', 'BUILDX_BAKE_FILE=other', 'DOCKER_CONTEXT=other'):
+            self.environment(override + '\n')
+            self.inspect('Unexpected Compose override')
         self.environment()
+        self.inspect('Unexpected inherited Compose override', COMPOSE_PROFILES='tunnel')
+        self.inspect('Unexpected inherited Compose override', COMPOSE_PROJECT_NAME='other')
         self.inspect('Require absolute external dev secret directories')
         keys = self.root / 'external'
         keys.mkdir()
-        self.environment(f'HUB_SECRETS={keys}\nOR3_SECRETS={keys}\n')
+        self.environment(f'HUB_SECRETS={keys}\nOR3_SECRETS={keys}\n'
+                         'GIT_USER_NAME=sim\nGIT_USER_EMAIL=sim@example.invalid\nHUB_GITHUB_APP_ID=123\n')
         for name in ('authorized_keys', 'github-app.pem', 'id_ed25519_or3ecr_m'):
             (keys / name).write_text('fixture')
             (keys / name).chmod(0o640)
@@ -134,6 +144,9 @@ DB_USERNAME=sim
 
         inspect.__globals__['regular'] = remap
         self.assertIn('Dockerfile', inspect(self.dest, self.candidate, '-', '-')['changed'])
+        with patch.dict(os.environ, HUB_SECRETS='/other'):
+            with self.assertRaisesRegex(SystemExit, 'Unexpected effective Compose bind'):
+                inspect(self.dest, self.candidate, '-', '-')
         (keys / 'github-app.pem').chmod(0o600)
         with self.assertRaisesRegex(SystemExit, 'Check dev bind'):
             inspect(self.dest, self.candidate, '-', '-')
@@ -141,6 +154,18 @@ DB_USERNAME=sim
         self.assertFalse((self.candidate / 'tunnel.json').exists())
         args = [sys.executable, 'check.py', '--context']
         subprocess.run(args, cwd=self.candidate, check=True)
+        env = self.candidate / '.env'
+        for value in ('COMPOSE_PROFILES=tunnel', 'COMPOSE_PROFILES='):
+            env.write_text(value + '\n')
+            subprocess.run(args, cwd=self.candidate, check=True)
+        for value in ('COMPOSE_PROFILES=build', 'COMPOSE_PROJECT_NAME=other', 'COMPOSE_FILE=other.yaml',
+                      'BUILDX_BAKE_FILE=other', 'COMPOSE_PROFILES=\nCOMPOSE_PROFILES=tunnel'):
+            env.write_text(self.env + value + '\n')
+            bad = subprocess.run(args, cwd=self.candidate, text=True, capture_output=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn('Unexpected dev build override', bad.stderr)
+            self.assertNotIn('private-synthetic-sentinel', bad.stderr)
+        env.unlink()
         (self.candidate / 'Dockerfile.dockerignore').touch()
         bad = subprocess.run(args, cwd=self.candidate, text=True, capture_output=True)
         self.assertNotEqual(bad.returncode, 0)
@@ -154,11 +179,55 @@ DB_USERNAME=sim
         self.inspect('Missing credential')
         self.environment('UPLOAD_LOCATION=./data\nDB_DATA_LOCATION=/media/immich/db\n')
         self.inspect('mounted absolute path')
+        for upload, db in [('data', 'data/'), ('data', 'data/db'), ('db/uploads', 'db'),
+                           ('data', 'data/./db'), ('data', 'db/../other'), ('.', 'db')]:
+            self.environment(f'UPLOAD_LOCATION=/media/immich/{upload}\nDB_DATA_LOCATION=/media/immich/{db}\n')
+            self.inspect('mounted absolute path' if '..' in db or upload == '.' else 'must be separate')
+        self.environment('UPLOAD_LOCATION=/media/immich/photos/library\nDB_DATA_LOCATION=/media/immich/postgres/data\n')
+        self.inspect()
+        for key in ('UPLOAD_LOCATION', 'DB_DATA_LOCATION'):
+            self.inspect('Unexpected effective Compose bind', **{key: '/media/immich/other'})
         self.environment('UPLOAD_LOCATION=/media/immich/data\nDB_DATA_LOCATION=/media/immich/db\n')
         self.assertEqual(self.inspect()['changed'], ['compose.override.yaml', 'compose.yaml'])
         self.assertIn('server-cache:/cache', (self.candidate / 'compose.override.yaml').read_text())
         (self.dest / '.env').chmod(0o644)
         self.inspect('credential ownership')
+
+    def test_calibre(self):
+        self.project('calibre-web')
+        for config, library in [('typo', 'library'), ('config', 'typo'), ('library', 'config'),
+                                ('config', 'config'), ('config/child', 'library')]:
+            self.environment(f'CALIBRE_CONFIG=/media/calibre/{config}\nCALIBRE_LIBRARY=/media/calibre/{library}\n')
+            self.inspect('Expected exact Calibre mounts')
+        self.environment('CALIBRE_CONFIG=/media/calibre/config\nCALIBRE_LIBRARY=/media/calibre/library\n'
+                         'PUID=1000\nPGID=1000\nTZ=UTC\nTUNNEL_ID=fixture\n')
+        self.inspect('Missing credential: tunnel.json')
+        for key in ('CALIBRE_CONFIG', 'CALIBRE_LIBRARY'):
+            self.inspect('Unexpected effective Compose bind', **{key: '/media/calibre/other'})
+
+    def test_storage_symlinks(self):
+        check = runpy.run_path(str(INPUTS))['storage_binds']
+        media = self.root / 'media'
+        (media / 'calibre').mkdir(parents=True)
+        (media / 'immich').mkdir()
+        lstat = Path.lstat
+
+        def mapped(path):
+            return lstat(self.root / path.relative_to('/')) if path.is_relative_to('/media') else lstat(path)
+
+        with patch.object(Path, 'lstat', mapped):
+            for name, env, links in [
+                ('calibre-web', dict(CALIBRE_CONFIG='/media/calibre/config', CALIBRE_LIBRARY='/media/calibre/library'),
+                 ['calibre/config', 'calibre/library']),
+                ('immich', dict(UPLOAD_LOCATION='/media/immich/photos/data', DB_DATA_LOCATION='/media/immich/db'),
+                 ['immich/photos', 'immich/db']),
+            ]:
+                check(name, env)
+                for link in links:
+                    (media / link).symlink_to(self.root)
+                    with self.assertRaisesRegex(SystemExit, 'symlink'):
+                        check(name, env)
+                    (media / link).unlink()
 
     def test_samba(self):
         self.project('samba')
