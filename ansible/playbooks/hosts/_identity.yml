@@ -1,0 +1,22 @@
+---
+- name: Check hostname, distribution and running init
+  ansible.builtin.shell: |
+    set -eu
+    . /etc/os-release
+    hostname -s
+    echo "$ID"
+    if test -d /run/systemd/system; then echo systemd
+    elif test -d /run/openrc; then echo openrc
+    else exit 1; fi
+  register: host_identity
+  check_mode: false
+  changed_when: false
+
+- name: Refuse the wrong machine or platform
+  ansible.builtin.assert:
+    that: >-
+      host_identity.stdout_lines ==
+      [inventory_hostname, 'opensuse-leap' if 'leap' in group_names else 'alpine',
+       'systemd' if 'leap' in group_names else 'openrc']
+    fail_msg: "Unexpected host identity for {{ inventory_hostname }}: {{ host_identity.stdout_lines }}"
+    quiet: true

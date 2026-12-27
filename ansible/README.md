@@ -146,6 +146,8 @@ variables, logs and shared transcripts.
 | [Sync checkout](playbooks/hosts/sync.yml) | `--limit one` or **the whole fleet** if omitted. Fast-forwards clean `main` to the controller's commit. `--check` only verifies. |
 | [Generate inventory](playbooks/hosts/inventory.yml) | `-K`. Requires `community.general` from [requirements.yml](requirements.yml) on the controller. Reads the fleet and writes a local report. A full run commits changes and asks before pushing. `-e commit=false` writes only. A limited or incomplete run can overwrite the local report with a partial one. |
 | [Configure an installed host](playbooks/hosts/configure.yml) | Requires one literal `--limit` and privilege escalation. Applies controller files, Leap storage tables, backup policy, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
+| [Reboot](playbooks/hosts/reboot.yml) | Explicit hostnames only. Waits for a changed Linux boot ID and checks the host identity again over SSH. |
+| [Shutdown](playbooks/hosts/shutdown.yml) | Explicit hostnames only. Requests immediate shutdown. Verify power state independently. |
 | [Install system files](playbooks/hosts/install-system-files.yml) | Legacy setup path. `--limit three -K` or **the whole fleet** if unlimited. Narrow with `-e only=cloudflared` (full filename regex). Preview with `--check --diff`. Syncs before file preflight; installs after all selected hosts pass. Leaves restarts to you when run alone. |
 | [Set up Leap](playbooks/hosts/setup-leap.yml) | `--limit one -K`. Provisioning: packages, checkout, system files and services. May reboot; changes can precede the reboot prompt. Preview assumes an already configured host. |
 | [Update Leap](playbooks/hosts/update-leap.yml) | `--limit one -K`. Asks before updating packages and pinned tools and rebooting. Expect downtime and interrupted sessions. |
@@ -155,12 +157,35 @@ Before maintenance that can affect SSH, tunnels or boot, verify an independent
 way in and a recovery procedure. For plays taking a literal host name, use the
 specified selector alone. Keep `--limit` off controller-only API operations.
 
+### Power operations
+
+On the phone or laptop, in `infra/ansible/`, use `--limit one` or a literal
+list such as `--limit one,two`, with `-K`. Both plays check the selection,
+hostnames and platforms before the first request. `--check` previews the
+operation without testing a power transition. **Apply has no confirmation.**
+Requests run one host at a time in inventory order and stop on reported
+failure. Use separate invocations when you need to verify a host before
+proceeding. On Alpine the actions use OpenRC-compatible `reboot` and `poweroff`.
+
+Expect interrupted sessions and workloads. Save work, check pending snapshots
+and arrange independent console access and a recovery plan first. Three needs
+a capable helper on site. Shutdown also needs a way to restore power.
+The shutdown action can accept a disconnect during the request; neither
+its success nor an unreachable host establishes power-off. On an uncertain
+result inspect the console before retrying. After boot verify access, mounts
+and expected workloads, including [manual recovery steps](#after-a-reboot).
+
+### Installed host configuration
+
 `configure.yml` uses the current controller files directly, including local edits.
 Inventory selects the platform. Native `hosts/` inputs remain readable by
 setup and first-boot media; static wired profiles are rendered from inventory
 and checked against those copies in simulation. The play never starts or
 restarts services. Sudo policy, group membership and other files can affect
-new sessions immediately.
+new sessions immediately. Removing an inventory entry leaves installed files,
+data and running workloads in place. Legacy `setup-leap.yml` is a separate
+provisioning operation: it can start newly enabled host units, restart running
+units and reload firewall policy before asking to reboot.
 
 The play checks firewalld's Python API before writing on hosts with firewall
 exceptions. Ordinary policy and network files use `copy`, with a private

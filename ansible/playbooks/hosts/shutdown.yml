@@ -1,0 +1,21 @@
+---
+- ansible.builtin.import_playbook: _power-targets.yml
+
+- name: Request shutdown one host at a time
+  hosts: fleet
+  gather_facts: false
+  strategy: linear
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  tasks:
+    - name: Request shutdown
+      community.general.shutdown:
+        delay: 0
+      when: power_selection is succeeded and host_identity is succeeded
+
+    - name: Report the limit of SSH verification
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'Would request shutdown.' if ansible_check_mode else
+             'Shutdown attempted. A dropped connection does not prove power-off; verify independently.' }}

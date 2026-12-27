@@ -9,6 +9,7 @@ on:
       - 'bin/install-system-file'
       - 'hosts/shared/**'
       - 'sim/test-host-configuration.py'
+      - 'sim/test-host-power.py'
       - 'leap/*-carry'
       - 'leap/make-stick'
       - 'deployments/**'
@@ -42,6 +43,7 @@ jobs:
         working-directory: ansible
         run: ansible-playbook --syntax-check -e deployment=immich playbooks/*/[!_]*.yml
       - run: python3 sim/test-compose-inputs.py -v
+      - run: python3 sim/test-host-power.py -v
       - run: python3 sim/test-compose-plays.py -v
       - run: python3 sim/test-compose-tunnel.py -v
       - run: python3 sim/test-inventory-report.py -v

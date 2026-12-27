@@ -86,9 +86,11 @@ for name, number in [('backup', '481'), ('restore', '482')]:
 m.exit_json(changed=False, ansible_facts=dict(getent_passwd=accounts, getent_group=groups))
 """)
         play = self.controller / "playbooks/hosts/configure.yml"
-        play.write_text(re.sub(r"        \. /etc/os-release.*?      register:",
-                               "        fixture-identity\n      register:", play.read_text(), flags=re.S)
-                        .replace("ansible.posix.firewalld:", "fixture_state:"))
+        identity = play.with_name("_identity.yml")
+        identity.write_text(re.sub(r"    \. /etc/os-release.*?  register:",
+                                   "    fixture-identity\n  register:", identity.read_text(), flags=re.S))
+        play.write_text(play.read_text().replace("ansible.posix.firewalld:", "fixture_state:")
+                        .replace("ansible.builtin.getent:", "fixture_state:"))
         self.log = self.repo / "calls"
         for cmd in ("usr/bin/cloudflared", "usr/local/bin/cloudflared", "usr/sbin/sshd",
                     "usr/sbin/visudo", "usr/bin/fish", "usr/bin/rc-update", "usr/bin/systemctl",

@@ -135,16 +135,12 @@
       become: true
       changed_when: true
 
-    - name: "If anything installed: print what to restart by hand"
+    - name: Report installed files
       ansible.builtin.debug:
         msg: >-
           {{ inventory_hostname }}: installed
           {{ inst.results | default([]) | selectattr('changed', 'defined')
              | selectattr('changed') | map(attribute='item.item') | list }}.
-          NOTHING WAS RESTARTED. cloudflared files want stop / poll 20241 / start;
-          sshd-infra.conf wants sshd reloaded (rc-service on Alpine, systemctl on
-          Leap); a systemd unit wants `systemctl daemon-reload` first;
-          bcache-register takes effect at the next boot.
       when:
         - not ansible_check_mode
         - system_files_hosts is not defined

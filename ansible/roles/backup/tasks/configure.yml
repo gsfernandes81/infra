@@ -6,11 +6,6 @@
       - (inventory_hostname, backup_side) in [('zero', 'sender'), ('three', 'receiver')]
     quiet: true
 
-- name: Read installed system accounts
-  ansible.builtin.getent:
-    database: "{{ item }}"
-  loop: [passwd, group]
-
 - name: Check backup identities without changing login access
   ansible.builtin.include_tasks: account.yml
   loop: "{{ backup_accounts[backup_side] }}"

@@ -13,29 +13,14 @@
   pre_tasks:
     - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
 
-    - name: Check hostname, distribution and running init before choosing files
+    - ansible.builtin.import_tasks: _identity.yml
       tags: [always]
-      ansible.builtin.shell: |
-        set -eu
-        . /etc/os-release
-        hostname -s
-        echo "$ID"
-        if test -d /run/systemd/system; then echo systemd
-        elif test -d /run/openrc; then echo openrc
-        else exit 1; fi
-      register: host_identity
-      check_mode: false
-      changed_when: false
 
-    - name: Refuse the wrong machine or platform
-      tags: [always]
-      ansible.builtin.assert:
-        that: >-
-          host_identity.stdout_lines ==
-          [inventory_hostname, 'opensuse-leap' if 'leap' in group_names else 'alpine',
-           'systemd' if 'leap' in group_names else 'openrc']
-        fail_msg: "Unexpected host identity for {{ inventory_hostname }}: {{ host_identity.stdout_lines }}"
-        quiet: true
+    - name: Read installed accounts and groups for backup and deployment policy
+      ansible.builtin.getent:
+        database: "{{ item }}"
+      loop: [passwd, group]
+      when: "'leap' in group_names"
 
     - name: Check the firewalld Python bindings and permanent policy before any writes
       ansible.posix.firewalld:

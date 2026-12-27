@@ -310,11 +310,29 @@
   vars:
     confirm: ""
     ways_in_check: true
+    # Provisioning only. Never try-restart a mount or an access service.
+    setup_restart_on_change:
+      argon-fan: argon-fan.service
+      argon-fan.service: argon-fan.service
+      backup-pull.timer: backup-pull.timer
+      backup-scrub.timer: backup-scrub.timer
+      rebootmgr.conf: rebootmgr.service
+      snapper-immich.timer: snapper-immich.timer
+
+    setup_reboot_on_change:
+      - sshd-infra.conf
+      - wired.nmconnection
+      - wired-dhcp.nmconnection
+      - cloudflared-config.yml
+      - cloudflared.service
+      - docker-mounts.conf
+      - docker-backup.conf
+
     # From the system files play's dry run; a real run installed exactly these, or stopped.
     setup_changed: "{{ dry.results | rejectattr('stdout', 'search', 'Nothing to do') | selectattr('rc', 'equalto', 0) | map(attribute='item') | list }}"
     setup_refused: "{{ dry.results | rejectattr('rc', 'equalto', 0) | map(attribute='item') | list }}"
-    setup_restart: "{{ leap_restart_on_change | dict2items | selectattr('key', 'in', setup_changed) | map(attribute='value') | unique | list }}"
-    setup_held: "{{ setup_changed | select('in', leap_reboot_on_change) | list }}"
+    setup_restart: "{{ setup_restart_on_change | dict2items | selectattr('key', 'in', setup_changed) | map(attribute='value') | unique | list }}"
+    setup_held: "{{ setup_changed | select('in', setup_reboot_on_change) | list }}"
     setup_reasons: >-
       {{ setup_held
          + (['a new snapshot'] if setup_pending.stdout | trim == 'waits' else [])
@@ -493,14 +511,14 @@
         msg:
           - "{{ 'DRY RUN: nothing was changed.' if ansible_check_mode else inventory_hostname ~ ' is set up.' }}"
           - "cloudflared {{ upd_was.cloudflared or 'missing' }} -> {{ pins.cloudflared_version }}, Compose {{ upd_was.compose or 'missing' }} -> {{ pins.compose_version }}."
-          - "Tracked files changed: {{ setup_changed | join(', ') or 'none' }}."
+          - "Tracked files {{ 'that would change' if ansible_check_mode else 'changed' }}: {{ setup_changed | join(', ') or 'none' }}."
           - "REFUSED by install-system-file: {{ setup_refused | join(', ') or 'none' }}."
-          - "Restarted where running: {{ setup_restart | join(', ') or 'nothing' }}."
-          - "{{ 'NOT REBOOTED, so these wait for the next boot' if setup_waits | bool else 'Reboot' }} for: {{ setup_reasons | join(', ') or 'nothing' }}."
+          - "Restarted where running: {{ setup_unit.results | selectattr('changed') | map(attribute='item') | join(', ') or 'nothing' }}."
+          - "{{ 'Would ask to reboot' if ansible_check_mode else 'NOT REBOOTED' if setup_waits | bool else 'Reboot' }} for: {{ setup_reasons | join(', ') or 'nothing' }}."
           - "Tunnel: {{ setup_tunnel }}."
           - "Tailnet to {{ tailnet_peer }}: {{ setup_tailnet }}."
-          - "Failed units: {{ setup_bad | join(', ') or 'none' }}."
-          - "Array: {{ 'locked; storage/unlock.yml unlocks it' if setup_now.array | default('') == 'locked' else 'none locked' }}."
+          - "Failed units: {{ 'not checked' if ansible_check_mode else setup_bad | join(', ') or 'none' }}."
+          - "Array: {{ 'not checked' if ansible_check_mode else 'locked; storage/unlock.yml unlocks it' if setup_now.array | default('') == 'locked' else 'none locked' }}."
 
     - name: Check the files, ways in, units and pins
       ansible.builtin.assert:

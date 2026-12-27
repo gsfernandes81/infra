@@ -33,11 +33,6 @@
     setype: _default
   diff: false
 
-- name: Read existing accounts and groups
-  ansible.builtin.getent:
-    database: "{{ item }}"
-  loop: [passwd, group]
-
 - name: Require existing members and matching group IDs
   ansible.builtin.assert:
     that:
