@@ -12,12 +12,7 @@ tailnet_peer: three
 leap_static_address: 192.168.86.100
 leap_docker_dropin: docker-mounts.conf
 
-# The user three's pull logs in as; its shell and its root-owned home.
-leap_system_users:
-  - name: backup
-    shell: /bin/bash
-    comment: serves zero's snapshots to three
-    home: /home/backup
+backup_side: sender
 
 # Syncthing's sync and discovery ports, for devices on the LAN; its GUI stays on
 # 127.0.0.1. firewalld is on in Leap and allows only ssh and DHCPv6 otherwise.

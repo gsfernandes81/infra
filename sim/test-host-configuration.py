@@ -1,4 +1,5 @@
 """Run configure.yml on local filesystem fixtures, without becoming root."""
+import configparser
 import os
 from pathlib import Path
 import re
@@ -25,10 +26,13 @@ class Configure(unittest.TestCase):
             (self.root / folder).mkdir(parents=True, exist_ok=True)
         # Only the fixture has a fake filesystem root, user IDs, and system binaries.
         # Never invoke real account, firewall or unit management against the controller.
-        for folder in ("roles/host_access", "roles/host_network", "roles/leap_system", "playbooks/_shared"):
+        for folder in ("roles/host_access", "roles/host_network", "roles/leap_system", "roles/backup", "playbooks/_shared"):
             for path in (self.controller / folder).rglob("*.yml"):
                 text = path.read_text()
-                text = re.sub(r'(?<!\w)/(etc|usr|boot)/', str(self.root) + r'/\1/', text)
+                text = re.sub(r'(?<!\w)/(etc|usr|boot|home|rsyncd-munged)\b', str(self.root) + r'/\1', text)
+                text = text.replace("stat.uid == 0", f"stat.uid == {os.getuid()}")
+                text = text.replace("argv: [passwd,", "argv: [fixture-passwd,")
+                text = text.replace("argv: [id,", "argv: [fixture-id,")
                 text = text.replace("owner: root", f'owner: "{os.getuid()}"')
                 text = text.replace("group: root", f'group: "{os.getgid()}"')
                 text = text.replace("path: /root", f"path: {self.root}/root")
@@ -57,7 +61,18 @@ if p['service']:
         m.fail_json(msg='missing firewall bindings')
 elif p['state']:
     m.fail_json(msg='unexpected service action')
-m.exit_json(changed=False, ansible_facts=dict(getent_passwd={{'gavin': []}}, getent_group={{}}))
+accounts = {{'gavin': []}}
+groups = {{}}
+host = Path('{self.repo}/identity').read_text().splitlines()[0]
+for name, number in [('backup', '481'), ('restore', '482')]:
+    if host == 'zero' and name == 'restore':
+        continue
+    shell = '{self.root}/usr/sbin/nologin' if name == 'backup' and host == 'three' else '/bin/bash'
+    if Path('{self.repo}/wrong-shell').exists():
+        shell = '/bin/sh'
+    accounts[name] = ['x', number, number, '', '{self.root}/home/' + name, shell]
+    groups[name] = ['x', number, '']
+m.exit_json(changed=False, ansible_facts=dict(getent_passwd=accounts, getent_group=groups))
 """)
         play = self.controller / "playbooks/hosts/configure.yml"
         play.write_text(re.sub(r"        \. /etc/os-release.*?      register:",
@@ -66,16 +81,20 @@ m.exit_json(changed=False, ansible_facts=dict(getent_passwd={{'gavin': []}}, get
         self.log = self.repo / "calls"
         for cmd in ("usr/bin/cloudflared", "usr/local/bin/cloudflared", "usr/sbin/sshd",
                     "usr/sbin/visudo", "usr/bin/fish", "usr/bin/rc-update", "usr/bin/systemctl",
-                    "usr/bin/findmnt", "usr/bin/fixture-identity"):
+                    "usr/bin/findmnt", "usr/bin/fixture-identity", "usr/bin/fixture-passwd", "usr/bin/fixture-id"):
             path = self.root / cmd
             path.write_text(f"""#!/bin/sh
 echo "$0 $*" >> {self.log}
 case $0 in
   *fixture-identity) cat {self.repo}/identity ;;
+  *fixture-passwd) if test -e {self.repo}/unlocked; then echo "$2 P"; else echo "$2 L"; fi ;;
+  *fixture-id) if test -e {self.repo}/extra-group; then echo '481 0'
+               elif test "$2" = backup; then echo 481; else echo 482; fi ;;
   *sshd) if test "$*" = "-t"; then
            ! grep -qs COMBINED {self.root}/etc/ssh/sshd_config.d/10-infra.conf
          else ! grep -q INVALID "$3"; fi ;;
-  *visudo) if test "$1" = -cf; then ! grep -q INVALID "$2"; fi ;;
+  *visudo) if test "$1" = -cf; then ! grep -q INVALID "$2"
+           else ! grep -qs COMBINED {self.root}/etc/sudoers.d/60-*; fi ;;
   *cloudflared) test "$4 $5" = 'ingress validate' && ! grep -q INVALID "$3" ;;
   *systemctl) test "$1" = add-wants || exit 1
               mkdir -p {self.root}/etc/systemd/system/rescue.target.wants
@@ -86,11 +105,11 @@ esac
 """)
             path.chmod(0o755)
 
-    def play(self, host, *args, failure=None, identity=None):
+    def play(self, host, *args, failure=None, identity=None, play="hosts/configure"):
         (self.repo / "identity").write_text((identity or host) + "\n" +
                                             ("alpine\nopenrc\n" if host == "two" else "opensuse-leap\nsystemd\n"))
         proc = subprocess.run(
-            ["ansible-playbook", "playbooks/hosts/configure.yml", "--limit", host,
+            ["ansible-playbook", f"playbooks/{play}.yml", "--limit", host,
              "-e", '{"ansible_connection":"local","ansible_become":false}', *args],
             env=dict(os.environ, PATH=f"{self.root}/usr/bin:{self.root}/usr/sbin:" + os.environ["PATH"],
                      ANSIBLE_CONFIG=str(self.controller / "ansible.cfg")),
@@ -107,14 +126,26 @@ esac
         for src in (REPO / "hosts" / host / folder).iterdir():
             fields = dict(re.findall(r"^# infra-(\w+):\s*(.*)$", src.read_text(), re.M))
             dest = self.root / fields["path"].lstrip("/") / fields["name"]
-            if src.name.startswith(("backup-", "restore-", "rsyncd-", "sudoers-backup",
-                                    "sudoers-restore", "snapper-", "zero-known-", "crypttab")):
+            if src.name == "crypttab":
                 self.assertFalse(dest.exists(), dest)
                 continue
             self.assertEqual(dest.read_bytes(), src.read_bytes(), dest)
             if src.name != "extraconfig.txt":
                 self.assertEqual(dest.stat().st_mode & 0o7777, int(fields["mode"], 8), dest)
         self.assertFalse((self.root / "etc/fstab").exists())
+        self.assertFalse((self.root / "media").exists())
+        self.assertFalse((self.root / "var/lib/backup-alert").exists())
+        if host in ("zero", "three"):
+            for user in (["backup"] if host == "zero" else ["backup", "restore"]):
+                home = self.root / "home" / user
+                for path in (home, home / ".ssh"):
+                    self.assertEqual(path.stat().st_mode & 0o7777, 0o755)
+            wants = self.root / "etc/systemd/system/timers.target.wants"
+            if host == "zero":
+                timer = wants / "snapper-immich.timer"
+                self.assertEqual(timer.readlink(), wants.parent / timer.name)
+            else:
+                self.assertFalse(wants.exists())
         self.assertNotRegex(self.log.read_text(), r"systemctl .*(start|reload|stop)")
 
     def test_one(self):
@@ -134,6 +165,7 @@ esac
         self.assertFalse(list((self.root / "root").iterdir()))
         self.assertNotIn(marker, self.play("zero", "--diff", "-vvv"))
         self.verify("zero")
+        self.assertIn("changed=0", self.play("zero"))
         backup, = (self.root / "root").glob("infra-recovery-*/wired.nmconnection")
         self.assertEqual(backup.read_text(), local)
         self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
@@ -156,10 +188,17 @@ esac
         self.assertFalse((self.root / "etc/init.d").exists())
 
     def test_three(self):
+        key = self.root / "home/backup/.ssh/zero-pull"
+        key.parent.mkdir(parents=True)
+        key.write_text("local identity placeholder")
+        key.chmod(0o600)
         self.play("three", "--check", "--diff")
         self.assertFalse(any(p.is_file() for p in (self.root / "etc").rglob("*")))
         self.play("three")
         self.verify("three")
+        self.assertIn("changed=0", self.play("three"))
+        self.assertEqual(key.read_text(), "local identity placeholder")
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
         (self.repo / "unmounted").touch()
         self.play("three", "--check", failure="findmnt")
 
@@ -184,6 +223,91 @@ esac
         self.assertEqual(backup.stat().st_mode & 0o777, 0o700)
         self.assertEqual(backup.parent.stat().st_mode & 0o777, 0o700)
         self.assertEqual(list(init.parent.iterdir()), [init])
+
+    def test_backup_refusals(self):
+        for marker, reason in (("wrong-shell", "Review the installed backup identity"),
+                               ("unlocked", "Review password lock"),
+                               ("extra-group", "Review password lock")):
+            flag = self.repo / marker
+            flag.touch()
+            self.play("three", failure=reason)
+            flag.unlink()
+        self.assertFalse((self.root / "home").exists())
+        home = self.root / "home/restore"
+        home.mkdir(parents=True)
+        ssh = home / ".ssh"
+        ssh.symlink_to(self.repo)
+        for args in [("--check",), ()]:
+            self.play("three", *args, failure="Unsafe backup parent")
+        self.assertFalse((self.repo / "authorized_keys").exists())
+        ssh.unlink()
+        home.chmod(0o775)
+        self.play("three", failure="Unsafe backup parent")
+        home.chmod(0o755)
+        (self.root / "rsyncd-munged").symlink_to(self.repo / "absent")
+        self.play("three", failure="rsyncd-munged to be absent")
+        self.assertFalse((self.root / "etc/rsyncd-restore.conf").exists())
+
+    def test_backup_sudo(self):
+        source = self.controller / "roles/backup/files/sender/sudoers-backup"
+        original = source.read_text()
+        source.write_text(original + "INVALID\n")
+        self.play("zero", failure="sudoers preflight failed")
+        self.assertFalse((self.root / "home").exists())
+        source.write_text(original + "COMBINED\n")
+        dest = self.root / "etc/sudoers.d/60-backup"
+        dest.write_text("prior\n")
+        dest.chmod(0o440)
+        self.play("zero", failure="verified rollback")
+        self.assertEqual(dest.read_text(), "prior\n")
+        self.assertEqual(dest.stat().st_mode & 0o777, 0o440)
+        self.assertFalse((self.root / "home/backup/.ssh/authorized_keys").exists())
+
+    def test_restore_selection(self):
+        play = "storage/create-restore-key"
+        path = self.controller / f"playbooks/{play}.yml"
+        path.write_text(path.read_text().replace("/root", str(self.root / "root"))
+                        .replace("stat.uid == 0", f"stat.uid == {os.getuid()}")
+                        .replace("owner: root", f'owner: "{os.getuid()}"')
+                        .replace("group: root", f'group: "{os.getgid()}"')
+                        .replace("stat -c 'mode=%U %a'", "stat -c 'mode=root %a'")
+                        .replace("/etc/ssh/ssh_host_ed25519_key.pub", str(self.root / "host.pub"))
+                        .replace("/usr/bin/tailscale", str(self.root / "usr/bin/tailscale")))
+        binary = self.root / "usr/bin/tailscale"
+        binary.write_text("""#!/bin/sh
+case $1 in
+  status) echo '{"BackendState":"Running"}' ;;
+  ip) echo 100.64.0.1 ;;
+esac
+""")
+        binary.chmod(0o755)
+        (self.repo / "hosts/zero/leap/MOVED").unlink()
+        for host in ("one", "two", "three"):
+            self.play(host, "--check", play=play, failure="Only the backup sender")
+        self.assertIn("DRY RUN: the key does not exist", self.play("zero", "--check", play=play))
+        self.assertFalse((self.root / "root/.ssh").exists())
+        (self.root / "root/.ssh").symlink_to(self.repo)
+        self.play("zero", "--check", play=play, failure="Unsafe backup parent")
+        (self.root / "root/.ssh").unlink()
+        key = self.root / "root/.ssh/restore"
+        key.parent.mkdir(mode=0o700)
+        key.touch(mode=0o600)
+        self.play("zero", "--check", play=play, failure="Review the installed restore key pair")
+        key.with_suffix(".pub").write_text("ssh-ed25519 fixture zero restore\n")
+        (self.root / "host.pub").write_text("ssh-ed25519 fixture-host\n")
+        stub = self.root / "usr/bin/ssh-keygen"
+        stub.write_text("""#!/bin/sh
+case $1 in
+  -y) echo ssh-ed25519 fixture ;;
+  -lf) echo 256 fixture-fingerprint ;;
+  *) exit 1 ;;
+esac
+""")
+        stub.chmod(0o755)
+        output = self.play("zero", "--check", play=play)
+        self.assertIn("Already there, not touched", output)
+        self.assertIn("fixture-host", output)
+        self.assertIn("changed=0", output)
 
     def test_refusals(self):
         self.play("two", failure="Unexpected host identity", identity="one")
@@ -240,6 +364,139 @@ esac
         source.write_bytes(original)
         self.play("two")
         self.assertEqual(os.getxattr(dest, "user.fixture"), b"system_u:object_r:fixture_t:s0\0")
+
+
+class Backup(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.files = REPO / "ansible/roles/backup/files"
+        self.receiver = self.files / "receiver"
+
+    def test_units(self):
+        def unit(path):
+            config = configparser.ConfigParser(interpolation=None)
+            # Shell continuations belong to ExecStart.
+            config.read_string(path.read_text().replace("\\\n", ""))
+            return config
+
+        sender = unit(self.files / "sender/snapper-immich.service")
+        self.assertEqual(sender["Unit"]["ConditionPathIsMountPoint"], "/media/immich")
+        wants = unit(self.receiver / "backup-mount.conf")["Unit"]["Wants"]
+        self.assertEqual(wants.split(), ["docker.service", "backup-pull.timer", "backup-scrub.timer"])
+        for name in ["backup-pull.timer", "backup-scrub.timer"]:
+            timer = unit(self.receiver / name)
+            self.assertNotIn("Install", timer)
+            self.assertEqual(timer["Unit"]["PartOf"], "media-backup.mount")
+            self.assertTrue(timer["Timer"].getboolean("Persistent"))
+        for name in ["backup-pull.service", "backup-snapshot.service", "backup-scrub.service", "docker-backup.conf"]:
+            policy = unit(self.receiver / name)["Unit"]
+            self.assertEqual(policy["ConditionPathIsMountPoint"], "/media/backup")
+            self.assertEqual(policy["PartOf"], "media-backup.mount")
+            for key in ("Wants", "Requires", "RequiresMountsFor", "BindsTo"):
+                self.assertNotIn(key, policy)
+        pull = unit(self.receiver / "backup-pull.service")
+        self.assertEqual(pull["Service"]["User"], "backup")
+        self.assertTrue(pull["Service"].getboolean("NoNewPrivileges"))
+        self.assertEqual(pull["Unit"]["OnSuccess"], "backup-snapshot.service")
+
+    def test_restricted_commands(self):
+        def active(path):
+            return [line for line in path.read_text().splitlines() if line and not line.startswith("#")]
+
+        for side, user, address in [("sender", "backup", "100.101.45.78"), ("receiver", "restore", "100.121.158.58")]:
+            folder = self.files / side
+            key, = active(folder / f"{user}-authorized-keys")
+            command = (f"/usr/bin/setpriv --reuid={user} --regid={user} --init-groups "
+                       "--inh-caps=+dac_read_search --ambient-caps=+dac_read_search "
+                       "--bounding-set=-all,+dac_read_search --no-new-privs "
+                       f"/usr/bin/rsync --server --daemon --config=/etc/rsyncd-{user}.conf .")
+            self.assertTrue(key.startswith(f'restrict,from="{address}",command="sudo -n {command}" ssh-ed25519 '))
+            sudo, = active(folder / f"sudoers-{user}")
+            self.assertEqual(sudo.replace("\\", ""), f"{user} ALL=(root) NOPASSWD: {command}")
+        ssh = active(self.receiver / "backup-ssh-config")
+        for option in ("StrictHostKeyChecking yes", "UpdateHostKeys no", "IdentitiesOnly yes", "HostKeyAlias zero"):
+            self.assertIn(option, [line.strip() for line in ssh])
+        host, = active(self.receiver / "zero-known-hosts")
+        self.assertTrue(host.startswith("zero ssh-ed25519 "))
+
+    def test_pull_and_restore(self):
+        # Substitute the SSH transport only. Run both real rsync daemons
+        # unprivileged over pipes, with all data inside the fixture.
+        def script(name, body):
+            path = self.root / name
+            path.write_text("#!/bin/sh\n" + body)
+            path.chmod(0o755)
+
+        source = self.root / "snapshots/42/snapshot"
+        source.mkdir(parents=True)
+        (source.parent / "info.xml").touch()
+        (source / "photo").write_text("original")
+        (source / "link").symlink_to("photo")
+        dest = self.root / "array/immich"
+        (dest / "current/.snapshots").mkdir(parents=True)
+        history = dest / "current/.snapshots/previous"
+        history.write_text("retained")
+        (dest / "state").mkdir()
+        state = dest / "state/pulled"
+        state.write_text("prior")
+        for folder, name, path, new in [
+            ("sender", "backup", "/media/immich/.snapshots", source.parent.parent),
+            ("receiver", "restore", "/media/backup/immich", dest),
+        ]:
+            text = (self.files / folder / f"rsyncd-{name}.conf").read_text()
+            self.assertIn("path = " + path, text)
+            (self.root / name).write_text(text.replace(path, str(new)))
+        script("id", "echo backup")
+        script("mountpoint", 'test "$2" = "$PWD/array" && test -f mounted')
+        script("ssh", """case "$*" in
+  *backup*zero*) conf=backup ;;
+  *restore*three*) conf=restore ;;
+  *) exit 1 ;;
+esac
+exec rsync --server --daemon --config="$PWD/$conf" .
+""")
+        pull = (self.receiver / "backup-pull").read_text()
+        script("pull", pull.replace("/media/backup", str(self.root / "array")))
+
+        def run(*args):
+            return subprocess.run(args, cwd=self.root, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  timeout=15, env=dict(os.environ, PATH=str(self.root) + ":" + os.environ["PATH"]))
+        locked = run("./pull")
+        self.assertNotEqual(locked.returncode, 0)
+        self.assertIn("array is locked", locked.stdout)
+        self.assertEqual(state.read_text(), "prior")
+        (self.root / "mounted").touch()
+        result = run("./pull")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertTrue(state.read_text().startswith("42 "))
+        self.assertEqual(history.read_text(), "retained")
+        self.assertFalse((dest / "current/link").is_symlink())
+        remote = "restore@three::immich/current/"
+        restored = run("rsync", "-a", "-e", "ssh", remote, "restored/")
+        self.assertEqual(restored.returncode, 0, restored.stdout)
+        self.assertEqual((self.root / "restored/photo").read_text(), "original")
+        self.assertEqual((self.root / "restored/link").readlink(), Path("photo"))
+        for args, reason in [(("restored/photo", remote), "read only"),
+                             (("-L", remote, "restored/"), "refuse --copy-links"),
+                             (("restore@three::samba/", "restored/"), "Unknown module")]:
+            refused = run("rsync", "-a", "-e", "ssh", *args)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn(reason, refused.stdout)
+
+        # A failed transfer must not leave a success marker for the
+        # root snapshot unit, even if a previous pull succeeded.
+        script("rsync", """case "$1" in
+  --list-only) echo '-rw-r--r-- 1 2026/12/27 00:00:00 43/info.xml' ;;
+  *) exit 24 ;;
+esac
+""")
+        failed = run("./pull")
+        self.assertEqual(failed.returncode, 24, failed.stdout)
+        self.assertIn("files vanished", failed.stdout)
+        self.assertFalse(state.exists())
+        self.assertEqual(history.read_text(), "retained")
 
 
 if __name__ == "__main__":

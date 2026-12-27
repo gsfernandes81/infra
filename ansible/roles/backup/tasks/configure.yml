@@ -1,0 +1,123 @@
+---
+- name: Verify placement before installing host-specific privileges
+  ansible.builtin.assert:
+    that:
+      - "'leap' in group_names"
+      - (inventory_hostname, backup_side) in [('zero', 'sender'), ('three', 'receiver')]
+    quiet: true
+
+- name: Read installed system accounts
+  ansible.builtin.getent:
+    database: "{{ item }}"
+  loop: [passwd, group]
+
+- name: Check backup identities without changing login access
+  ansible.builtin.include_tasks: account.yml
+  loop: "{{ backup_accounts[backup_side] }}"
+  loop_control:
+    loop_var: account
+
+- name: Check privileged paths from the top down
+  ansible.builtin.include_tasks: directory.yml
+  loop: "{{ backup_common_dirs + backup_homes + (backup_receiver_dirs if backup_side == 'receiver' else [backup_wants]) }}"
+  loop_control:
+    loop_var: directory
+
+- name: Check the restore daemon's symlink prefix
+  when: backup_side == 'receiver'
+  block:
+    - ansible.builtin.stat:
+        path: /rsyncd-munged
+        follow: false
+        get_checksum: false
+        get_mime: false
+      register: backup_munged
+    - ansible.builtin.assert:
+        that: not backup_munged.stat.exists
+        fail_msg: Restore requires /rsyncd-munged to be absent
+        quiet: true
+
+- name: Preserve existing timer links and refuse conflicting boot policy
+  when: backup_side == 'sender'
+  block:
+    - ansible.builtin.stat:
+        path: "{{ backup_wants }}/snapper-immich.timer"
+        follow: false
+        get_checksum: false
+        get_mime: false
+      register: backup_timer
+    - ansible.builtin.assert:
+        that: >-
+          not backup_timer.stat.exists or
+          (backup_timer.stat.islnk and backup_timer.stat.lnk_source == backup_unit_dir ~ '/snapper-immich.timer')
+        fail_msg: Review the existing snapper-immich.timer boot link
+        quiet: true
+
+- name: Validate the restricted sudo rule before writing backup files
+  guarded_file:
+    dest: "/etc/sudoers.d/60-{{ backup_login }}"
+    content: "{{ lookup('file', backup_side ~ '/sudoers-' ~ backup_login, rstrip=false) }}"
+    mode: "0440"
+    validator: sudoers
+  check_mode: true
+  register: backup_preview
+  changed_when: ansible_check_mode and backup_preview.changed
+  diff: "{{ ansible_check_mode and ansible_diff_mode }}"
+
+- name: Keep homes and SSH directories root-owned without changing private identities
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    follow: false
+    owner: root
+    group: root
+    mode: "0755"
+    setype: _default
+  loop: "{{ backup_homes }}"
+
+- name: Install backup policy and mount dependencies
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../_shared/_install-policy.yml"
+  vars:
+    policy_content: "{{ lookup('file', role_path ~ '/files/' ~ backup_side ~ '/' ~ item.src, rstrip=false) }}"
+    policy_dest: "{{ item.dest }}"
+    policy_mode: "{{ item.mode | default('0644') }}"
+  loop: "{{ backup_policy[backup_side] }}"
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Install and verify the restricted sudo rule
+  guarded_file:
+    dest: "/etc/sudoers.d/60-{{ backup_login }}"
+    content: "{{ lookup('file', backup_side ~ '/sudoers-' ~ backup_login, rstrip=false) }}"
+    mode: "0440"
+    validator: sudoers
+  register: backup_sudo
+  when: not ansible_check_mode
+
+- name: Report the sudo recovery copy
+  ansible.builtin.debug:
+    var: backup_sudo.backup_file
+  when: backup_sudo.backup_file is defined
+
+- name: Install only the restricted public key for this host
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../_shared/_install-policy.yml"
+  vars:
+    policy_content: "{{ lookup('file', role_path ~ '/files/' ~ backup_side ~ '/' ~ backup_login ~ '-authorized-keys', rstrip=false) }}"
+    policy_dest: "/home/{{ backup_login }}/.ssh/authorized_keys"
+    policy_mode: "0644"
+
+# systemctl enable can reload the manager. Three's timers are wanted
+# exclusively by media-backup.mount and have no boot links.
+- name: Enable hourly snapshots at boot on the sender
+  when: backup_side == 'sender' and not backup_timer.stat.exists
+  block:
+    - ansible.builtin.file:
+        path: "{{ backup_wants }}"
+        state: directory
+        follow: false
+    - ansible.builtin.file:
+        src: "{{ backup_unit_dir }}/snapper-immich.timer"
+        dest: "{{ backup_wants }}/snapper-immich.timer"
+        state: link
+        force: "{{ ansible_check_mode }}"
+        follow: false

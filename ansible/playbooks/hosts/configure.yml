@@ -48,6 +48,7 @@
 
   roles:
     - host_access
+    - backup
     - role: host_network
       when: "'leap' in group_names"
     - role: leap_system

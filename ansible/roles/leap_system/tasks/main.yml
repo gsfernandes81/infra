@@ -19,7 +19,7 @@
     policy_content: "{{ lookup('file', control_checkout ~ '/' ~ host_system_dir ~ '/' ~ item.src, rstrip=false) }}"
     policy_dest: "{{ item.dest }}"
     policy_mode: "{{ item.mode | default('0644') }}"
-  loop: "{{ leap_policy + (argon_files if leap_argon_fan | default(false) else []) }}"
+  loop: "{{ leap_policy + (leap_docker_files if leap_docker_dropin is defined else []) + (argon_files if leap_argon_fan | default(false) else []) }}"
   loop_control:
     label: "{{ item.dest }}"
 

@@ -10,8 +10,9 @@ leap_policy:
     dest: /etc/systemd/zram-generator.conf
   - src: cloudflared.service
     dest: /etc/systemd/system/cloudflared.service
+leap_docker_files:
   - src: "{{ leap_docker_dropin }}"
-    dest: "/etc/systemd/system/docker.service.d/{{ 'infra-backup.conf' if leap_docker_dropin == 'docker-backup.conf' else 'infra-mounts.conf' }}"
+    dest: /etc/systemd/system/docker.service.d/infra-mounts.conf
 argon_files:
   - src: i2c-dev.conf
     dest: /etc/modules-load.d/i2c-dev.conf

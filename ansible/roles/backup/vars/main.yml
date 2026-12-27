@@ -1,0 +1,71 @@
+---
+backup_accounts:
+  sender:
+    - name: backup
+      shell: /bin/bash
+      comment: serves zero's snapshots to three
+      home: /home/backup
+  receiver:
+    - name: backup
+      shell: /usr/sbin/nologin
+      comment: pulls zero's backup
+      home: /home/backup
+    - name: restore
+      shell: /bin/bash
+      comment: zero's read-only restores
+      home: /home/restore
+
+backup_login: "{{ 'backup' if backup_side == 'sender' else 'restore' }}"
+backup_homes: "{{ backup_accounts[backup_side] | map(attribute='home') | product(['', '/.ssh']) | map('join') | list }}"
+backup_unit_dir: /etc/systemd/system
+backup_wants: "{{ backup_unit_dir }}/timers.target.wants"
+backup_common_dirs:
+  - /home
+  - /etc
+  - /etc/snapper
+  - /etc/snapper/configs
+  - /etc/systemd
+  - "{{ backup_unit_dir }}"
+backup_receiver_dirs:
+  - /usr
+  - /usr/local
+  - /usr/local/bin
+  - "{{ backup_unit_dir }}/docker.service.d"
+  - "{{ backup_unit_dir }}/media-backup.mount.d"
+
+backup_policy:
+  sender:
+    - src: rsyncd-backup.conf
+      dest: /etc/rsyncd-backup.conf
+    - src: snapper-config-immich
+      dest: /etc/snapper/configs/immich
+    - src: snapper-immich.service
+      dest: "{{ backup_unit_dir }}/snapper-immich.service"
+    - src: snapper-immich.timer
+      dest: "{{ backup_unit_dir }}/snapper-immich.timer"
+  receiver:
+    - src: rsyncd-restore.conf
+      dest: /etc/rsyncd-restore.conf
+    - src: zero-known-hosts
+      dest: /home/backup/.ssh/known_hosts
+    - src: backup-ssh-config
+      dest: /home/backup/.ssh/config
+    - src: snapper-config-received-immich
+      dest: /etc/snapper/configs/received-immich
+    - src: backup-pull
+      dest: /usr/local/bin/backup-pull
+      mode: "0755"
+    - src: backup-pull.service
+      dest: "{{ backup_unit_dir }}/backup-pull.service"
+    - src: backup-snapshot.service
+      dest: "{{ backup_unit_dir }}/backup-snapshot.service"
+    - src: backup-pull.timer
+      dest: "{{ backup_unit_dir }}/backup-pull.timer"
+    - src: backup-scrub.service
+      dest: "{{ backup_unit_dir }}/backup-scrub.service"
+    - src: backup-scrub.timer
+      dest: "{{ backup_unit_dir }}/backup-scrub.timer"
+    - src: docker-backup.conf
+      dest: "{{ backup_unit_dir }}/docker.service.d/infra-backup.conf"
+    - src: backup-mount.conf
+      dest: "{{ backup_unit_dir }}/media-backup.mount.d/infra-wants.conf"

@@ -1,7 +1,7 @@
 ---
 # Run after joining the tailnet with --limit zero -K. Never replace an existing key: three
 # must authorise its public half before restores can work. Verify the printed fingerprints
-# before updating restore-authorized-keys and zero-known-hosts under hosts/three/leap/system/.
+# before updating restore-authorized-keys and zero-known-hosts under ansible/roles/backup/files/receiver/.
 # The private key stays on zero. Remove a legacy mirror-backup key only after revoking it on
 # three.
 
@@ -21,30 +21,16 @@
   vars:
     key: /root/.ssh/restore
     host_key: /etc/ssh/ssh_host_ed25519_key.pub
-    # Match bin/_infra.py: leap/MOVED selects the Leap paths for system files and Tailscale.
-    bk_host_dir: "{{ control_checkout }}/hosts/{{ inventory_hostname }}"
-    bk_conf: >-
-      hosts/{{ inventory_hostname }}/{{ 'leap/system' if (bk_host_dir ~ '/leap/MOVED') is file
-      else 'system' }}/rsyncd-backup.conf
-    tailscale_bin: >-
-      {{ '/usr/bin/tailscale' if (bk_host_dir ~ '/leap/MOVED') is file
-      else '/usr/local/bin/tailscale' }}
+    tailscale_bin: /usr/bin/tailscale
 
   tasks:
-    - name: Read whether three pulls this host's snapshots
-      ansible.builtin.stat:
-        path: "{{ control_checkout }}/{{ bk_conf }}"
-      register: bk_tracked
-      delegate_to: localhost
-
-    - name: Check three pulls {{ inventory_hostname }}'s snapshots
+    - name: Require the installed Leap sender
       ansible.builtin.assert:
-        that: bk_tracked.stat.exists
-        fail_msg: >-
-          {{ bk_conf }} is not in this checkout,
-          so three pulls no backup from {{ inventory_hostname }} and it needs no restore key.
-          Nothing has been made.
-        success_msg: tracked
+        that:
+          - inventory_hostname == 'zero'
+          - "'leap' in group_names"
+          - backup_side | default('') == 'sender'
+        fail_msg: Only the backup sender needs a restore key. Nothing has been made.
 
     - name: Read whether {{ inventory_hostname }} is on the tailnet
       ansible.builtin.command: "{{ tailscale_bin }} status --json"
@@ -66,10 +52,46 @@
           Join it to the tailnet first. Nothing has been made.
         success_msg: on the tailnet
 
+    - name: Require safe parents before creating an identity
+      ansible.builtin.include_role:
+        name: backup
+        tasks_from: directory
+        apply:
+          become: true
+      loop: [/root, /root/.ssh]
+      loop_control:
+        loop_var: directory
+
+    - name: Inspect identity paths without reading key material
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      loop: ["{{ key }}", "{{ key }}.pub"]
+      register: bk_pair
+      become: true
+
+    - name: Refuse links, partial pairs or unsafe identity files
+      ansible.builtin.assert:
+        that:
+          - bk_pair.results[0].stat.exists == bk_pair.results[1].stat.exists
+          - >-
+            not item.stat.exists or
+            (item.stat.isreg and item.stat.nlink == 1 and item.stat.uid == 0 and
+             not item.stat.wgrp and not item.stat.woth)
+        fail_msg: Review the installed restore key pair before continuing
+        quiet: true
+      loop: "{{ bk_pair.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
     - name: Create /root/.ssh, root's alone
       ansible.builtin.file:
         path: /root/.ssh
         state: directory
+        follow: false
         owner: root
         group: root
         mode: "0700"
@@ -90,12 +112,13 @@
         set -e
         stat -c 'mode=%U %a' {{ key }}
         printf 'derived=%s\n' "$(ssh-keygen -y -f {{ key }} | cut -d' ' -f1,2)"
-        printf 'pub=%s\n' "$(cat {{ key }}.pub)"
+        printf 'pub=%s\n' "$(awk 'NR == 1 && $1 == "ssh-ed25519" {print}' {{ key }}.pub)"
         printf 'fp=%s\n' "$(ssh-keygen -lf {{ key }}.pub | cut -d' ' -f2)"
-        printf 'host=%s\n' "$(cut -d' ' -f1,2 {{ host_key }})"
+        printf 'host=%s\n' "$(awk 'NR == 1 && $1 == "ssh-ed25519" {print $1, $2}' {{ host_key }})"
         printf 'hostfp=%s\n' "$(ssh-keygen -lf {{ host_key }} | cut -d' ' -f2)"
       register: bk_read
       changed_when: false
+      check_mode: false
       when: not ansible_check_mode or not bk_made is changed
       become: true
 
@@ -118,10 +141,10 @@
              if ansible_check_mode and bk_made is changed else
              [('Made ' if bk_made is changed else 'Already there, not touched: ') ~ key ~ '.',
               'Send the infra agent these three. The key and the address are for'
-                ~ ' hosts/three/leap/system/restore-authorized-keys:',
+                ~ ' ansible/roles/backup/files/receiver/restore-authorized-keys:',
               'key:     ' ~ bk.pub | default('?'),
               'address: ' ~ bk_addr,
-              'The host key is for hosts/three/leap/system/zero-known-hosts:',
+              'The host key is for ansible/roles/backup/files/receiver/zero-known-hosts:',
               'host key: ' ~ bk.host | default('?'),
               'fingerprints: ' ~ bk.fp | default('?') ~ ' for the key, ' ~ bk.hostfp | default('?')
                 ~ ' for the host key, for the infra agent to check each against, since a long'

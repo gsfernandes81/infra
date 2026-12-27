@@ -128,8 +128,8 @@ if [ -z "$bench" ]; then
 		# only means there is more to remake afterwards, printed at the end.
 		[ "$this" != "$host" ] || die "this is $host itself; leave out --new"
 	fi
-	if grep -rl 'FILL-FROM-' "$hostdir" >/dev/null 2>&1; then
-		die "a placeholder is left in: $(grep -rl 'FILL-FROM-' "$hostdir" | tr '\n' ' ')"
+	if grep -rl 'FILL-FROM-' "$hostdir" "$hostdir"/system/* >/dev/null 2>&1; then
+		die "a placeholder is left in: $(grep -rl 'FILL-FROM-' "$hostdir" "$hostdir"/system/* | tr '\n' ' ')"
 	fi
 fi
 
@@ -327,7 +327,7 @@ if [ -n "$card" ]; then
 	if [ -n "$bench" ]; then
 		payload=$(kib "$repo/leap/bench" /home/gavin/.ssh/authorized_keys)
 	else
-		payload=$(kib "$repo/leap/firstboot.sh" "$hostdir/combustion" "$hostdir/system" "$repo/hosts/shared/leap" \
+		payload=$(kib "$repo/leap/firstboot.sh" "$hostdir/combustion" "$hostdir/system" "$repo/hosts/shared/leap" "$repo/ansible/roles/backup/files" \
 			/home/gavin/.ssh/authorized_keys /etc/ssh)
 		if [ -z "$new" ]; then
 			for d in /home/gavin/.*-secrets /var/lib/tailscale/tailscaled.state \

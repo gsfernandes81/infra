@@ -123,7 +123,7 @@ variables, logs and shared transcripts.
 | --- | --- |
 | [Sync checkout](playbooks/hosts/sync.yml) | `--limit one` or **the whole fleet** if omitted. Fast-forwards clean `main` to the controller's commit. `--check` only verifies. |
 | [Generate inventory](playbooks/hosts/inventory.yml) | `-K`. Requires `community.general` from [requirements.yml](requirements.yml) on the controller. Reads the fleet and writes a local report. A full run commits changes and asks before pushing. `-e commit=false` writes only. A limited or incomplete run can overwrite the local report with a partial one. |
-| [Configure an installed host](playbooks/hosts/configure.yml) | Requires one literal `--limit` and privilege escalation. Applies controller files, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes backup, storage tables, credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
+| [Configure an installed host](playbooks/hosts/configure.yml) | Requires one literal `--limit` and privilege escalation. Applies controller files, backup policy, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes storage tables, credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
 | [Install system files](playbooks/hosts/install-system-files.yml) | Legacy setup path. `--limit three -K` or **the whole fleet** if unlimited. Narrow with `-e only=cloudflared` (full filename regex). Preview with `--check --diff`. Syncs before file preflight; installs after all selected hosts pass. Leaves restarts to you when run alone. |
 | [Set up Leap](playbooks/hosts/setup-leap.yml) | `--limit one -K`. Provisioning: packages, checkout, system files and services. May reboot; changes can precede the reboot prompt. Preview assumes an already configured host. |
 | [Update Leap](playbooks/hosts/update-leap.yml) | `--limit one -K`. Asks before updating packages and pinned tools and rebooting. Expect downtime and interrupted sessions. |
@@ -155,6 +155,19 @@ Ordinary `copy` changes and interrupted runs require manual recovery. Verify
 affected files and metadata from independent access before resuming.
 
 ### Access, provisioning and backup
+
+Inventory selects zero as sender and three as receiver. The [backup role](roles/backup)
+owns the restricted public keys, SSH trust, rsync and sudo rules, Snapper settings
+and units. Legacy system-file paths link to the same inputs. Verify fingerprints
+before changing trust. Private keys stay on their original hosts. Notification
+credentials require an explicit operation.
+
+Configuration requires the installed system identities with locked passwords,
+their own groups and matching shells and homes. Stop and reconcile any mismatch
+against the original numeric IDs and data ownership before retrying. The play
+manages root-owned homes and `.ssh` without recursing. It enables zero's hourly
+timer for boot. Three's persistent timers depend on the array mount. Configuration
+does not unlock the arrays, populate data directories, take snapshots or run a pull.
 
 Cloudflare plays use the controller's private token file. Review
 [the account and file settings](group_vars/all.yml) before first use.

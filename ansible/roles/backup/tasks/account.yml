@@ -1,0 +1,38 @@
+---
+# Recreating a deleted account can assign a different UID while the array
+# holding its files is locked. Leave provisioning to setup.
+- name: Require the installed account and its own primary group
+  ansible.builtin.assert:
+    that:
+      - account.name in ansible_facts.getent_passwd
+      - account.name in ansible_facts.getent_group
+      - 0 < entry[1] | int < 1000
+      - 0 < entry[2] | int < 1000
+      - entry[2] == ansible_facts.getent_group[account.name][1]
+      - entry[4:] == [account.home, account.shell]
+    fail_msg: "Review the installed {{ account.name }} identity, group, home and shell"
+    quiet: true
+  vars:
+    entry: "{{ ansible_facts.getent_passwd[account.name] }}"
+
+- name: Read password lock status for {{ account.name }}
+  ansible.builtin.command:
+    argv: [passwd, -S, "{{ account.name }}"]
+  check_mode: false
+  changed_when: false
+  register: backup_password_state
+
+- name: Read group memberships for {{ account.name }}
+  ansible.builtin.command:
+    argv: [id, -G, "{{ account.name }}"]
+  check_mode: false
+  changed_when: false
+  register: backup_groups
+
+- name: Require locked password and no extra groups
+  ansible.builtin.assert:
+    that:
+      - backup_password_state.stdout.split()[1] in ['L', 'LK']
+      - backup_groups.stdout.split() == [ansible_facts.getent_passwd[account.name][2]]
+    fail_msg: "Review password lock and group memberships for {{ account.name }}"
+    quiet: true

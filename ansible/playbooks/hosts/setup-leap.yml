@@ -27,7 +27,10 @@
         that: (control_checkout ~ '/hosts/' ~ inventory_hostname ~ '/leap/MOVED') is file
         fail_msg: "Missing hosts/{{ inventory_hostname }}/leap/MOVED."
 
+  vars_files:
+    - ../../roles/backup/vars/main.yml
   vars:
+    leap_system_users: "{{ backup_accounts[backup_side] if backup_side is defined else [] }}"
     # The one list, read as hosts/update-leap.yml reads it.
     packages_file: "{{ control_checkout }}/leap/packages"
     declared_packages: >-
@@ -55,7 +58,7 @@
         name: host_checkout
         tasks_from: review
       vars:
-        host_checkout_paths: [hosts/, leap/]
+        host_checkout_paths: [hosts/, leap/, ansible/roles/backup/]
         host_checkout_untouched: Nothing was set up.
 
     # A fact, so the finishing play below reads the same lines. Both come from this

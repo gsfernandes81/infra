@@ -94,6 +94,14 @@ fi
         self.play("--limit", "alpha")
         self.assertEqual((self.root / "alpha.installed").read_text(), "a\nb\n")
 
+    def test_dirty_backup_sources(self):
+        for checkout in (self.control, self.beta):
+            path = checkout / "ansible/roles/backup/files/receiver/backup-pull"
+            path.parent.mkdir(parents=True)
+            path.touch()
+            self.play(failure="?? ansible/roles/backup/files/")
+            path.unlink()
+
     def test_unreachable(self):
         # OpenSSH reports connection failure as 255; 1 means a remote command failed.
         ssh = self.root / "ssh"

@@ -1,19 +1,8 @@
 ---
 leap_wired_dhcp: true
 leap_argon_fan: true
-leap_docker_dropin: docker-backup.conf
 
-# ── for hosts/setup-leap.yml, only where three differs (group_vars/leap.yml) ─
-# zero's backup users; their shells and root-owned homes.
-leap_system_users:
-  - name: backup
-    shell: /usr/sbin/nologin
-    comment: pulls zero's backup
-    home: /home/backup
-  - name: restore
-    shell: /bin/bash
-    comment: zero's read-only restores
-    home: /home/restore
+backup_side: receiver
 
 # The Argon EON's fan, from the CPU's temperature. Without the I2C bus extraconfig.txt turns
 # on at the next power-on, it waits and retries, running rather than failed.
