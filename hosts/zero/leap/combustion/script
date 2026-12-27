@@ -70,7 +70,7 @@ say "done; $host boots into its configured snapshot next"
 #   devices; Alpine's bcache-register is not carried.
 # - The array's mountpoints, /media/immich and /media/syncthing, exist only if a snapshot
 #   makes them, and while nothing is mounted there the read-only root refuses every write.
-#   Then fstab.append's entries, each appended only if that exact line is missing.
+#   Setup manages the fstab block and crypttab together.
 # - snapper-immich.timer, zero's own, which takes the hourly snapshot with snapper
 #   --no-dbus, as three's snapshots are taken. Never
 #   `snapper create-config`: .snapshots is already on the array, and its numbering

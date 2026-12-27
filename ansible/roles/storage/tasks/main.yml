@@ -1,0 +1,17 @@
+---
+- name: Validate and install storage tables together
+  storage_tables:
+    fstab: "{{ lookup('ansible.builtin.file', storage_dir ~ '/fstab.append', rstrip=false) }}"
+    crypttab: "{{ lookup('ansible.builtin.file', storage_dir ~ '/system/crypttab', rstrip=false) if storage_crypttab else omit }}"
+    encrypted: "{{ storage_encrypted | default({}) }}"
+  vars:
+    storage_dir: "{{ control_checkout }}/hosts/{{ inventory_hostname }}/leap"
+  become: true
+  register: storage_result
+
+- name: Report storage changes
+  ansible.builtin.debug:
+    msg:
+      tables: "{{ storage_result.tables }}"
+      recovery: "{{ storage_result.backup_file | default('preview') }}"
+  when: storage_result is changed

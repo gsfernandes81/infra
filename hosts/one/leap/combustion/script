@@ -50,5 +50,4 @@ say "done; $host boots into its configured snapshot next"
 # - The data mountpoints (/media/ionic-mysql, torrents, torrents-config, syncthing-config,
 #   calibre/library, calibre/config) exist only if a snapshot makes them, and while nothing
 #   is mounted on one the read-only root refuses every write to it (the mount guard chattr
-#   +i was on Alpine). Then the SSD's entries from fstab.append, after the image's own root
-#   entries, each appended only if that exact line is missing.
+#   +i was on Alpine). Setup manages the SSD's entries in a marked fstab block.

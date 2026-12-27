@@ -4,6 +4,9 @@ on:
     paths:
       - 'ansible/**'
       - 'hosts/**/system/**'
+      - 'hosts/*/leap/fstab.append'
+      - 'sim/test-storage.py'
+      - 'bin/install-system-file'
       - 'hosts/shared/**'
       - 'sim/test-host-configuration.py'
       - 'leap/*-carry'
@@ -49,4 +52,5 @@ jobs:
         with:
           persist-credentials: false
       - run: pipx install ansible-core
+      - run: python3 sim/test-storage.py -v
       - run: python3 sim/test-host-configuration.py -v

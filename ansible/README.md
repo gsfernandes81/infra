@@ -123,7 +123,7 @@ variables, logs and shared transcripts.
 | --- | --- |
 | [Sync checkout](playbooks/hosts/sync.yml) | `--limit one` or **the whole fleet** if omitted. Fast-forwards clean `main` to the controller's commit. `--check` only verifies. |
 | [Generate inventory](playbooks/hosts/inventory.yml) | `-K`. Requires `community.general` from [requirements.yml](requirements.yml) on the controller. Reads the fleet and writes a local report. A full run commits changes and asks before pushing. `-e commit=false` writes only. A limited or incomplete run can overwrite the local report with a partial one. |
-| [Configure an installed host](playbooks/hosts/configure.yml) | Requires one literal `--limit` and privilege escalation. Applies controller files, backup policy, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes storage tables, credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
+| [Configure an installed host](playbooks/hosts/configure.yml) | Requires one literal `--limit` and privilege escalation. Applies controller files, Leap storage tables, backup policy, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
 | [Install system files](playbooks/hosts/install-system-files.yml) | Legacy setup path. `--limit three -K` or **the whole fleet** if unlimited. Narrow with `-e only=cloudflared` (full filename regex). Preview with `--check --diff`. Syncs before file preflight; installs after all selected hosts pass. Leaves restarts to you when run alone. |
 | [Set up Leap](playbooks/hosts/setup-leap.yml) | `--limit one -K`. Provisioning: packages, checkout, system files and services. May reboot; changes can precede the reboot prompt. Preview assumes an already configured host. |
 | [Update Leap](playbooks/hosts/update-leap.yml) | `--limit one -K`. Asks before updating packages and pinned tools and rebooting. Expect downtime and interrupted sessions. |
@@ -153,6 +153,77 @@ mount permissions. On a post-install failure it restores the prior file and
 metadata or removes a newly created file. Earlier changes remain in place.
 Ordinary `copy` changes and interrupted runs require manual recovery. Verify
 affected files and metadata from independent access before resuming.
+
+### Leap storage tables
+
+Before changing disks, adopt the current reviewed entries on each host. Confirm
+independent console access, the selected OS snapshot, no pending update and
+the recovery procedure first. Keep a trusted copy of
+[infra_storage.py](module_utils/infra_storage.py) with the offline recovery
+media. It runs with Python 3.9+ without Ansible or a host checkout.
+
+On the controller in `infra/ansible`, for zero:
+
+```fish
+ansible-playbook playbooks/hosts/configure.yml --limit zero --tags storage --check --diff -K
+ansible-playbook playbooks/hosts/configure.yml --limit zero --tags storage -K
+ansible-playbook playbooks/hosts/configure.yml --limit zero --tags storage --check -K
+```
+
+Review the preview before applying. The final check should show no change.
+The same role runs during Leap setup. The standalone installer excludes both
+tables. Storage changes trigger no unlock, mount, initramfs build or reboot.
+Setup has its own service and package operations; use the commands above for
+storage alone. Keep other editors and maintenance operations out of the window.
+
+Edit `hosts/<host>/leap/fstab.append` as the full set of managed rows. On
+zero and three, also edit `system/crypttab` there as a complete file. Preserve
+the tracked header (root-owned mode 0644); fstab retains stricter read
+permissions where present. Both files use the host's SELinux policy. Keep
+`storage_crypttab: true` and remove retired mappings from that file, even
+when retiring the last mapping. One leaves crypttab alone. For encrypted
+UUIDs, declare the member names in `storage_encrypted` in `host_vars` and
+order the primary mount after every member, using systemd unit escaping
+(`disk-a` becomes `disk\x2da`). All mounts of that UUID need `noauto,nofail`.
+Mappings require `noauto`. Automatic UUID entries must resolve on the host.
+Removing managed rows changes configuration only; data and mounts remain.
+
+Initial adoption accepts exact unmarked entries and an absent, empty or
+identical tracked crypttab. Other image and local fstab lines stay outside
+the block. Inspect conflicts privately and agree on the correct inputs before
+retrying. A digest in the opening marker covers the managed rows and tracked
+crypttab; local changes stop the run. Diffs omit unrelated lines. Leave
+markers intact. The digest detects accidental edits; it cannot establish
+ownership if both markers are removed.
+
+The role locks `/etc` against concurrent storage runs. Before replacing
+files it saves both states, including ownership, modes and extended
+attributes, in `/root/infra-storage.pending` (0700 directory, 0600 file).
+Each replacement is atomic; a crash can leave a mixed pair. Ordinary install
+failures attempt verified rollback. A pending directory blocks another run.
+Keep all copies private, including completed `infra-storage-installed-*`
+and restored `infra-storage-restored-*` directories. Retain until the owner
+has verified the host and approved cleanup.
+
+After interruption, stop maintenance. From recovery media, mount the affected
+snapshot and its matching `/root` at the correct paths below `/mnt/host`.
+Verify those paths and SELinux support before restoring. The inspection
+reports which files match the originals or replacements without printing
+contents. Restore accepts only those states. If either differs or backup
+verification fails, stop and reconcile privately with the owner.
+
+On the rescue machine in the trusted recovery directory containing `infra_storage.py`:
+
+```fish
+sudo python3 -I infra_storage.py inspect --root /mnt/host
+sudo python3 -I infra_storage.py restore --root /mnt/host
+```
+
+For a completed run, add `--backup infra-storage-installed-…` to both
+commands using the directory basename reported during apply. This requires
+the installed pair to be unchanged. Restoration verifies both originals,
+including original absence. Confirm the boot snapshot and storage before
+resuming. Reconcile controller inputs before running configuration again.
 
 ### Access, provisioning and backup
 

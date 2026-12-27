@@ -325,6 +325,8 @@ def main():
             print(f"no tracked files: {system_dir(host)} does not exist", file=sys.stderr)
             return 1
         for p in tracked:
+            if p.name in ("crypttab", "fstab"):
+                continue
             print(p.relative_to(REPO))
         return 0
     if not args.name:
@@ -340,6 +342,8 @@ def main():
         return 1
 
     live = live_path(meta)
+    if live.resolve() in (Path("/etc/crypttab"), Path("/etc/fstab")) or live.name in ("crypttab", "fstab"):
+        ap.error("storage tables require hosts/configure.yml")
     want_mode = int(meta["mode"], 8)
 
     running = host_init_system()

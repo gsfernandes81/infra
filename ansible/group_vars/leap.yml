@@ -66,7 +66,7 @@ leap_restart_on_change:
   rebootmgr.conf: rebootmgr.service
   snapper-immich.timer: snapper-immich.timer
 
-# Applied by the reboot the play asks about: crypttab, and the files of the five units the
+# Applied by the reboot the play asks about: the files of the five units the
 # restart rule leaves to the reboot.
 leap_reboot_on_change:
   - sshd-infra.conf
@@ -76,4 +76,3 @@ leap_reboot_on_change:
   - cloudflared.service
   - docker-mounts.conf
   - docker-backup.conf
-  - crypttab

@@ -1,0 +1,343 @@
+"""Leap storage tables. Also runnable with standalone Python for recovery."""
+
+import argparse
+import base64
+import fcntl
+import hashlib
+import json
+import os
+import re
+import stat
+import tempfile
+import uuid
+from pathlib import Path
+
+BEGIN = "# BEGIN infra storage "
+END = "# END infra storage\n"
+TABLES = ("crypttab", "fstab")
+UNIT = "systemd-cryptsetup@"
+
+
+class Incomplete(ValueError):
+    """A write may have survived; require inspection before proceeding."""
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def entries(text, name):
+    require("\0" not in text and "\r" not in text, f"{name}: invalid characters")
+    for number, line in enumerate(text.split("\n"), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        where = f"{name}:{number}"
+        fields = line.split()
+        require(len(fields) == (6 if name == "fstab" else 4), f"{where}: wrong field count")
+        require("FILL-FROM-" not in line, f"{where}: unresolved placeholder")
+        yield where, fields, line
+
+
+def source_key(source):
+    if source.startswith("/dev/disk/by-uuid/"):
+        source = "UUID=" + source.split("/")[-1]
+    if source.startswith("UUID="):
+        return "uuid=" + source[5:].strip("\"'").lower()
+    return source
+
+
+def mount_key(fields):
+    if fields[2] == "swap":
+        return "swap", source_key(fields[0])
+    target = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[1])
+    require(target.startswith("/") and ".." not in target.split("/"), "fstab: invalid mountpoint")
+    return "mount", str(Path("/" + target.lstrip("/")))
+
+
+def unit(name):
+    require(re.fullmatch(r"[a-zA-Z0-9_+.:~-]+", name), "unsupported mapper name")
+    escaped = "".join(c if (c.isalnum() or c in "_:." and not (i == 0 and c == "."))
+                      else f"\\x{ord(c):02x}" for i, c in enumerate(name))
+    return UNIT + escaped + ".service"
+
+
+def validate(crypt, fstab, known, encrypted):
+    mappings = {}
+    devices = set()
+    crypt_rows = list(entries(crypt, "crypttab"))
+    for where, (name, device, _, options), _ in crypt_rows:
+        require(name not in mappings, f"{where}: duplicate mapper")
+        require(source_key(device) not in devices, f"{where}: duplicate encrypted device")
+        devices.add(source_key(device))
+        mappings[name] = unit(name)
+        opts = options.split(",")
+        require("noauto" in opts and "auto" not in opts, f"{where}: mapping requires noauto")
+    names = {v: k for k, v in mappings.items()}
+
+    def dependencies(where, source, opts):
+        refs = set()
+        for opt in opts:
+            if opt.startswith("x-systemd.after") and "cryptsetup" in opt:
+                key, _, value = opt.partition("=")
+                require(key == "x-systemd.after" and value in names,
+                        f"{where}: invalid or unknown cryptsetup dependency")
+                refs.add(names[value])
+        if source.startswith("/dev/mapper/"):
+            mapper = source[len("/dev/mapper/"):]
+            require(mapper in mappings, f"{where}: unknown mapper")
+            require(not refs or mapper in refs, f"{where}: conflicting mapper dependency")
+            refs.add(mapper)
+        return refs
+
+    edges = {}
+    for where, (name, source, _, options), _ in crypt_rows:
+        edges[name] = dependencies(where, source, options.split(","))
+    while edges:
+        ready = {k for k, v in edges.items() if not v.intersection(edges)}
+        require(ready, "crypttab: cyclic mapper dependency")
+        for name in ready:
+            del edges[name]
+
+    seen = set()
+    sources = {}
+    for where, fields, _ in entries(fstab, "fstab"):
+        key = mount_key(fields)
+        require(key not in seen, f"{where}: duplicate mount or swap source")
+        seen.add(key)
+        source, _, _, options, dump, order = fields
+        require(re.fullmatch("[0-9]+", dump) and re.fullmatch("[0-9]+", order),
+                f"{where}: invalid dump or pass number")
+        opts = set(options.split(","))
+        refs = dependencies(where, source, opts)
+        sources.setdefault(source_key(source), []).append((where, opts, refs))
+
+    required = {source_key(k): set(v) for k, v in encrypted.items()}
+    require(required.keys() <= sources.keys(), "missing encrypted filesystem")
+    for source, group in sources.items():
+        refs = set().union(*(r for _, _, r in group))
+        if source in required:
+            require(refs and refs == required[source], "incomplete encrypted filesystem dependencies")
+        for where, opts, _ in group:
+            if refs:
+                require({"noauto", "nofail"} <= opts and not opts.intersection(
+                    {"auto", "fail", "x-systemd.automount"}), f"{where}: encryption requires noauto,nofail")
+            if source.startswith("uuid=") and ("noauto" not in opts or "auto" in opts):
+                require(source[5:] in known, f"{where}: unresolved automatic UUID")
+
+
+def marker(crypt, block):
+    payload = json.dumps([crypt, block]).encode()
+    return BEGIN + hashlib.sha256(payload).hexdigest() + "\n"
+
+
+def plan(live, current, block, crypt):
+    """Return the candidate and only the safe, managed portion of the old fstab."""
+    require(not block or block.endswith("\n"), "managed rows need a final newline")
+    require("infra storage" not in block and "FILL-FROM-" not in block, "invalid managed block")
+    rows = {mount_key(fields): line for _, fields, line in entries(block, "fstab")}
+    lines = re.findall(r"[^\n]*\n|[^\n]+$", live)
+    marks = [i for i, line in enumerate(lines) if re.match(r"^\s*#\s*(begin|end)\s+infra storage", line, re.IGNORECASE)]
+    if marks:
+        require(len(marks) == 2 and lines[marks[1]] == END, "ambiguous storage markers")
+        start, stop = marks
+        old = "".join(lines[start + 1:stop])
+        require(lines[start] == marker(current, old), "managed storage changed locally")
+        prefix, suffix = "".join(lines[:start]), "".join(lines[stop + 1:])
+        before = "".join(lines[start:stop + 1])
+    else:
+        require(current in (None, "", crypt), "unrecognised crypttab; reconcile privately")
+        keep, adopted = [], []
+        for where, fields, line in entries(live, "fstab"):
+            key = mount_key(fields)
+            if key in rows:
+                require(rows[key] == line and line not in adopted, f"{where}: ambiguous or altered legacy entry")
+                adopted.append(line)
+        for line in lines:
+            if line.rstrip("\n") not in adopted:
+                keep.append(line)
+        prefix, suffix = "".join(keep), ""
+        if prefix and not prefix.endswith("\n"):
+            prefix += "\n"
+        before = "".join(line + "\n" for line in adopted)
+    after = marker(crypt, block) + block + END
+    return prefix + after + suffix, before, after
+
+
+def sync(directory):
+    fd = os.open(directory, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def private(path, mode):
+    info = path.lstat()
+    require(info.st_uid == os.geteuid() and info.st_mode == mode
+            and (stat.S_ISDIR(mode) or info.st_nlink == 1), f"unsafe recovery path: {path}")
+
+
+def read(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, f"unsafe table: {path}")
+    attrs = {k: base64.b64encode(os.getxattr(path, k)).decode() for k in os.listxattr(path)}
+    return {"text": path.read_bytes().decode(), "uid": info.st_uid, "gid": info.st_gid,
+            "mode": stat.S_IMODE(info.st_mode), "attrs": attrs}
+
+
+def replace(path, state):
+    if state is None:
+        path.unlink(missing_ok=True)
+    else:
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".infra-storage-")
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(state["text"].encode())
+                stream.flush()
+                os.fchown(fd, state["uid"], state["gid"])
+                os.fchmod(fd, state["mode"])
+                for key in set(os.listxattr(fd)) - state["attrs"].keys():
+                    os.removexattr(fd, key)
+                for key, value in state["attrs"].items():
+                    os.setxattr(fd, key, base64.b64decode(value))
+                os.fsync(fd)
+            require(read(Path(tmp)) == state, "staged metadata or content mismatch")
+            os.replace(tmp, path)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+    sync(path.parent)
+
+
+class Transaction:
+    def __init__(self, root):
+        self.etc = root / "etc"
+        self.home = root / "root"
+        self.pending = self.home / "infra-storage.pending"
+        for path in (self.etc, self.home):
+            info = path.lstat()
+            require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+                    and not info.st_mode & 0o022, f"unsafe directory: {path}")
+
+    def __enter__(self):
+        self.fd = os.open(self.etc, os.O_DIRECTORY)
+        try:
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(self.fd)
+            raise
+        return self
+
+    def __exit__(self, *args):
+        os.close(self.fd)
+
+    def clear(self):
+        try:
+            self.pending.lstat()
+        except FileNotFoundError:
+            return
+        raise ValueError("incomplete storage transaction; inspect offline")
+
+    def snapshot(self):
+        return {name: read(self.etc / name) for name in TABLES}
+
+    def prepare(self, old, new):
+        self.clear()
+        path = Path(tempfile.mkdtemp(dir=self.home, prefix="infra-storage-staging-"))
+        record = {"old": old, "new": new}
+        data = json.dumps(record, sort_keys=True).encode()
+        file = path / hashlib.sha256(data).hexdigest()
+        with os.fdopen(os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out)
+        sync(path)
+        require(self.load(path) == record, "backup verification failed")
+        path.rename(self.pending)
+        sync(self.home)
+
+    def load(self, path):
+        private(path, stat.S_IFDIR | 0o700)
+        file, = path.iterdir()
+        private(file, stat.S_IFREG | 0o600)
+        data = file.read_bytes()
+        require(hashlib.sha256(data).hexdigest() == file.name, "damaged recovery copy")
+        return json.loads(data)
+
+    def finish(self, status):
+        dest = self.home / f"infra-storage-{status}-{uuid.uuid4().hex}"
+        self.pending.rename(dest)
+        sync(self.home)
+        return str(dest)
+
+    def restore(self):
+        record = self.load(self.pending)
+        old, new = record["old"], record["new"]
+        live = self.snapshot()
+        for name in TABLES:
+            require(live[name] in (old[name], new[name]), f"{name}: unexpected state; manual recovery required")
+        for name in reversed(TABLES):
+            if live[name] != old[name]:
+                require(self.snapshot() == live, "concurrent edit during storage rollback")
+                replace(self.etc / name, old[name])
+                live[name] = old[name]
+        sync(self.etc)
+        require(self.snapshot() == old, "rollback verification failed")
+        return self.finish("restored")
+
+    def apply(self, old, new, verify):
+        self.prepare(old, new)
+        expected = old.copy()
+        try:
+            for name in TABLES:
+                if old[name] != new[name]:
+                    require(self.snapshot() == expected, "concurrent storage edit")
+                    replace(self.etc / name, new[name])
+                    expected[name] = new[name]
+            require(self.snapshot() == new, "storage verification failed")
+            verify()
+            return self.finish("installed")
+        except Exception as error:
+            # A directory sync can fail after the final rename. Keep the verified
+            # pair and report the uncertain commit instead of guessing its state.
+            if not self.pending.exists():
+                raise Incomplete("verified storage installed; check recovery directory durability offline") from error
+            try:
+                backup = self.restore()
+            except Exception as failure:
+                raise Incomplete("storage rollback incomplete; inspect offline") from failure
+            raise ValueError(f"storage installation failed; restored originals: {backup}") from error
+
+
+def offline():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("inspect", "restore"))
+    parser.add_argument("--root", type=Path, default=Path("/"))
+    parser.add_argument("--backup", help="completed infra-storage-installed-* directory name")
+    args = parser.parse_args()
+    with Transaction(args.root) as tx:
+        path = tx.pending
+        if args.backup:
+            tx.clear()
+            require(re.fullmatch("infra-storage-installed-[0-9a-f]{32}", args.backup), "invalid backup name")
+            path = tx.home / args.backup
+        record = tx.load(path)
+        live = tx.snapshot()
+        for name in TABLES:
+            matches = [k for k in ("old", "new") if live[name] == record[k][name]]
+            print(name, "/".join(matches) or "unexpected")
+        if args.action == "restore":
+            if args.backup:
+                require(live == record["new"], "live files differ from installed pair")
+                tx.prepare(record["old"], live)
+            print("Restored and verified:", tx.restore())
+
+
+if __name__ == "__main__":
+    try:
+        offline()
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"Recovery stopped: {type(exc).__name__}; check paths, permissions and pair state")

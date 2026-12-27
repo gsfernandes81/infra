@@ -58,23 +58,26 @@
         name: host_checkout
         tasks_from: review
       vars:
-        host_checkout_paths: [hosts/, leap/, ansible/roles/backup/]
+        host_checkout_paths: [hosts/, leap/, ansible/roles/backup/, ansible/host_vars/, ansible/roles/storage/, ansible/library/, ansible/module_utils/]
         host_checkout_untouched: Nothing was set up.
 
-    # A fact, so the finishing play below reads the same lines. Both come from this
-    # checkout, never from the box, so --check reads them as a real run does.
+    # Use the same controller inputs as the finishing play's storage role.
     - name: Note the host's repository and fstab entries
       ansible.builtin.set_fact:
         setup_key: "{{ lookup('ansible.builtin.file', control_checkout ~ '/leap/tailscale-repo.gpg', rstrip=false) | b64encode }}"
         setup_repo: "{{ lookup('ansible.builtin.file', setup_leap ~ '/system/tailscale.repo', rstrip=false) }}"
         setup_fstab: >-
-          {{ (lookup('ansible.builtin.file', setup_leap ~ '/fstab.append', errors='ignore') or '').splitlines()
+          {{ lookup('ansible.builtin.file', setup_leap ~ '/fstab.append').splitlines()
              | reject('match', '^\s*(#|$)') | list }}
 
     # raw, since the image may have no python, and check_mode: false, since --check skips
     # raw. --whatprovides, so a name another package provides (python3) reads as present.
     - name: Read the OS, and the packages and locks missing
       ansible.builtin.raw: |
+        if test -e /root/infra-storage.pending || test -L /root/infra-storage.pending; then
+          echo "Incomplete storage transaction; inspect offline" >&2
+          exit 1
+        fi
         cat /etc/os-release
         for p in {{ declared_packages | map('quote') | join(' ') }}; do
           rpm -q --whatprovides "$p" >/dev/null 2>&1 || echo "package=$p"
@@ -313,7 +316,7 @@
     setup_restart: "{{ leap_restart_on_change | dict2items | selectattr('key', 'in', setup_changed) | map(attribute='value') | unique | list }}"
     setup_held: "{{ setup_changed | select('in', leap_reboot_on_change) | list }}"
     setup_reasons: >-
-      {{ setup_held + (['the fstab entries'] if setup_fstab_added is changed else [])
+      {{ setup_held
          + (['a new snapshot'] if setup_pending.stdout | trim == 'waits' else [])
          + (['the missing packages'] if ansible_check_mode
             and setup_lack.stdout_lines | select('match', '^(package|lock|repo|mount)=') | list else []) }}
@@ -342,48 +345,9 @@
          else '' }}
 
   tasks:
-    # make-stick refuses a placeholder too, but the play reads this checkout, not the stick's.
-    - name: Check fstab.append holds no FILL-FROM- placeholder
-      ansible.builtin.assert:
-        that: setup_fstab | select('search', 'FILL-FROM-') | list | length == 0
-        fail_msg: >-
-          hosts/{{ inventory_hostname }}/leap/fstab.append still holds a placeholder:
-          {{ setup_fstab | default([]) | select('search', 'FILL-FROM-') | join(' / ') }}.
-          Commit the value its FILL-FROM- name asks for in its place, then run the play
-          again. No fstab line was written.
-        quiet: true
-
-    - name: Read /etc/fstab
-      ansible.builtin.slurp:
-        src: /etc/fstab
-      register: setup_fstab_live
-      become: true
-
-    # An edited line would not match, and appending the tracked one would give its mount
-    # point two entries.
-    - name: Check no mount point has another entry already
-      ansible.builtin.assert:
-        that: setup_clash | length == 0
-        fail_msg: >-
-          /etc/fstab already has a different line for {{ setup_clash | join(' ') }}. Make the
-          line on the box and the one in hosts/{{ inventory_hostname }}/leap/fstab.append
-          agree, then run the play again. No fstab line was written.
-        quiet: true
-      vars:
-        setup_lines: "{{ (setup_fstab_live.content | b64decode).splitlines() }}"
-        setup_clash: >-
-          {{ setup_fstab | reject('in', setup_lines) | map('split') | map(attribute='1') | select('match', '^/')
-             | select('in', setup_lines | reject('match', '^\s*(#|$)') | map('split') | map(attribute='1') | list)
-             | list }}
-
-    # Each line appended if missing; no markers or comments, since the fstab is entries only.
-    - name: Add fstab.append's entries to /etc/fstab
-      ansible.builtin.lineinfile:
-        path: /etc/fstab
-        line: "{{ item }}"
-      loop: "{{ setup_fstab }}"
-      register: setup_fstab_added
-      become: true
+    - name: Manage the storage tables
+      ansible.builtin.include_role:
+        name: storage
 
     # daemon_reload first, for the unit files the system files play may have installed.
     - name: Enable the units

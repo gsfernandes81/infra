@@ -11,6 +11,9 @@ tailnet_peer: three
 # reboot that brings the profile in.
 leap_static_address: 192.168.86.100
 leap_docker_dropin: docker-mounts.conf
+storage_crypttab: true
+storage_encrypted:
+  UUID=813c830a-0892-41e8-b39b-32d661c79e2c: [WXB2D76H9RCN, WX12D96442JJ]
 
 backup_side: sender
 

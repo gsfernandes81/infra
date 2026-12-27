@@ -1,0 +1,277 @@
+"""Exercise native tables and the standalone recovery program without privilege."""
+
+import os
+import runpy
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "ansible/module_utils"))
+import infra_storage as storage
+
+IMAGE = "# image\n/dev/root / btrfs defaults 0 0\n/dev/boot /boot/efi vfat defaults 0 0\n"
+LOCAL = "# private-local\n/dev/local none swap defaults 0 0\n"
+MAPPER = "disk-a LABEL=a none luks,noauto\n"
+MOUNT = "/dev/mapper/disk-a /media/data btrfs noauto,nofail,x-systemd.after=systemd-cryptsetup@disk\\x2da.service 0 0\n"
+
+
+def native(host):
+    folder = REPO / "hosts" / host / "leap"
+    crypt = folder / "system/crypttab"
+    return (folder / "fstab.append").read_text(), crypt.read_text() if crypt.exists() else None
+
+
+class Tables(unittest.TestCase):
+    def test_adopt_and_repeat(self):
+        for host in ("zero", "one", "three"):
+            block, crypt = native(host)
+            known = {line.split()[0][5:] for line in block.splitlines() if line.startswith("UUID=")}
+            for fresh in (True, False):
+                live = IMAGE + ("" if fresh else block) + LOCAL
+                full, before, after = storage.plan(live, None if fresh else crypt, block, crypt)
+                self.assertEqual(full, IMAGE + LOCAL + after)
+                self.assertEqual(before, "" if fresh else block)
+                self.assertNotIn("private-local", after)
+                storage.validate(crypt or "", full, known, {})
+                self.assertEqual(storage.plan(full, crypt, block, crypt), (full, after, after))
+
+    def test_change_and_retire(self):
+        full = storage.plan(IMAGE, None, MOUNT, MAPPER)[0] + LOCAL
+        changed = MOUNT.replace("disk-a", "disk-b").replace("2da", "2db")
+        crypt = MAPPER.replace("disk-a", "disk-b")
+        updated = storage.plan(full, MAPPER, changed, crypt)[0]
+        storage.validate(crypt, updated, set(), {})
+        self.assertNotIn("disk-a", updated)
+        retired = storage.plan(updated, crypt, "", "")[0]
+        self.assertEqual(retired, IMAGE + storage.marker("", "") + storage.END + LOCAL)
+        storage.validate("", retired, set(), {})
+
+    def test_refuse_drift(self):
+        full = storage.plan(IMAGE, None, MOUNT, MAPPER)[0]
+        for live, current, reason in (
+            (IMAGE, "unexpected", "unrecognised crypttab"),
+            (IMAGE + MOUNT * 2, MAPPER, "ambiguous"),
+            (IMAGE + MOUNT.replace(" ", "\t"), MAPPER, "altered"),
+            (IMAGE + MOUNT.replace("/data", "//data/"), MAPPER, "altered"),
+            (full.replace("noauto", "auto"), MAPPER, "changed locally"),
+            (full, None, "changed locally"),
+            (full, MAPPER + "# private\n", "changed locally"),
+            (full + storage.END, MAPPER, "ambiguous"),
+            (full.replace(storage.END, ""), MAPPER, "ambiguous"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                storage.plan(live, current, MOUNT, MAPPER)
+
+    def test_invalid(self):
+        storage.validate(MAPPER, MOUNT, set(), {})
+        for crypt, mount, reason in (
+            (MAPPER * 2, MOUNT, "duplicate mapper"),
+            (MAPPER.replace("noauto", "auto"), MOUNT, "mapping requires"),
+            (MAPPER, MOUNT * 2, "duplicate mount"),
+            ("", LOCAL * 2, "duplicate mount or swap"),
+            (MAPPER, MOUNT.replace("disk-a", "unknown"), "unknown mapper"),
+            (MAPPER, MOUNT.replace("\\x2d", "-"), "cryptsetup dependency"),
+            (MAPPER, MOUNT.replace("2da", "2db"), "cryptsetup dependency"),
+            (MAPPER, MOUNT.replace("nofail", "fail"), "encryption requires"),
+            (MAPPER, MOUNT.replace("nofail", "nofail,auto"), "encryption requires"),
+            ("", "UUID=absent /data ext4 nofail 0 0\n", "unresolved automatic UUID"),
+            ("", "FILL-FROM-disk /data ext4 defaults 0 0\n", "placeholder"),
+            ("", "/dev/root / ext4 defaults 0\n", "field count"),
+            ("", "/dev/root / ext4 defaults 0 bad\n", "pass number"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                storage.validate(crypt, mount, set(), {})
+
+    def test_array(self):
+        block, crypt = native("zero")
+        rows = block.splitlines()
+        expected = {rows[0].split()[0]: ["WXB2D76H9RCN", "WX12D96442JJ"]}
+        known = {row.split()[0][5:] for row in rows[3:]}
+        storage.validate(crypt, block, known, expected)
+        for index in (0, 1, 2):
+            for option in ("noauto,", "nofail,"):
+                bad = block.replace(rows[index], rows[index].replace(option, ""))
+                with self.assertRaisesRegex(ValueError, "encryption requires"):
+                    storage.validate(crypt, bad, known, expected)
+        dep = "x-systemd.after=systemd-cryptsetup@WXB2D76H9RCN.service"
+        with self.assertRaisesRegex(ValueError, "incomplete encrypted"):
+            storage.validate(crypt, block.replace(dep + ",", ""), known, expected)
+        with self.assertRaisesRegex(ValueError, "cryptsetup dependency"):
+            storage.validate(crypt.replace(dep, dep.replace("9RCN", "9RCX")), block, known, expected)
+        with self.assertRaisesRegex(ValueError, "cyclic"):
+            storage.validate(crypt.replace(dep, dep.replace("WXB2D76H9RCN", "WX12D96442JJ")), block, known, expected)
+
+    def test_installer_guard(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            shutil.copytree(REPO / "bin", repo / "bin")
+            system = repo / "hosts" / os.uname().nodename.split(".")[0] / "system"
+            system.mkdir(parents=True)
+            _, crypt = native("three")
+            for name in ("crypttab", "fstab", "alias"):
+                (system / name).write_text(crypt.replace("infra-name: crypttab", "infra-name: " +
+                                                         ("crypttab" if name == "alias" else name)))
+            cmd = [sys.executable, repo / "bin/install-system-file"]
+            listed = subprocess.check_output([*cmd, "--list"], text=True)
+            self.assertNotIn("crypttab", listed)
+            self.assertNotIn("fstab", listed)
+            for name in ("crypttab", "fstab", "alias"):
+                run = subprocess.run([*cmd, name, "--new"], capture_output=True, text=True, check=False)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("storage tables require", run.stderr)
+
+
+class Recovery(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for name in ("etc", "root"):
+            (self.root / name).mkdir(mode=0o700)
+        self.tx = storage.Transaction(self.root)
+        self.file = self.root / "etc/fstab"
+        self.file.write_text(IMAGE + LOCAL)
+        self.file.chmod(0o640)
+        os.setxattr(self.file, "user.fixture", b"fixture")
+        self.old = self.tx.snapshot()
+        self.new = {
+            "crypttab": {**self.old["fstab"], "text": MAPPER, "mode": 0o644, "attrs": {}},
+            "fstab": {**self.old["fstab"], "text": IMAGE + MOUNT + LOCAL, "mode": 0o600},
+        }
+        self.cli = self.root / "recover.py"
+        shutil.copy(storage.__file__, self.cli)
+
+    def offline(self, *args, success=True):
+        result = subprocess.run([sys.executable, "-I", self.cli, "--root", self.root, *args],
+                                text=True, capture_output=True, check=False)
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        self.assertNotIn("private-local", result.stdout + result.stderr)
+        return result.stdout
+
+    def interrupt(self, after):
+        replace = storage.replace
+
+        def stop(path, state):
+            replace(path, state)
+            if path.name == after:
+                raise KeyboardInterrupt
+
+        with self.tx, patch.object(storage, "replace", stop), self.assertRaises(KeyboardInterrupt):
+            self.tx.apply(self.old, self.new, lambda: None)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            self.tx.clear()
+        self.assertEqual(stat.S_IMODE(self.tx.pending.stat().st_mode), 0o700)
+        backup, = self.tx.pending.iterdir()
+        self.assertEqual(stat.S_IMODE(backup.stat().st_mode), 0o600)
+
+    def test_interruptions(self):
+        for name in storage.TABLES:
+            self.interrupt(name)
+            status = self.offline("inspect")
+            self.assertIn("crypttab new", status)
+            self.assertIn("fstab old" if name == "crypttab" else "fstab new", status)
+            self.assertIn("Restored and verified", self.offline("restore"))
+            self.assertEqual(self.tx.snapshot(), self.old)
+            self.tx.clear()
+
+    def test_postcheck_and_rollback_failure(self):
+        def fail():
+            raise OSError
+
+        with self.tx, self.assertRaisesRegex(ValueError, "restored originals"):
+            self.tx.apply(self.old, self.new, fail)
+        self.assertEqual(self.tx.snapshot(), self.old)
+        replace = storage.replace
+
+        def broken(path, state):
+            if state is None:
+                raise OSError
+            replace(path, state)
+
+        with self.tx, patch.object(storage, "replace", broken), self.assertRaisesRegex(ValueError, "rollback incomplete"):
+            self.tx.apply(self.old, self.new, fail)
+        self.assertIn("fstab old", self.offline("inspect"))
+        self.offline("restore")
+        self.assertEqual(self.tx.snapshot(), self.old)
+
+    def test_completed(self):
+        with self.tx:
+            backup = Path(self.tx.apply(self.old, self.new, lambda: None))
+        self.assertEqual(self.tx.snapshot(), self.new)
+        self.offline("restore", "--backup", backup.name)
+        self.assertEqual(self.tx.snapshot(), self.old)
+        self.offline("restore", "--backup", backup.name, success=False)
+
+    def test_conflict_and_damage(self):
+        self.interrupt("fstab")
+        self.file.write_text("manual repair\n")
+        self.offline("restore", success=False)
+        self.assertEqual(self.file.read_text(), "manual repair\n")
+        backup, = self.tx.pending.iterdir()
+        backup.chmod(0o644)
+        self.offline("inspect", success=False)
+        backup.chmod(0o600)
+        backup.write_text("{}")
+        self.offline("inspect", success=False)
+        self.assertTrue(self.tx.pending.exists())
+
+    def test_lock_and_symlink(self):
+        with self.tx, self.assertRaises(BlockingIOError), storage.Transaction(self.root):
+            self.fail()
+        (self.root / "etc/crypttab").symlink_to(self.file)
+        with self.assertRaisesRegex(ValueError, "unsafe table"):
+            self.tx.snapshot()
+
+    def test_module(self):
+        # Use the same module entry point with no controller Python packages.
+        imports = {"ansible.module_utils.basic": SimpleNamespace(AnsibleModule=None),
+                   "ansible.module_utils.infra_storage": storage}
+        with patch.dict(sys.modules, imports):
+            code = runpy.run_path(REPO / "ansible/library/storage_tables.py")
+        configure = code["configure"]
+        code["desired"].__defaults__ = (os.getuid(), os.getgid())
+        (self.root / "proc/self").mkdir(parents=True)
+        mounts = self.root / "proc/self/mountinfo"
+        mounts.write_text("1 2 3 4 5 6 - selinuxfs selinuxfs rw\n")
+        block, crypt = native("three")
+        params = {"fstab": block, "crypttab": crypt, "encrypted": {}}
+        module = SimpleNamespace(params=params, check_mode=True, _diff=True, selinux_enabled=lambda: False)
+        with self.assertRaisesRegex(ValueError, "SELinux is active"):
+            configure(module, self.root)
+        mounts.write_text("")
+        params["crypttab"] = crypt.replace("0644", "0666")
+        with self.assertRaisesRegex(ValueError, "unexpected tracked crypttab header"):
+            configure(module, self.root)
+        params["crypttab"] = crypt
+        preview = configure(module, self.root)
+        self.assertEqual(preview["tables"], ["crypttab", "fstab"])
+        self.assertNotIn("private-local", str(preview))
+        self.assertEqual(self.tx.snapshot(), self.old)
+        self.assertFalse(list(self.tx.home.iterdir()))
+        module.check_mode = False
+        result = configure(module, self.root)
+        self.assertEqual(preview["diff"], result["diff"])
+        self.assertFalse(configure(module, self.root)["changed"])
+        params["fstab"] = block.replace("WXB2D76N8PYJ", "disk\\x2da").replace("/mapper/disk\\x2da", "/mapper/disk-a")
+        params["crypttab"] = crypt.replace("WXB2D76N8PYJ", "disk-a")
+        self.assertEqual(configure(module, self.root)["tables"], ["crypttab", "fstab"])
+        params["crypttab"] = "".join(line + "\n" for line in crypt.splitlines() if line.startswith("#"))
+        params["fstab"] = "UUID=abc /media/disk btrfs nofail 0 0\n"
+        with self.assertRaisesRegex(ValueError, "unresolved automatic UUID"):
+            configure(module, self.root)
+        (self.root / "sys/fs/btrfs/abc").mkdir(parents=True)
+        self.assertTrue(configure(module, self.root)["changed"])
+        self.assertNotIn("disk-a", self.file.read_text())
+        self.assertNotIn("disk-a", (self.tx.etc / "crypttab").read_text())
+        self.assertTrue(self.file.read_text().startswith(IMAGE + LOCAL))
+
+
+if __name__ == "__main__":
+    unittest.main()

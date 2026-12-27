@@ -73,6 +73,12 @@
           {{ tracked.stdout_lines | map('basename')
              | select('match', '^' ~ (only | default('.*')) ~ '$') | list | sort }}
 
+    - name: Refuse independent storage installs
+      ansible.builtin.assert:
+        that: files | intersect(['fstab', 'crypttab']) | length == 0
+        fail_msg: Storage tables require hosts/configure.yml.
+        quiet: true
+
     # The directory as well as the names, since the directory is what differs between a
     # host's Alpine copies and its Leap ones.
     - name: Print which files to install, and from where
@@ -137,8 +143,8 @@
              | selectattr('changed') | map(attribute='item.item') | list }}.
           NOTHING WAS RESTARTED. cloudflared files want stop / poll 20241 / start;
           sshd-infra.conf wants sshd reloaded (rc-service on Alpine, systemctl on
-          Leap); a systemd unit wants `systemctl daemon-reload` first; fstab and
-          bcache-register take effect at the next boot.
+          Leap); a systemd unit wants `systemctl daemon-reload` first;
+          bcache-register takes effect at the next boot.
       when:
         - not ansible_check_mode
         - system_files_hosts is not defined

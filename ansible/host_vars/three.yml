@@ -1,4 +1,5 @@
 ---
+storage_crypttab: true
 leap_wired_dhcp: true
 leap_argon_fan: true
 

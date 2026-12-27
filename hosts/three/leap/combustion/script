@@ -71,8 +71,8 @@ say "done; $host boots into its configured snapshot next"
 # - Every tracked file for this host, each at the path its header names; notes (*.md,
 #   *.toml) are skipped, a sudoers file is checked with visudo -cf.
 # - The array's mountpoint /media/backup exists only if a snapshot makes it, and while the
-#   array is locked the read-only root refuses every write to it. Then its fstab entry,
-#   noauto, appended only if that exact line is missing.
+#   array is locked the read-only root refuses every write to it. Setup manages its
+#   noauto fstab entry and crypttab together.
 # - systemctl enable argon-fan.service: the Argon EON's fan, from the CPU's temperature.
 #   Without the bus extraconfig.txt turns on at the next power-on, it waits and retries,
 #   running rather than failed.

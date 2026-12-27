@@ -14,6 +14,7 @@
     - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
 
     - name: Check hostname, distribution and running init before choosing files
+      tags: [always]
       ansible.builtin.shell: |
         set -eu
         . /etc/os-release
@@ -27,6 +28,7 @@
       changed_when: false
 
     - name: Refuse the wrong machine or platform
+      tags: [always]
       ansible.builtin.assert:
         that: >-
           host_identity.stdout_lines ==
@@ -47,6 +49,9 @@
       changed_when: false
 
   roles:
+    - role: storage
+      when: "'leap' in group_names"
+      tags: [storage]
     - host_access
     - backup
     - role: host_network

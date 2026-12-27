@@ -42,6 +42,17 @@ class Configure(unittest.TestCase):
                               'fixture_state:', text)
                 path.write_text(text)
         library = self.controller / "library"
+        storage = library / "storage_tables.py"
+        storage.write_text(storage.read_text().replace('Path("/")', f'Path("{self.root}")')
+                           .replace("uid=0, gid=0", f"uid={os.getuid()}, gid={os.getgid()}"))
+        (self.root / "proc/self").mkdir(parents=True)
+        (self.root / "proc/self/mountinfo").touch()
+        (self.root / "etc/fstab").write_text("/dev/root / btrfs defaults 0 0\n")
+        devices = self.root / "dev/disk/by-uuid"
+        devices.mkdir(parents=True)
+        for table in (self.repo / "hosts").glob("*/leap/fstab.append"):
+            for device in re.findall(r"^UUID=(\S+)", table.read_text(), re.M):
+                (devices / device).touch()
         module = library / "guarded_file.py"
         text = module.read_text().replace("uid=0, gid=0", "uid=os.getuid(), gid=os.getgid()")
         text = text.replace('root = Path("/")', f'root = Path("{self.root}")')
@@ -126,13 +137,16 @@ esac
         for src in (REPO / "hosts" / host / folder).iterdir():
             fields = dict(re.findall(r"^# infra-(\w+):\s*(.*)$", src.read_text(), re.M))
             dest = self.root / fields["path"].lstrip("/") / fields["name"]
-            if src.name == "crypttab":
-                self.assertFalse(dest.exists(), dest)
-                continue
             self.assertEqual(dest.read_bytes(), src.read_bytes(), dest)
             if src.name != "extraconfig.txt":
                 self.assertEqual(dest.stat().st_mode & 0o7777, int(fields["mode"], 8), dest)
-        self.assertFalse((self.root / "etc/fstab").exists())
+        table = (self.root / "etc/fstab").read_text()
+        self.assertTrue(table.startswith("/dev/root / btrfs defaults 0 0\n"))
+        if host == "two":
+            self.assertNotIn("infra storage", table)
+        else:
+            self.assertIn((REPO / "hosts" / host / "leap/fstab.append").read_text(), table)
+            self.assertEqual(table.count("# BEGIN infra storage"), 1)
         self.assertFalse((self.root / "media").exists())
         self.assertFalse((self.root / "var/lib/backup-alert").exists())
         if host in ("zero", "three"):
@@ -152,6 +166,45 @@ esac
         self.play("one")
         self.verify("one")
         self.assertIn("changed=0", self.play("one"))
+
+    def test_storage(self):
+        fstab = self.root / "etc/fstab"
+        crypt = self.root / "etc/crypttab"
+        original = fstab.read_text() + "# LOCAL-ONLY-DRIFT\n"
+        fstab.write_text(original)
+        args = ("--tags", "storage", "--diff")
+        self.play("three", *args, identity="zero", failure="Unexpected host identity")
+        preview = self.play("three", *args, "--check")
+        for label in ("/etc/crypttab", "/etc/fstab", "/media/backup", "WXB2D76N8PYJ"):
+            self.assertIn(label, preview)
+        self.assertNotIn("LOCAL-ONLY-DRIFT", preview)
+        self.assertEqual(fstab.read_text(), original)
+        self.assertFalse(crypt.exists())
+        self.assertFalse(list((self.root / "root").iterdir()))
+        self.assertIn("infra-storage-installed-", self.play("three", *args))
+        self.assertIn("changed=0", self.play("three", *args, "--check"))
+        self.assertIn("changed=0", self.play("three", *args))
+        crypt.chmod(0o600)
+        self.assertIn("0600", self.play("three", *args, "--check"))
+        self.assertEqual(crypt.stat().st_mode & 0o777, 0o600)
+        self.play("three", *args)
+        self.assertEqual(crypt.stat().st_mode & 0o777, 0o644)
+        pending = self.root / "root/infra-storage.pending"
+        pending.mkdir()
+        self.play("three", *args, "--check", failure="incomplete storage transaction")
+        pending.rmdir()
+        source = self.repo / "hosts/three/leap/system/crypttab"
+        native = source.read_text()
+        source.write_text(native.replace("0644", "0666"))
+        self.play("three", *args, failure="unexpected tracked crypttab header")
+        source.write_text(native)
+        saved = crypt.read_text()
+        crypt.write_text(saved + "# LOCAL-ONLY-DRIFT\n")
+        for mode in (("--check",), ()):
+            output = self.play("three", *args, *mode, "-vvv", failure="managed storage changed locally")
+            self.assertNotIn("LOCAL-ONLY-DRIFT", output)
+        self.assertEqual(crypt.read_text(), saved + "# LOCAL-ONLY-DRIFT\n")
+        self.assertTrue(fstab.read_text().startswith(original))
 
     def test_zero(self):
         profile = self.root / "etc/NetworkManager/system-connections/wired.nmconnection"
@@ -193,7 +246,8 @@ esac
         key.write_text("local identity placeholder")
         key.chmod(0o600)
         self.play("three", "--check", "--diff")
-        self.assertFalse(any(p.is_file() for p in (self.root / "etc").rglob("*")))
+        self.assertEqual([p for p in (self.root / "etc").rglob("*") if p.is_file()], [self.root / "etc/fstab"])
+        self.assertEqual((self.root / "etc/fstab").read_text(), "/dev/root / btrfs defaults 0 0\n")
         self.play("three")
         self.verify("three")
         self.assertIn("changed=0", self.play("three"))
