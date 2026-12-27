@@ -1,0 +1,17 @@
+# infra-os:   leap
+# infra-init: systemd
+# infra-path: /etc/cloudflared
+# infra-name: config.yml
+# infra-mode: 0644
+#
+# four's tunnel routing. The tunnel is locally managed, so this file is the routing.
+# leap/make-image checks that the tunnel id here matches the credential it puts in the
+# image. The hostname is intentionally not behind a Cloudflare Access application for the
+# first bring-up; gating it is a later fleet play.
+tunnel: 0e7b8fce-9981-48d2-a285-26579b45dc22
+credentials-file: /etc/cloudflared/four.json
+metrics: 127.0.0.1:20241
+ingress:
+  - hostname: ssh-four.gsrpi.uk
+    service: ssh://127.0.0.1:22
+  - service: http_status:404
