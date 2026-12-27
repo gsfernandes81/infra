@@ -583,14 +583,22 @@ INV
 	install -d -m 700 "$HOME/.ssh/cp"
 	before=$(ssh_as gavin@127.0.0.1 cat /proc/sys/kernel/random/boot_id)
 	# --check first: it must read and report, and change nothing.
+	local default_before
+	default_before=$(root_sh 'btrfs subvolume get-default /')
 	rc=0
 	( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
 		-i "$inv" playbooks/hosts/update-leap.yml --limit "$host" -e "@$vars" --check \
 		-e "packages_file=$pkgs" ) > update-check.log 2>&1 || rc=$?
-	sed -i "s/$password/<password>/g" update-check.log
+	if grep -qF "$password" update-check.log; then
+		echo "FAIL the sudo password appeared in the update preview"
+		sed -i "s/$password/<password>/g" update-check.log
+	fi
 	if [ "$rc" = 0 ] && grep -q 'DRY RUN' update-check.log &&
 		[ "$(ssh_as gavin@127.0.0.1 cat /proc/sys/kernel/random/boot_id)" = "$before" ] &&
-		ssh_as gavin@127.0.0.1 /usr/local/bin/cloudflared --version | grep -q 0.0.0-sim; then
+		[ -n "$default_before" ] && [ "$(root_sh 'btrfs subvolume get-default /')" = "$default_before" ] &&
+		root_sh 'grep -qx stale /etc/motd.d/50-infra-updates &&
+			/usr/local/bin/cloudflared --version | grep -qF 0.0.0-sim &&
+			/usr/local/lib/docker/cli-plugins/docker-compose version --short | grep -qxF 0.0.0-sim'; then
 		echo "PASS --check reports and changes nothing"
 	else
 		echo "FAIL --check failed or changed something (exit $rc):"
