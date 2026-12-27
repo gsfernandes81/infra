@@ -25,11 +25,18 @@
 # exit 0 = every pin matches   exit 1 = drift or a problem worth looking at
 set -eu
 
-repo="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)"
+# On the application host, pass a directory of reviewed <stack>/SOURCE
+# files and the application source root. Neither requires a fleet checkout.
+if [ "$#" != 2 ] || [ ! -d "$1" ] || [ ! -d "$2" ]; then
+	echo "usage: check-sources <pin-directory> <application-source-root>" >&2
+	exit 2
+fi
+pins=$1
+src_root=$2
 rc=0
 found=0
 
-for source_file in "$repo"/deployments/*/SOURCE; do
+for source_file in "$pins"/*/SOURCE; do
 	[ -e "$source_file" ] || continue
 	found=1
 	stack_dir="$(dirname -- "$source_file")"
@@ -84,17 +91,6 @@ for source_file in "$repo"/deployments/*/SOURCE; do
 		continue
 	fi
 
-	# SRC_ROOT lives in the deployment's gitignored .env, so it is per-host.
-	src_root=''
-	if [ -f "$stack_dir/.env" ]; then
-		src_root="$(sed -n 's/^[[:space:]]*SRC_ROOT[[:space:]]*=[[:space:]]*//p' "$stack_dir/.env" | tail -n1)"
-	fi
-	if [ -z "$src_root" ]; then
-		echo "$stack: SRC_ROOT not set in $stack_dir/.env — cannot locate checkout"
-		rc=1
-		continue
-	fi
-
 	checkout="$src_root/$stack"
 	if [ ! -d "$checkout/.git" ]; then
 		echo "$stack: no git checkout at $checkout"
@@ -115,19 +111,20 @@ for source_file in "$repo"/deployments/*/SOURCE; do
 		echo "$stack: ok  ${pinned%"${pinned#???????}"}"
 	fi
 
-	if [ -n "$remote" ] && [ "$remote" != "$url" ]; then
-		echo "$stack: remote mismatch — SOURCE says $url, checkout says $remote"
+	if [ "$remote" != "$url" ]; then
+		echo "$stack: missing or mismatched origin"
 		rc=1
 	fi
 
-	if [ -n "$(git -C "$checkout" status --porcelain)" ]; then
+	edits=$(git --no-optional-locks -C "$checkout" status --porcelain)
+	if [ -n "$edits" ]; then
 		echo "$stack: checkout is DIRTY — the deployed image may not match any commit"
 		rc=1
 	fi
 done
 
 if [ "$found" -eq 0 ]; then
-	echo "no SOURCE files found under $repo/deployments/"
+	echo "no SOURCE files found under $pins/"
 	exit 1
 fi
 

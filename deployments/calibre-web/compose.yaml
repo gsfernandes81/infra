@@ -29,13 +29,13 @@ services:
     container_name: calibre-web
     restart: unless-stopped
     environment:
-      PUID: ${PUID:?set PUID in deployments/calibre-web/.env — the uid that owns the library}
-      PGID: ${PGID:?set PGID in deployments/calibre-web/.env}
-      TZ: ${TZ:?set TZ in deployments/calibre-web/.env, e.g. Europe/London}
+      PUID: ${PUID:?set PUID in the reviewed Vault environment — the uid that owns the library}
+      PGID: ${PGID:?set PGID in the reviewed Vault environment}
+      TZ: ${TZ:?set TZ in the reviewed Vault environment, e.g. Europe/London}
     volumes:
       # Both are subvolumes on one's array, behind the mount guards.
-      - ${CALIBRE_CONFIG:?set CALIBRE_CONFIG in deployments/calibre-web/.env}:/config
-      - ${CALIBRE_LIBRARY:?set CALIBRE_LIBRARY in deployments/calibre-web/.env}:/books
+      - ${CALIBRE_CONFIG:?set CALIBRE_CONFIG in the reviewed Vault environment}:/config
+      - ${CALIBRE_LIBRARY:?set CALIBRE_LIBRARY in the reviewed Vault environment}:/books
     # No `ports:`. The sidecar reaches it over the project network; nothing else should.
     #
     # Capped from day one. `one` has 1 GB (swap is 768 MB of zram, then the SSD), beside

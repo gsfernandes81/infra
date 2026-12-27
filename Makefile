@@ -6,26 +6,8 @@
 #   make dev-shell       a login shell in the workspace
 #   make dev-logs / dev-tunnel-log / dev-restart / dev-stop / dev-down
 #
-# Everything above forwards into dev/Makefile, which is where the docker commands
-# live. Nothing here is runnable from an agent session: `gavin` is not in the docker
-# group and sudo wants a password.
-#
-# THESE RUN LOCALLY, so they only work ON the host running the container — one. From
-# the phone there is nothing to forward to and docker is simply absent; reach them over
-# ssh instead, which is the documented way and needs nothing new:
-#
-#     ssh -t one 'cd ~/infra/dev && make up'
-#
-# Not wrapped in an ssh-if-not-one rule here on purpose: a Makefile that silently does
-# something different depending on which machine you are on is worse than one that fails
-# with "docker: not found".
-#
-# The bin/ programs are deliberately NOT wrapped here yet. Wrapping them is wanted —
-# `make` is the management interface everywhere else in this fleet's repos — but
-# check-sources, check-system-drift and install-system-file take arguments and flags
-# that a bare target would have to invent names for, and a name
-# invented here is a second interface to keep in step with the one in bin/. Do it as
-# its own change, with the argument shapes decided rather than papered over.
+# On one, run make directly in /opt/infra/dev from an independent session.
+# The targets below are local shortcuts to the installed build and Compose inputs.
 
 # Named rather than pattern-matched, so `make dev-<typo>` is an error here instead of
 # a confusing one two directories down. It is also what makes .PHONY work: make does
@@ -42,9 +24,9 @@ help:
 # phony for a second reason too: there is a directory called dev, and without .PHONY
 # make would call the target up to date because the directory exists.
 dev:
-	@$(MAKE) --no-print-directory -C dev dev
+	@$(MAKE) --no-print-directory -C /opt/infra/dev dev
 
 # A static pattern rule: strip the `dev-` prefix and hand the rest to dev/Makefile,
 # which is the only place the docker commands are spelled.
 $(addprefix dev-,$(DEV_TARGETS)): dev-%:
-	@$(MAKE) --no-print-directory -C dev $*
+	@$(MAKE) --no-print-directory -C /opt/infra/dev $*
