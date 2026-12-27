@@ -4,7 +4,7 @@
 #
 # three has no static address: it takes whatever DHCP gives it. So its network here is
 # qemu's own default, not the UK's subnet, and the address it must answer on is the lease,
-# the first one qemu's DHCP hands out. Both forwards then lead to it, and "static" in
+# the first one qemu's DHCP hands out. One probe port serves every boot, and "static" in
 # run-host.sh's names means this address.
 sim_net=10.0.2.0/24
 sim_gateway=10.0.2.2

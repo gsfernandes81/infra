@@ -110,11 +110,15 @@ ssh_as() {
 # answer at the DHCP one is a FAIL; `wait_gavin dhcp` expects the DHCP one, as the first
 # boot leaves the box, and the other way round. `wait_gavin static` tries only the static.
 wait_gavin() {
-	local i p want=$static_port ports=("$static_port" "$dhcp_port")
-	case "${1:-}" in
-	static) ports=("$static_port") ;;
-	dhcp) want=$dhcp_port ports=("$dhcp_port" "$static_port") ;;
-	esac
+	local i p want=$static_port ports=("$static_port")
+	# Three keeps its DHCP lease throughout. Retry the same forward on startup.
+	if [ "$sim_dhcp_address" != "$sim_address" ]; then
+		case "${1:-}" in
+		dhcp) want=$dhcp_port ports=("$dhcp_port" "$static_port") ;;
+		static) ;;
+		*) ports+=("$dhcp_port") ;;
+		esac
+	fi
 	for i in $(seq 1 120); do
 		for p in "${ports[@]}"; do
 			echo "$p" > port
@@ -177,7 +181,9 @@ expect_compose=$(sed -n 's/^compose_version=//p' "$repo/leap/pins")
 printf 'sim-guest %s\n' "$(cat "$c/ssh/ssh_host_ed25519_key.pub")" > known
 sim_netdev="user,id=n0,net=$sim_net,host=$sim_gateway,dns=$sim_dns"
 sim_netdev+=",hostfwd=tcp:127.0.0.1:$static_port-$sim_address:22"
-sim_netdev+=",hostfwd=tcp:127.0.0.1:$dhcp_port-$sim_dhcp_address:22"
+if [ "$sim_dhcp_address" != "$sim_address" ]; then
+	sim_netdev+=",hostfwd=tcp:127.0.0.1:$dhcp_port-$sim_dhcp_address:22"
+fi
 # And for the setup play, each guest address at 127.0.0.<its last number> (below).
 play_static=127.0.0.${sim_address##*.}
 play_dhcp=127.0.0.${sim_dhcp_address##*.}
