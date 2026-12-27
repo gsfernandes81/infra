@@ -21,10 +21,14 @@ untracked, do not use `git add -f`, and remove it after the image has been built
 not create a Cloudflare Access application. Put the tunnel id it prints into
 `hosts/four/leap/system/cloudflared-config.yml`, then build from the repository root.
 
-The builder needs `util-linux`, `e2fsprogs`, `xz-utils`, `jq`, `openssl`, `curl`,
-`openssh-client` and `ca-certificates`. It works directly on the image file (no loop
-mount or btrfs mount). Keep the output and work on the WSL ext4 filesystem, not under
-`/mnt/c`, and allow space for the raw image plus 256 MiB:
+The builder needs `util-linux`, `e2fsprogs`, `mtools`, `xz-utils`, `jq`, `openssl`,
+`curl`, `openssh-client` and `ca-certificates`. It works directly on the image file (no
+loop mount or btrfs mount). It adds `cfg80211.ieee80211_regdom=IN` to the GRUB kernel
+command line in EFI before delivery so the country is set on the first power-on, and
+inserts the Combustion partition. Combustion installs the tracked `modprobe.d` option
+too, keeping the country if a later bootloader update replaces that command line. Keep
+the output and work on the WSL ext4 filesystem, not under `/mnt/c`, and allow space for
+the raw image plus 256 MiB:
 
 ```fish
 sudo leap/make-image four ~/four.img
