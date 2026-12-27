@@ -53,6 +53,16 @@ class Tables(unittest.TestCase):
         self.assertEqual(retired, IMAGE + storage.marker("", "") + storage.END + LOCAL)
         storage.validate("", retired, set(), {})
 
+    def test_optional_local_fields(self):
+        short = "/dev/root\t/ btrfs defaults\n/dev/boot /boot/efi vfat defaults 0\n"
+        full = storage.plan(short, None, MOUNT, MAPPER)[0]
+        self.assertTrue(full.startswith(short))
+        storage.validate(MAPPER, full, set(), {})
+        self.assertEqual(storage.plan(full, MAPPER, MOUNT, MAPPER)[0], full)
+        for row in short.splitlines(keepends=True):
+            with self.assertRaisesRegex(ValueError, "wrong field count"):
+                storage.plan(IMAGE, None, row, None)
+
     def test_refuse_drift(self):
         full = storage.plan(IMAGE, None, MOUNT, MAPPER)[0]
         for live, current, reason in (
@@ -83,7 +93,7 @@ class Tables(unittest.TestCase):
             (MAPPER, MOUNT.replace("nofail", "nofail,auto"), "encryption requires"),
             ("", "UUID=absent /data ext4 nofail 0 0\n", "unresolved automatic UUID"),
             ("", "FILL-FROM-disk /data ext4 defaults 0 0\n", "placeholder"),
-            ("", "/dev/root / ext4 defaults 0\n", "field count"),
+            ("", "/dev/root / ext4\n", "field count"),
             ("", "/dev/root / ext4 defaults 0 bad\n", "pass number"),
         ):
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
@@ -92,7 +102,7 @@ class Tables(unittest.TestCase):
     def test_array(self):
         block, crypt = native("zero")
         rows = block.splitlines()
-        expected = {rows[0].split()[0]: ["WXB2D76H9RCN", "WX12D96442JJ"]}
+        expected = {"/media/immich": {"source": rows[0].split()[0], "mappers": ["WXB2D76H9RCN", "WX12D96442JJ"]}}
         known = {row.split()[0][5:] for row in rows[3:]}
         storage.validate(crypt, block, known, expected)
         for index in (0, 1, 2):

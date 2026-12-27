@@ -181,17 +181,19 @@ zero and three, also edit `system/crypttab` there as a complete file. Preserve
 the tracked header (root-owned mode 0644); fstab retains stricter read
 permissions where present. Both files use the host's SELinux policy. Keep
 `storage_crypttab: true` and remove retired mappings from that file, even
-when retiring the last mapping. One leaves crypttab alone. For encrypted
-UUIDs, declare the member names in `storage_encrypted` in `host_vars` and
-order the primary mount after every member, using systemd unit escaping
-(`disk-a` becomes `disk\x2da`). All mounts of that UUID need `noauto,nofail`.
+when retiring the last mapping. One leaves crypttab alone. For each encrypted
+filesystem, declare its primary mount, source and member names in
+`storage_encrypted` in `host_vars`. Order that mount after every member,
+including direct mapper sources, using systemd unit escaping
+(`disk-a` becomes `disk\x2da`). All mounts of that source need `noauto,nofail`.
 Mappings require `noauto`. Automatic UUID entries must resolve on the host.
 Removing managed rows changes configuration only; data and mounts remain.
 
 Initial adoption accepts exact unmarked entries and an absent, empty or
 identical tracked crypttab. Other image and local fstab lines stay outside
-the block. Inspect conflicts privately and agree on the correct inputs before
-retrying. A digest in the opening marker covers the managed rows and tracked
+the block, including rows with optional dump or pass fields omitted.
+Managed rows require all six fields. Inspect conflicts privately and agree
+on the correct inputs before retrying. A digest in the opening marker covers the managed rows and tracked
 crypttab; local changes stop the run. Diffs omit unrelated lines. Leave
 markers intact. The digest detects accidental edits; it cannot establish
 ownership if both markers are removed.

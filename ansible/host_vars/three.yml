@@ -1,5 +1,9 @@
 ---
 storage_crypttab: true
+storage_encrypted:
+  /media/backup:
+    source: /dev/mapper/WXB2D76N8PYJ
+    mappers: [WXB2D76N8PYJ]
 leap_wired_dhcp: true
 leap_argon_fan: true
 

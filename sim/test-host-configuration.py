@@ -206,6 +206,27 @@ esac
         self.assertEqual(crypt.read_text(), saved + "# LOCAL-ONLY-DRIFT\n")
         self.assertTrue(fstab.read_text().startswith(original))
 
+    def test_storage_ordering(self):
+        # Run the actual role with the inventory's primary mount declarations.
+        fstab = self.root / "etc/fstab"
+        image = "/dev/root / btrfs defaults\n/dev/boot /boot/efi vfat defaults 0\n"
+        fstab.write_text(image)
+        for host in ("three", "zero"):
+            source = self.repo / "hosts" / host / "leap/fstab.append"
+            rows = source.read_text().splitlines(keepends=True)
+            dependency = re.search(r"x-systemd\.after=systemd-cryptsetup@[^,]+,", rows[0]).group()
+            args = ("--tags", "storage", "--check", "--diff")
+            self.assertIn("/etc/crypttab", self.play(host, *args))
+            rows[0] = rows[0].replace(dependency, "")
+            if host == "zero":
+                self.assertIn("/mnt", rows[2])
+                rows[2] = rows[2].replace("noauto,", "noauto," + dependency)
+            source.write_text("".join(rows))
+            self.play(host, *args, failure="incomplete encrypted filesystem dependencies")
+            self.assertEqual(fstab.read_text(), image)
+            self.assertFalse((self.root / "etc/crypttab").exists())
+            self.assertFalse(list((self.root / "root").iterdir()))
+
     def test_zero(self):
         profile = self.root / "etc/NetworkManager/system-connections/wired.nmconnection"
         profile.parent.mkdir(parents=True)

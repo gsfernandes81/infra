@@ -27,14 +27,18 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def entries(text, name):
+def entries(text, name, *, managed=False):
     require("\0" not in text and "\r" not in text, f"{name}: invalid characters")
     for number, line in enumerate(text.split("\n"), 1):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         where = f"{name}:{number}"
         fields = line.split()
-        require(len(fields) == (6 if name == "fstab" else 4), f"{where}: wrong field count")
+        if name == "fstab":
+            require((6 if managed else 4) <= len(fields) <= 6, f"{where}: wrong field count")
+            fields.extend(["0"] * (6 - len(fields)))
+        else:
+            require(len(fields) == 4, f"{where}: wrong field count")
         require("FILL-FROM-" not in line, f"{where}: unresolved placeholder")
         yield where, fields, line
 
@@ -63,6 +67,15 @@ def unit(name):
 
 
 def validate(crypt, fstab, known, encrypted):
+    members = {}
+    for primary in encrypted.values():
+        require(isinstance(primary, dict) and isinstance(primary.get("source"), str)
+                and isinstance(primary.get("mappers"), list) and primary["mappers"]
+                and all(isinstance(m, str) for m in primary["mappers"]),
+                "invalid primary encrypted mount declaration")
+        source = source_key(primary["source"])
+        require(source not in members, "duplicate primary encrypted source")
+        members[source] = set(primary["mappers"])
     mappings = {}
     devices = set()
     crypt_rows = list(entries(crypt, "crypttab"))
@@ -75,7 +88,7 @@ def validate(crypt, fstab, known, encrypted):
         require("noauto" in opts and "auto" not in opts, f"{where}: mapping requires noauto")
     names = {v: k for k, v in mappings.items()}
 
-    def dependencies(where, source, opts):
+    def dependencies(where, source, opts, primary=None):
         refs = set()
         for opt in opts:
             if opt.startswith("x-systemd.after") and "cryptsetup" in opt:
@@ -83,6 +96,13 @@ def validate(crypt, fstab, known, encrypted):
                 require(key == "x-systemd.after" and value in names,
                         f"{where}: invalid or unknown cryptsetup dependency")
                 refs.add(names[value])
+        # Unlock discovers the mount from its explicit ordering, even when
+        # the source itself names the mapper.
+        if primary is not None:
+            require(source_key(source) == source_key(primary["source"]),
+                    f"{where}: wrong encrypted filesystem source")
+            require(refs == members[source_key(source)],
+                    f"{where}: incomplete encrypted filesystem dependencies")
         if source.startswith("/dev/mapper/"):
             mapper = source[len("/dev/mapper/"):]
             require(mapper in mappings, f"{where}: unknown mapper")
@@ -109,17 +129,16 @@ def validate(crypt, fstab, known, encrypted):
         require(re.fullmatch("[0-9]+", dump) and re.fullmatch("[0-9]+", order),
                 f"{where}: invalid dump or pass number")
         opts = set(options.split(","))
-        refs = dependencies(where, source, opts)
+        refs = dependencies(where, source, opts, encrypted.get(key[1]) if key[0] == "mount" else None)
         sources.setdefault(source_key(source), []).append((where, opts, refs))
 
-    required = {source_key(k): set(v) for k, v in encrypted.items()}
-    require(required.keys() <= sources.keys(), "missing encrypted filesystem")
+    require(all(("mount", target) in seen for target in encrypted), "missing primary encrypted mount")
     for source, group in sources.items():
-        refs = set().union(*(r for _, _, r in group))
-        if source in required:
-            require(refs and refs == required[source], "incomplete encrypted filesystem dependencies")
-        for where, opts, _ in group:
-            if refs:
+        backed = any(r for _, _, r in group)
+        for where, opts, refs in group:
+            if source in members:
+                require(refs <= members[source], f"{where}: unexpected encrypted filesystem dependency")
+            if backed:
                 require({"noauto", "nofail"} <= opts and not opts.intersection(
                     {"auto", "fail", "x-systemd.automount"}), f"{where}: encryption requires noauto,nofail")
             if source.startswith("uuid=") and ("noauto" not in opts or "auto" in opts):
@@ -135,7 +154,7 @@ def plan(live, current, block, crypt):
     """Return the candidate and only the safe, managed portion of the old fstab."""
     require(not block or block.endswith("\n"), "managed rows need a final newline")
     require("infra storage" not in block and "FILL-FROM-" not in block, "invalid managed block")
-    rows = {mount_key(fields): line for _, fields, line in entries(block, "fstab")}
+    rows = {mount_key(fields): line for _, fields, line in entries(block, "fstab", managed=True)}
     lines = re.findall(r"[^\n]*\n|[^\n]+$", live)
     marks = [i for i, line in enumerate(lines) if re.match(r"^\s*#\s*(begin|end)\s+infra storage", line, re.IGNORECASE)]
     if marks:
