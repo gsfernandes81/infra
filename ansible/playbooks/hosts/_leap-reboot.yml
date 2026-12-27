@@ -1,6 +1,5 @@
 ---
-# Use raw because the first boot may lack Python and the new network profile can change the
-# address. A required package reboot must complete before setup can continue.
+# Use raw because the first boot may lack Python. A required package reboot must complete before setup can continue.
 
 - name: "If a reboot is needed: read the containers"
   ansible.builtin.raw: docker ps --format '{{ "{{" }}.Names{{ "}}" }}'
@@ -47,13 +46,6 @@
   changed_when: true
   when: reboot_go | bool
   become: true
-
-# -e ansible_host outranks anything a play can set, so the new address goes to ssh as its
-# HostName, which wins over the destination; the jump and the HostKeyAlias still apply.
-- name: "If the address moves: reconnect at {{ reboot_to | default('') }}"
-  ansible.builtin.set_fact:
-    ansible_ssh_extra_args: -o HostName={{ reboot_to }}
-  when: reboot_go | bool and reboot_to | default('') | length > 0
 
 - name: "If rebooting: wait for it to answer"
   ansible.builtin.wait_for_connection:

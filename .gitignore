@@ -39,7 +39,7 @@ qBittorrent.conf
 *.sql.gz
 *.dump
 
-# check-system-drift is Python
+# Python bytecode
 __pycache__/
 
 # Ansible retry files — a list of failed hosts, regenerated on demand.

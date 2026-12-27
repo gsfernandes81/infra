@@ -29,8 +29,7 @@ printf '[rebootmgr]\nstrategy=off\n' > /etc/rebootmgr/rebootmgr.conf
 printf 'REBOOT_METHOD=none\n' > /etc/transactional-update.conf
 systemctl disable transactional-update.timer
 
-# One mountpoint per fstab shape setup.sh writes, made in the snapshot as a host's
-# first-boot script would.
+# One mountpoint per fstab shape setup.sh writes, made in the snapshot as setup does.
 mkdir -p /media/sv /media/svid /media/whole /media/bad
 
 # The journal's warnings and errors also go to the serial console, so a boot that never

@@ -5,7 +5,7 @@
 # infra-mode: 0644
 #
 # three's tunnel routing, written by hand from the tunnel id
-# ansible/playbooks/server-create-host-tunnel.yml printed when it made the tunnel. This file
+# ansible/playbooks/cloudflare/host-tunnel.yml printed when it made the tunnel. This file
 # IS the routing: a hostname missing from it serves 404. The tunnel is locally managed,
 # with no remote configuration, so the rules below are in force.
 #

@@ -2,37 +2,6 @@
 # shellcheck disable=SC2034,SC2054  # read by run-host.sh; commas belong to qemu
 # three's stand-ins for sim/microos/run-host.sh; sourced, never run.
 #
-# three's tunnel config has been tracked since the visit, so run-host.sh gives it a moved
-# box's stick, with tunnel credentials and syncthing-three's .env. After the first boot
-# and the setup play, the hooks below do what the visit did next: put a tunnel in place as
-# cloudflare/host-tunnel.yml and install-system-file would, format the drive with
-# make-backup, and unlock it with the README's own command.
-
-# zero's three values in three's files, swapped for the run's own stand-ins:
-# zero's host key, which the runner's stand-in for zero answers with (zero-known-hosts);
-# zero's restore key, which the stand-in reads its backups back with
-# (restore-authorized-keys); and zero's tailnet address, which is both where three's pull
-# connects (backup-ssh-config) and where a restore must come from (from=). qemu's host
-# address on this network is both: the VM reaches the runner there, and the runner's
-# connections into the VM arrive from it. Everything else in the files is the tracked
-# text, as the box carries it.
-rm -f zero-host zero-host.pub restore-key restore-key.pub
-ssh-keygen -q -t ed25519 -N '' -C 'sim zero host' -f zero-host
-ssh-keygen -q -t ed25519 -N '' -C 'sim zero restore' -f restore-key
-zero_addr=$(sed -n 's/^[[:space:]]*HostName //p' "$repo/hosts/three/leap/system/backup-ssh-config")
-# Each key is swapped as the file holds it, the placeholder before zero's values were
-# committed on 2026-11-20 and zero's real key since: the host key is what follows `zero` on
-# known_hosts' one line, the restore key what follows the options on authorized_keys' one.
-zero_host_key=$(awk '$1 == "zero" { $1 = ""; sub(/^ /, ""); print }' "$repo/hosts/three/leap/system/zero-known-hosts")
-zero_restore_key=$(grep '^restrict,' "$repo/hosts/three/leap/system/restore-authorized-keys" | sed 's/^.*" //')
-[ -n "$zero_host_key" ] && [ -n "$zero_restore_key" ] && [ "$zero_host_key" != "$zero_restore_key" ] ||
-	{ echo "FAIL could not read zero's host key and restore key out of three's files"; exit 1; }
-declare -A standin=(
-	["$zero_host_key"]="$(cut -d' ' -f1,2 zero-host.pub)"
-	["$zero_restore_key"]="$(cat restore-key.pub)"
-	["$zero_addr"]=10.0.2.2
-)
-
 # three has no static address: it takes whatever DHCP gives it. So its network here is
 # qemu's own default, not the UK's subnet, and the address it must answer on is the lease,
 # the first one qemu's DHCP hands out. Both forwards then lead to it, and "static" in
@@ -52,17 +21,18 @@ fail_or_skip() {
 # syncthing-three requires no name from .env; anything asked for gets a made-up value.
 standin_env() { openssl rand -hex 16; }
 deployments=(syncthing-three)
-carried=()
 volumes=()
 
 # The WD Red, new and blank, on USB as the Argon's bridge puts it. Its size is how the
 # hooks find it on the box; make-backup formats it there.
 drive_bytes=$((1536 * 1024 * 1024))
 make_disks() {
+	mkfs.vfat -C -n SIMESP esp.img 65536
 	truncate -s "$drive_bytes" backup.img
 	echo "a blank $((drive_bytes / 1024 / 1024))M drive for the array"
 }
 disk_args=(
+	-drive file="$PWD/esp.img",if=virtio,format=raw
 	-drive file="$PWD/backup.img",if=none,id=backup,format=raw
 	-device usb-storage,bus=xhci.0,drive=backup,serial=WD-WXB2D76N8PYJ
 )
@@ -73,7 +43,7 @@ luks_password=$(openssl rand -hex 12)
 # terminal: unlock.py answers sudo's prompt and then systemd's.
 sim_unlock() {
 	if SIM_SUDO_PW=$password SIM_LUKS_PW=$luks_password python3 -I "$here/host/unlock.py" \
-		-i key -p "$(cat port)" -o StrictHostKeyChecking=no -o UserKnownHostsFile=known \
+		-i key -p "$(cat port)" -o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest -o UserKnownHostsFile=known \
 		-o BatchMode=yes gavin@127.0.0.1 \
 		-- "sudo systemctl start systemd-cryptsetup@WXB2D76N8PYJ.service; and sudo systemctl start media-backup.mount" \
 		> unlock.log 2>&1; then
@@ -110,7 +80,7 @@ DIAG
 
 sim_after_setup() {
 	local dev
-	echo "===== three's tunnel, as cloudflare/host-tunnel.yml and install-system-file leave it"
+	echo "===== three's tunnel, as cloudflare/host-tunnel.yml and configure.yml leave it"
 	# Stand-in credentials, and a config in the shape of every host's, then the start
 	# cloudflared gets once the config is in place.
 	if ! { printf '%s\n' "$password"; cat <<TUNNEL; } | ssh_as gavin@127.0.0.1 "sudo -S -p '' bash -s" 2>&1 | sed 's/^/    /'; then
@@ -135,7 +105,7 @@ TUNNEL
 	echo "===== the array, made by make-backup and unlocked as the README says"
 	dev=$(ssh_as gavin@127.0.0.1 "lsblk -dnbro NAME,SIZE" | awk -v s="$drive_bytes" '$2 == s { print "/dev/" $1 }' || true)
 	echo "the blank drive is ${dev:-not found}"
-	# The script under test, not the box's checkout, which is main's until the deploy stage.
+	# Transfer only the array tool under test.
 	ssh_as gavin@127.0.0.1 "cat > /tmp/make-backup" < "$repo/hosts/three/leap/make-backup" ||
 		echo "FAIL could not copy make-backup to the box"
 	if { printf '%s\n' "$password" "$dev" "$luks_password" "$luks_password"; } |
@@ -272,8 +242,8 @@ SETUP
 	sed 's/^/    /' simextra.log
 	cat > "$unlock_inv" <<INV
 [fleet]
-three ansible_host=127.0.0.1 ansible_port=$static_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null' only='^/media/backup\$'
-three-b ansible_host=127.0.0.1 ansible_port=$static_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null' only='^/var/simextra\$'
+three ansible_host=127.0.0.1 ansible_port=$static_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest -o UserKnownHostsFile=$PWD/known' only='^/media/backup\$'
+three-b ansible_host=127.0.0.1 ansible_port=$static_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest -o UserKnownHostsFile=$PWD/known' only='^/var/simextra\$'
 sim-gone ansible_host=127.0.0.1 ansible_port=9 ansible_user=gavin
 [control]
 localhost
@@ -335,7 +305,7 @@ INV
 		sed "s/^ssh -t three '//; s/'\$//")
 	echo "    the README's lock: $lock"
 	if [ -n "$lock" ] && SIM_SUDO_PW=$password python3 -I "$here/host/unlock.py" \
-		-i key -p "$(cat port)" -o StrictHostKeyChecking=no -o UserKnownHostsFile=known \
+		-i key -p "$(cat port)" -o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest -o UserKnownHostsFile=known \
 		-o BatchMode=yes gavin@127.0.0.1 -- "$lock" > lock.log 2>&1 && grep -q '^locked' lock.log; then
 		echo "PASS the README's lock command locks the array the play unlocked"
 	else

@@ -1,4 +1,4 @@
-"""Exercise the real plays with local Git repositories and a stub installer."""
+"""Exercise the real plays with local Git repositories and stub inventory."""
 import json
 import os
 from pathlib import Path
@@ -9,8 +9,6 @@ import unittest
 
 
 PLAYS = Path(__file__).resolve().parents[1] / "ansible/playbooks"
-INSTALL = "hosts/install-system-files.yml"
-SYNC = "hosts/sync.yml"
 
 
 def git(repo, *args):
@@ -34,112 +32,66 @@ class Safety(unittest.TestCase):
         git(self.control, "init", "-q", "-b", "main")
         git(self.control, "config", "user.name", "Sim")
         git(self.control, "config", "user.email", "sim@example.invalid")
-        installer = self.control / "bin/install-system-file"
-        installer.parent.mkdir()
-        installer.write_text("""#!/bin/sh
-host=${PWD##*/}
-if [ "$1" = --list ]; then
-    echo hosts/$host/system/a
-    echo hosts/$host/system/b
-elif [ "$2" = --commit ]; then
-    echo "$1" >> "../$host.installed"
-elif [ -f ../refuse ] && [ "$host:$1" = beta:a ]; then
-    echo 'stub validator refused a' >&2
-    exit 1
-else
-    echo pending
-fi
-""")
-        installer.chmod(0o755)
-        git(self.control, "add", "bin")
-        git(self.control, "commit", "-qm", "installer")
+        git(self.control, "commit", "--allow-empty", "-qm", "controller")
         self.inventory = self.root / "inventory"
         lines = ["[fleet]"]
         for host in ("alpha", "beta"):
-            git(self.root, "clone", "-q", str(self.control), host)
-            lines.append(f"{host} ansible_connection=local ansible_python_interpreter={sys.executable} "
-                         f"infra_checkout={self.root / host}")
+            lines.append(f"{host} ansible_connection=local ansible_python_interpreter={sys.executable}")
         self.inventory.write_text("\n".join(lines) + "\n")
         self.beta = self.root / "beta"
+        git(self.root, "clone", "-q", str(self.control), "beta")
 
-    def play(self, *args, name=INSTALL, failure=None):
+    def play(self, *args, name, failure=None):
         variables = dict(control_checkout=str(self.control), ansible_become=False)
         result = subprocess.run(
             ["ansible-playbook", "-i", self.inventory, PLAYS / name, "-e", json.dumps(variables), *args],
             cwd=self.root, env=dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_PIPELINING="1",
+                                    ANSIBLE_LIBRARY=str(PLAYS.parent / "library"),
                                     ANSIBLE_ROLES_PATH=str(PLAYS.parent / "roles")),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         if failure:
             self.assertNotEqual(result.returncode, 0, result.stdout)
             self.assertIn(failure, result.stdout)
-            self.assertEqual(list(self.root.glob("*.installed")), [], result.stdout)
         else:
             self.assertEqual(result.returncode, 0, result.stdout)
         return result.stdout
 
     def test_fleet_scope(self):
-        for name in [INSTALL, SYNC, "storage/unlock.yml"]:
-            self.play("-e", "target=alpha", name=name, failure="Use --limit")
+        self.play("-e", "target=alpha", name="storage/unlock.yml", failure="Use --limit")
 
-    def test_clean(self):
-        self.play("--check")
-        self.assertFalse(list(self.root.glob("*.installed")))
-        self.play()
-        for host in ("alpha", "beta"):
-            self.assertEqual((self.root / f"{host}.installed").read_text(), "a\nb\n")
+    def test_standalone_source_check(self):
+        pins = self.root / "pins"
+        source = pins / "beta/SOURCE"
+        source.parent.mkdir(parents=True)
+        url = "https://example.invalid/beta"
+        git(self.beta, "remote", "set-url", "origin", url)
+        source.write_text(f"{url} {git(self.beta, 'rev-parse', 'HEAD')}\n")
 
-    def test_dirty(self):
-        (self.beta / "bin/untracked").touch()
-        self.play(failure="bin/untracked")
-        self.play("--limit", "alpha")
-        self.assertEqual((self.root / "alpha.installed").read_text(), "a\nb\n")
+        def check(status, expected):
+            result = subprocess.run([PLAYS.parents[1] / "bin/check-sources", pins, self.root],
+                                    cwd=self.root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, status, result.stderr)
+            self.assertIn(expected, result.stdout)
+            self.assertNotIn("sentinel", result.stdout + result.stderr)
 
-    def test_dirty_backup_sources(self):
-        for checkout in (self.control, self.beta):
-            path = checkout / "ansible/roles/backup/files/receiver/backup-pull"
-            path.parent.mkdir(parents=True)
-            path.touch()
-            self.play(failure="?? ansible/roles/backup/files/")
-            path.unlink()
-
-    def test_unreachable(self):
-        # OpenSSH reports connection failure as 255; 1 means a remote command failed.
-        ssh = self.root / "ssh"
-        ssh.write_text("#!/bin/sh\nexit 255\n")
-        ssh.chmod(0o755)
-        self.inventory.write_text(self.inventory.read_text().replace(
-            "beta ansible_connection=local", f"beta ansible_connection=ssh ansible_ssh_executable={ssh}"))
-        self.play(failure="UNREACHABLE")
-
-    def test_refusal(self):
-        (self.root / "refuse").touch()
-        for args in [[], ["--check"]]:
-            output = self.play(*args, failure="beta: preview failed for a")
-            self.assertIn("stub validator refused a", output)
-
-    def test_sync_before_preview(self):
-        old = git(self.beta, "rev-parse", "HEAD")
-        git(self.control, "commit", "--allow-empty", "-qm", "reviewed")
-        self.play("--check", failure="hosts/sync.yml")
-        self.play("--check", "--limit", "beta", name=SYNC, failure="hosts/sync.yml")
-        self.assertEqual(git(self.beta, "rev-parse", "HEAD"), old)
-        self.assertFalse((self.beta / ".git/FETCH_HEAD").exists())
-        self.play("--limit", "beta", name=SYNC)
-        self.assertEqual(git(self.beta, "rev-parse", "HEAD"), git(self.control, "rev-parse", "HEAD"))
-        self.assertEqual(git(self.root / "alpha", "rev-parse", "HEAD"), old)
-        self.play("--check", "--limit", "beta")
-        self.assertFalse(list(self.root.glob("*.installed")))
-        self.play()
-        self.assertEqual(git(self.root / "alpha", "rev-parse", "HEAD"), git(self.control, "rev-parse", "HEAD"))
-
-    def test_unreviewed_origin(self):
-        old = git(self.beta, "rev-parse", "HEAD")
-        git(self.root, "clone", "-q", str(self.control), "other")
-        git(self.root / "other", "-c", "user.name=Sim", "-c", "user.email=sim@example.invalid",
-            "commit", "--allow-empty", "-qm", "newer")
-        git(self.beta, "remote", "set-url", "origin", str(self.root / "other"))
-        self.play(name=SYNC, failure="but the controller reviewed")
-        self.assertEqual(git(self.beta, "rev-parse", "HEAD"), old)
+        check(0, "beta: ok")
+        (self.beta / "edit").touch()
+        check(1, "DIRTY")
+        (self.beta / "edit").unlink()
+        git(self.beta, "remote", "set-url", "origin", url + "/sentinel")
+        check(1, "mismatched origin")
+        git(self.beta, "remote", "set-url", "origin", url)
+        source.write_text(f"{url} deadbeef\n")
+        check(1, "DRIFT")
+        source.write_text(f"{url} malformed\n")
+        check(1, "MALFORMED")
+        source.write_text(f"{url}\n")
+        check(0, "registry-deployed")
+        source.rename(pins / "beta/disabled")
+        check(1, "no SOURCE files")
+        source.write_text(f"{url} deadbeef\n")
+        source.parent.rename(pins / "missing")
+        check(1, "no git checkout")
 
     def test_inventory_preview(self):
         # Stop before data collection; only the controller Git checks are under test.
@@ -174,12 +126,8 @@ fi
         guard("hosts/update-leap", "alpha", "Use --limit", "-e", "target=beta")
         guard("hosts/update-leap", "a*", "Use --limit")
         guard("runners/server", "alpha", "Expected one permitted inventory hostname", "-e", "target=alpha")
-        guard("hosts/setup-leap", "alpha", "Missing hosts/alpha/leap/MOVED")
-        moved = self.control / "hosts/alpha/leap/MOVED"
-        moved.parent.mkdir(parents=True)
-        moved.touch()
-        for play in ("hosts/setup-leap", "hosts/update-leap"):
-            self.assertIn("Require exactly one named", guard(play, "alpha"))
+        self.assertIn("Require exactly one named", guard("hosts/update-leap", "alpha"))
+        guard("hosts/setup-leap", "gamma", "Use --limit")
 
 
 if __name__ == "__main__":

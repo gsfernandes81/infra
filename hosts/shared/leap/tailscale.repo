@@ -6,7 +6,7 @@
 #
 # Tailscale's own signed repository, which keeps old versions so a bad release can be
 # downgraded (docs/decisions.md § Every box has two ways in). Leap 16.1 has no path of its
-# own there yet, so this is 16.0's. The first-boot script imports the signing key from
+# own there yet, so this is 16.0's. The setup play imports the signing key from
 # leap/tailscale-repo.gpg, the reviewed copy, before zypper first reads this.
 #
 # Priority 90, ahead of the distribution's 99, because Leap 16.1 ships a tailscale of its

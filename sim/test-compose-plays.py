@@ -12,20 +12,12 @@ ANSIBLE = Path(__file__).resolve().parents[1] / "ansible"
 
 
 class Placement(unittest.TestCase):
-    def test_stick_and_inventory_agree(self):
+    def test_inventory_placement_and_mounts(self):
         inventory = json.loads(subprocess.check_output(
             ["ansible-inventory", "--list"], cwd=ANSIBLE))
-        address = subprocess.check_output(
-            ["sh", "../leap/read-carry", "restore-address", "group_vars/all.yml"],
-            cwd=ANSIBLE, text=True).strip()
-        self.assertEqual(address, inventory["_meta"]["hostvars"]["zero"]["tailnet_addresses"]["three"])
         assigned = set()
         for host in inventory["containerized"]["hosts"]:
             names = inventory["_meta"]["hostvars"][host]["compose_deployments"]
-            carried = subprocess.check_output(
-                ["sh", "../leap/read-carry", "deployments", f"host_vars/{host}.yml"],
-                cwd=ANSIBLE, text=True).splitlines()
-            self.assertEqual(names, carried)
             for name in names:
                 self.assertNotIn(name, assigned)
                 compose = ANSIBLE.parent / "deployments" / name / "compose.yaml"
@@ -35,53 +27,6 @@ class Placement(unittest.TestCase):
                 for mount in mounts:
                     self.assertTrue(mount.startswith("/"), name)
                 assigned.add(name)
-
-    def test_stick_refuses_invalid_placement(self):
-        for text in ("", "compose_deployments: []", "compose_deployments:\n  - ../other",
-                     "compose_deployments: [dev, dev]", "compose_deployments: [dev, true]",
-                     "compose_deployments: [dev]\ncompose_deployments: [other]",
-                     "compose_deployments: [dev]\n---\ncompose_deployments: [other]"):
-            result = subprocess.run(["sh", "../leap/read-carry", "deployments", "-"],
-                                    cwd=ANSIBLE, text=True, input=text, capture_output=True)
-            self.assertNotEqual(result.returncode, 0, text)
-            self.assertEqual(result.stdout, "", text)
-
-    def test_restore_address(self):
-        for value in ("null", "not-an-ip", "100.1.2.256", "100.1.2.3, three: 100.1.2.4"):
-            result = subprocess.run(["sh", "../leap/read-carry", "restore-address", "-"],
-                                    cwd=ANSIBLE, text=True, capture_output=True,
-                                    input=f"tailnet_addresses: {{three: {value}}}\n")
-            self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(result.stdout, "")
-
-    def test_carry_files(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            project = root / "deployments/books"
-            project.mkdir(parents=True)
-            (project / "compose.yaml").touch()
-            (project / ".env").write_text(f"OR3_SECRETS={root}/.or3-dev-secrets\n")
-            (root / ".books-secrets").mkdir()
-            check = ["sh", "../leap/check-carry", tmp, tmp, "books"]
-            missing = subprocess.run(check, cwd=ANSIBLE, text=True, capture_output=True)
-            self.assertNotEqual(missing.returncode, 0)
-            self.assertIn("missing or invalid secrets directory", missing.stderr)
-            (root / ".or3-dev-secrets").mkdir()
-            approved = subprocess.check_output(check, cwd=ANSIBLE, text=True).splitlines()
-            self.assertCountEqual(approved, [".books-secrets", ".or3-dev-secrets"])
-            for extra in (root / ".other-secrets", root / "deployments/other/.env"):
-                extra.parent.mkdir(parents=True, exist_ok=True)
-                if extra.name.endswith("-secrets"):
-                    extra.mkdir()
-                else:
-                    extra.touch()
-                result = subprocess.run(check, cwd=ANSIBLE, text=True, capture_output=True)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(str(extra), result.stderr)
-                if extra.is_dir():
-                    extra.rmdir()
-                else:
-                    extra.unlink()
 
 
 class Compose(unittest.TestCase):

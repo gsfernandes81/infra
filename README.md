@@ -18,8 +18,10 @@ in [host_vars](ansible/host_vars/).
 - **For Services:** Edit the Compose files in [deployments/](deployments/).
   The controller delivers public files to `/opt/infra/<name>/` and installs
   [Vault credentials](docs/service-vault.md) separately.
-- **For System files:** Edit `hosts/<host>/leap/system/` on Leap or
-  `hosts/two/system/` on Alpine. Each file's `infra-` header gives its install path.
+- **For System files:** Review the [roles](ansible/roles/), inventory and
+  native files under `hosts/`. Use `hosts/configure.yml` from the controller.
+  Managed hosts need no infrastructure checkout. Keep existing recovery
+  copies. [Automated bare-metal recovery is unavailable](ansible/README.md#rebuilding-an-existing-leap-host).
 - **For Administration:** On the phone (Termux) or laptop (WSL), run
   [Ansible operations](ansible/README.md) from `ansible/` so Ansible loads the
   repository's configuration and inventory. The [development container](dev/)

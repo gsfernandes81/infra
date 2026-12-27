@@ -20,7 +20,7 @@ systemctl enable sshd
 zypper --non-interactive install bcache-tools btrfsprogs docker
 systemctl enable docker
 
-# The array's mountpoint, made in the snapshot as a host's first-boot script would.
+# The array's mountpoint, made in the snapshot as setup does.
 mkdir -p /media/array
 
 mkdir -p /etc/rebootmgr

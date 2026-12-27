@@ -6,12 +6,11 @@ on:
       - 'hosts/**/system/**'
       - 'hosts/*/leap/fstab.append'
       - 'sim/test-storage.py'
-      - 'bin/install-system-file'
+      - 'sim/host-configuration/**'
       - 'hosts/shared/**'
       - 'sim/test-host-configuration.py'
       - 'sim/test-host-power.py'
-      - 'leap/*-carry'
-      - 'leap/make-stick'
+      - 'leap/**'
       - 'deployments/**'
       - 'dev/**'
       - 'sim/test-ansible-safety.py'
@@ -22,6 +21,7 @@ on:
       - 'sim/test-vault.py'
       - 'vault/**'
       - 'bin/check-secrets'
+      - 'bin/check-sources'
       - '.github/workflows/ansible-safety.yml'
   workflow_dispatch:
 
@@ -37,8 +37,8 @@ jobs:
         with:
           persist-credentials: false
       - run: pipx install ansible-core
-      - run: python3 sim/test-ansible-safety.py -v
       - run: ansible-galaxy collection install -r ansible/requirements.yml
+      - run: python3 sim/test-ansible-safety.py -v
       - name: Check all public playbooks
         working-directory: ansible
         run: ansible-playbook --syntax-check -e deployment=immich playbooks/*/[!_]*.yml

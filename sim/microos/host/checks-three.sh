@@ -83,5 +83,4 @@ check "argon-fan is enabled and runs, waiting for its bus" sh -c '
 	systemctl is-enabled argon-fan.service && systemctl is-active argon-fan.service'
 check "i2c-dev is loaded at boot" test -d /sys/module/i2c_dev
 show sh -c 'journalctl -b --no-pager -u argon-fan | tail -n 4'
-show sh -c 'findmnt -no FSTYPE,OPTIONS /boot/efi || echo "nothing mounted at /boot/efi"
-	tail -n 1 /boot/efi/extraconfig.txt 2>&1; grep "extraconfig\|boot/efi" /var/log/infra-firstboot.log'
+check "firmware installed on FAT" sh -c 'findmnt -n -M /boot/efi -t vfat && test -s /boot/efi/extraconfig.txt'

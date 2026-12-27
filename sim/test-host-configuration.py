@@ -136,7 +136,13 @@ esac
 
     def verify(self, host):
         folder = "system" if host == "two" else "leap/system"
-        for src in (REPO / "hosts" / host / folder).iterdir():
+        sources = list((REPO / "hosts" / host / folder).iterdir())
+        if host in ("one", "zero"):
+            sources.append(REPO / "sim/host-configuration" / f"{host}.nmconnection")
+        if host in ("zero", "three"):
+            side = "sender" if host == "zero" else "receiver"
+            sources.extend((REPO / "ansible/roles/backup/files" / side).iterdir())
+        for src in sources:
             fields = dict(re.findall(r"^# infra-(\w+):\s*(.*)$", src.read_text(), re.M))
             dest = self.root / fields["path"].lstrip("/") / fields["name"]
             self.assertEqual(dest.read_bytes(), src.read_bytes(), dest)
@@ -168,6 +174,42 @@ esac
         self.play("one")
         self.verify("one")
         self.assertIn("changed=0", self.play("one"))
+
+    def test_setup_preview(self):
+        # Keep the package decision, pin comparison and imported configure play.
+        # Replace system probes in the disposable controller, never run a transaction.
+        for name in ("packages", "pins", "tailscale-repo.gpg"):
+            shutil.copy(REPO / "leap" / name, self.repo / "leap")
+        plays = self.controller / "playbooks/hosts"
+        setup = plays / "setup-leap.yml"
+        text = setup.read_text()
+        for register, output in (("setup_lack", "ID=opensuse-leap package=strace"),
+                                 ("setup_extras", "baseline tmux"),
+                                 ("setup_pending", "none"),
+                                 ("setup_ways", "tunnel Running")):
+            text, count = re.subn(
+                rf"      ansible.builtin.(?:raw|shell): \|\n(?:        .*\n|\n)+?      register: {register}\n",
+                lambda _: f"      ansible.builtin.shell: printf '%s\\n' {output}\n      register: {register}\n",
+                text)
+            self.assertEqual(count, 1)
+        setup.write_text(text)
+        pins = plays / "_leap-pins-read.yml"
+        pins.write_text(re.sub(r"  ansible.builtin.shell: \|.*?  register: upd_before",
+                               "  ansible.builtin.shell: echo arch=x86_64; echo cloudflared=; echo compose=\n"
+                               "  register: upd_before", pins.read_text(), flags=re.S))
+        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
+        args = dict(play="hosts/setup-leap")
+        self.play("one", "--check", failure="Require committed controller inputs", **args)
+        subprocess.run(["git", "add", "hosts", "leap", "ansible"], cwd=self.repo, check=True)
+        subprocess.run(["git", "-c", "user.name=Sim", "-c", "user.email=sim@example.invalid",
+                        "commit", "-qm", "fixture"], cwd=self.repo, check=True)
+        result = self.play("one", "--check", **args)
+        for message in ("package=strace", "On no list: tmux", "Would ask to reboot for: the missing packages",
+                        "Install the wired profile", "Validate and install storage tables together"):
+            self.assertIn(message, result)
+        self.assertFalse((self.root / "etc/NetworkManager").exists())
+        self.assertFalse(list((self.root / "root").iterdir()))
+        self.assertNotIn("reboot", self.log.read_text())
 
     def test_storage(self):
         fstab = self.root / "etc/fstab"
@@ -358,7 +400,6 @@ case $1 in
 esac
 """)
         binary.chmod(0o755)
-        (self.repo / "hosts/zero/leap/MOVED").unlink()
         for host in ("one", "two", "three"):
             self.play(host, "--check", play=play, failure="Only the backup sender")
         self.assertIn("DRY RUN: the key does not exist", self.play("zero", "--check", play=play))

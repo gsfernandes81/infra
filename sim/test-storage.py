@@ -118,25 +118,6 @@ class Tables(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cyclic"):
             storage.validate(crypt.replace(dep, dep.replace("WXB2D76H9RCN", "WX12D96442JJ")), block, known, expected)
 
-    def test_installer_guard(self):
-        with tempfile.TemporaryDirectory() as temp:
-            repo = Path(temp)
-            shutil.copytree(REPO / "bin", repo / "bin")
-            system = repo / "hosts" / os.uname().nodename.split(".")[0] / "system"
-            system.mkdir(parents=True)
-            _, crypt = native("three")
-            for name in ("crypttab", "fstab", "alias"):
-                (system / name).write_text(crypt.replace("infra-name: crypttab", "infra-name: " +
-                                                         ("crypttab" if name == "alias" else name)))
-            cmd = [sys.executable, repo / "bin/install-system-file"]
-            listed = subprocess.check_output([*cmd, "--list"], text=True)
-            self.assertNotIn("crypttab", listed)
-            self.assertNotIn("fstab", listed)
-            for name in ("crypttab", "fstab", "alias"):
-                run = subprocess.run([*cmd, name, "--new"], capture_output=True, text=True, check=False)
-                self.assertNotEqual(run.returncode, 0)
-                self.assertIn("storage tables require", run.stderr)
-
 
 class Recovery(unittest.TestCase):
     def setUp(self):

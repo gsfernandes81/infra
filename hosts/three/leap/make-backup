@@ -1,7 +1,8 @@
 #!/bin/bash
-# Makes three's backup array on a new, empty drive, once, at the visit, as root on three:
+# Makes three's backup array on a new, empty drive, once, at the visit.
+# On three, in the directory containing the reviewed standalone script:
 #
-#   sudo ~/infra/hosts/three/leap/make-backup /dev/sdX
+#   sudo ./make-backup /dev/sdX
 #
 # It ERASES <device>. It writes LUKS2 with Adiantum (a Pi 4
 # has no AES instructions), labelled WXB2D76N8PYJ, the label /etc/crypttab names; inside it a
@@ -27,7 +28,7 @@ dev=$1
 [ "$(hostname)" = three ] || die "this is $(hostname), not three"
 case "$dev" in /dev/sd[a-z]) ;; *) die "$dev is not a whole /dev/sdX disk" ;; esac
 [ -b "$dev" ] || die "no block device $dev"
-id backup >/dev/null 2>&1 || die "no backup user; this box was not made by three's first boot"
+id backup >/dev/null 2>&1 || die "missing installed backup account"
 
 serial=$(lsblk -dno SERIAL "$dev")
 [ "${serial#WD-}" = WXB2D76N8PYJ ] || die "$dev is not the WD named in crypttab"

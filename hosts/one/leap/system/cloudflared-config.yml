@@ -4,17 +4,11 @@
 # infra-name: config.yml
 # infra-mode: 0644
 #
-# ONE'S ROUTING since its move to Leap (hosts/one/leap/MOVED). Change the routing here.
+# ONE'S ROUTING on Leap. Change the routing here.
 # The Alpine copies are gone; that card was retired on 2026-12-21.
 #
-# GENERATED INTO THE REPO by ansible/playbooks/cloudflare-tunnel-new.yml, from the
-# ingress the connector was actually serving — not from the dashboard and not from
-# anyone's transcription. Read the diff before committing it: from here on this file IS
-# the routing, and a hostname missing from it is a hostname serving 404.
-#
-# Generating into the repo is not the thing AGENTS.md rejects. What is rejected is
-# generating boot-path content into /etc; these bytes go through a diff, a commit and
-# bin/install-system-file like every other tracked file.
+# Review the complete routing before applying hosts/configure.yml. A missing
+# hostname falls through to the catch-all rule.
 #
 # THIS TUNNEL IS LOCALLY-MANAGED, so unlike the old one the rules below are in force.
 # cloudflared prefers a REMOTE configuration whenever one exists and ignores local

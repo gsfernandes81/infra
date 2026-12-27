@@ -71,7 +71,7 @@ check "systemd reached running, nothing failed" sh -c '
 	echo "state: $s"; echo "$f"
 	for u in $(echo "$f" | awk "{print \$1}"); do journalctl -b --no-pager -u "$u" | tail -n 12; done
 	[ "$s" = running ] && [ -z "$f" ]'
-# Which address is up is the harness's to judge: from the play's second reboot on, only the
+# Which address is up is the harness's to judge: from the activation reboot on, only the
 # host's sim_address is accepted: one's static address, three's lease.
 show ip -4 -br addr
 show nmcli -f NAME,DEVICE,ACTIVE,FILENAME connection show
@@ -125,15 +125,7 @@ echo "-- the two ways in"
 check "cloudflared is the pinned binary, enabled" sh -c '
 	/usr/local/bin/cloudflared --version | tee /dev/stderr | grep -q "version ${EXPECT_CLOUDFLARED:?} " &&
 	systemctl is-enabled cloudflared'
-# A new host's tunnel is made after its first boot, so until its config is installed the
-# unit is skipped by its condition, not failed (hosts/three/leap/system/cloudflared.service).
-if [ -e /etc/cloudflared/config.yml ] || [ "${EXPECT_NEW_HOST:-}" != yes ]; then
-	check "the tunnel's ingress validates" \
-		/usr/local/bin/cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
-else
-	check "a new host's cloudflared waits for its config, skipped and not failed" sh -c '
-		r=$(systemctl show -p ConditionResult --value cloudflared); echo "condition: $r"; [ "$r" = no ]'
-fi
+check "the tunnel's ingress validates" /usr/local/bin/cloudflared tunnel --config /etc/cloudflared/config.yml ingress validate
 show systemctl status cloudflared --no-pager --lines 3
 # Tailscale's packages carry no vendor, so the signing key is what tells them from
 # openSUSE's: Tailscale's is 458CA832957F5868.
@@ -153,57 +145,16 @@ check "the update timer is masked" sh -c '
 check "rebootmgr's strategy is off" sh -c 'rebootmgrctl get-strategy | tee /dev/stderr | grep -q off'
 check "jeos-firstboot is masked" sh -c '[ "$(systemctl is-enabled jeos-firstboot.service)" = masked ]'
 check "the update recipes are there for every login" grep -q 'Updates on this box are by hand' /etc/motd.d/50-infra-updates
-check "the first boot kept its log, from start to done" sh -c '
-	f=/var/log/infra-firstboot.log; tail -n 3 "$f"
-	grep -q "firstboot: starting $(hostname)" "$f" && grep -q "firstboot: done" "$f"'
-
-echo "-- the checkout and the carry-over"
-check "the checkout is gavin's" sh -c '[ "$(stat -c %U /home/gavin/infra)" = gavin ] && git -C /home/gavin/infra log --oneline -1'
-# The play moves what Combustion staged into place, then removes the stage.
-check "/root/carry is gone" test ! -e /root/carry
-if [ "${EXPECT_NEW_HOST:-}" = yes ]; then
-	# make-stick --new carries none of these: they belong to the box it ran on.
-	check "a new host carries no .env and no secrets directory" sh -c '
-		! ls /home/gavin/infra/deployments/*/.env /home/gavin/.*-secrets 2>/dev/null'
-else
-	check "each .env is in place at 0600" sh -c '
-		n=0; for f in /home/gavin/infra/deployments/*/.env; do
-			[ -e "$f" ] || continue; n=$((n+1)); stat -c "%a %U %n" "$f"; [ "$(stat -c %a "$f")" = 600 ] || exit 1
-		done; [ "$n" -gt 0 ]'
-	# Each file a deployment's .env names as TUNNEL_CREDENTIALS is 65532's at 0600, the
-	# cloudflared image's user, or that deployment's sidecar cannot read it; everything else in
-	# a secrets directory is gavin's. One is required for each of the host's deployments whose
-	# compose.yaml asks for one, so the check cannot pass on a .env it failed to read.
-	# A host whose deployments ask for none (zero) carries no secrets directory at all.
-	check "each tunnel's credentials are 65532's at 0600, all else gavin's" sh -c '
-		creds=$(sed -nE "s/^TUNNEL_CREDENTIALS=//p" /home/gavin/infra/deployments/*/.env)
-		want=${EXPECT_CREDS:?}
-		ls -ld /home/gavin/.*-secrets 2>/dev/null || [ "$want" = 0 ] || exit 1
-		[ "$(echo "$creds" | grep -c .)" = "$want" ] || { echo "$want wanted, found: $creds"; exit 1; }
-		for c in $creds; do
-			stat -c "%u %g %a %n" "$c"
-			[ "$(stat -c "%u %g %a" "$c")" = "65532 65532 600" ] || exit 1
-		done
-		for f in $(find /home/gavin/.*-secrets 2>/dev/null); do
-			case " $(echo $creds) " in *" $f "*) continue ;; esac
-			[ "$(stat -c %U "$f")" = gavin ] || { echo "not gavin'"'"'s: $f"; exit 1; }
-		done'
-fi
-# By name, from the host's own list: a tar waiting in /root/volumes, or, once restored, the
-# volume itself. A Compose label alone would also pass a volume Compose made empty, the
-# failure the tar is carried to prevent.
-if [ -f "/home/gavin/infra/hosts/$(hostname)/leap/volumes" ]; then
-	check "each carried volume waits in /root/volumes, or is restored" sh -c '
-		n=0
-		for vol in $(grep -vE "^\s*(#|$)" /home/gavin/infra/hosts/$(hostname)/leap/volumes); do
+check "no managed infrastructure checkout" test ! -e /home/gavin/infra
+check "installed environments and tunnel credentials retain ownership and mode" sh -c '
+	n=0
+	for env in /opt/infra/*/.env; do
+		[ "$(stat -c "%U:%G:%a" "$env")" = root:root:600 ] || exit 1
+		if grep -q ^TUNNEL_ID= "$env"; then
 			n=$((n+1))
-			if [ -f "/root/volumes/$vol.tar" ]; then echo "waiting: $vol"
-			elif docker volume inspect "$vol" >/dev/null 2>&1; then echo "restored: $vol"
-			else echo "missing: $vol"; exit 1; fi
-		done; [ "$n" -gt 0 ]'
-fi
-if [ -e /etc/cloudflared/config.yml ] || [ "${EXPECT_NEW_HOST:-}" != yes ]; then
-	check "the tunnel credentials are there, and root's alone" sh -c '
-		ls /etc/cloudflared/*.json >/dev/null 2>&1 &&
-		! stat -c "%a %U %n" /etc/cloudflared/*.json | tee /dev/stderr | grep -v "^600 root"'
-fi
+			[ "$(stat -c "%u:%g:%a" "${env%/*}/tunnel.json")" = 65532:65532:600 ] || exit 1
+		fi
+	done
+	[ "$n" = "${EXPECT_CREDS:?}" ]'
+check "host tunnel credentials remain private" sh -c '
+	[ "$(stat -c "%a %U" /etc/cloudflared/$(hostname).json)" = "600 root" ]'

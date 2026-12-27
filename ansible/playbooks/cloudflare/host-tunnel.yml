@@ -89,8 +89,8 @@
           Next:
             1. Commit {{ host_system_dir }}/cloudflared-config.yml naming
                that tunnel, with ssh-{{ inventory_hostname }}.{{ dns_zone }} -> ssh://127.0.0.1:22.
-            2. Install it: hosts/install-system-files.yml -l {{ inventory_hostname }}
-               -e only=cloudflared-config.yml -K, then start cloudflared there.
+            2. Preview hosts/configure.yml --limit {{ inventory_hostname }} --check -K.
+               Review all changes, apply without --check, then start cloudflared there.
             3. Gate the hostname: cloudflare/fleet-ssh-access.yml -e host={{ inventory_hostname }}.
             4. For each browser hostname in that config, once its service runs:
                cloudflare/browser-login.yml -e host={{ inventory_hostname }} -e subdomain=<name>.

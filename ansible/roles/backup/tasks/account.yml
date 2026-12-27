@@ -1,6 +1,6 @@
 ---
 # Recreating a deleted account can assign a different UID while the array
-# holding its files is locked. Leave provisioning to setup.
+# holding its files is locked. Review identities separately.
 - name: Require the installed account and its own primary group
   ansible.builtin.assert:
     that:

@@ -1,13 +1,6 @@
 ---
-# Set up one Leap host after offline first boot. Use --limit one -K. Expect up to
-# two reboot prompts. Preview only on an already configured host.
-#
-# For a fresh DHCP address, PermitOpen restricts -J to static addresses. Use nc
-# through a reachable peer and HostKeyAlias to verify the carried host key.
-# If the lease changes during reboot, rerun with the new address.
-#
-#     ansible-playbook playbooks/hosts/setup-leap.yml --limit one -K -e ansible_host=192.168.86.57 \
-#       -e '{"ansible_ssh_common_args": "-o ProxyCommand=\"ssh two nc %h %p\" -o HostKeyAlias=one"}'
+# Explicit package and pin maintenance for one installed Leap host. Snapshot
+# reboots require confirmation. File changes alone never restart services.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -15,22 +8,13 @@
     required_group: leap
     validate_limit: true
 
-- name: Set up a Leap host's packages and checkout
+- name: Set up an installed Leap host's packages and pins
   hosts: leap
   gather_facts: false
   pre_tasks:
     - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
 
-    - name: Require the Leap system files even when localhost is excluded
-      tags: [always]
-      ansible.builtin.assert:
-        that: (control_checkout ~ '/hosts/' ~ inventory_hostname ~ '/leap/MOVED') is file
-        fail_msg: "Missing hosts/{{ inventory_hostname }}/leap/MOVED."
-
-  vars_files:
-    - ../../roles/backup/vars/main.yml
   vars:
-    leap_system_users: "{{ backup_accounts[backup_side] if backup_side is defined else [] }}"
     # The one list, read as hosts/update-leap.yml reads it.
     packages_file: "{{ control_checkout }}/leap/packages"
     declared_packages: >-
@@ -48,18 +32,19 @@
     cloudflared_previous: /usr/local/lib/cloudflared.previous
     compose_bin: /usr/local/lib/docker/cli-plugins/docker-compose
     compose_previous: /usr/local/lib/docker/docker-compose.previous
-    carry: /root/carry
     confirm: ""
 
   tasks:
-    # Bytes sent from here (the repository, its key, fstab.append, motd, pins) are the commit.
-    - name: Check the bytes sent from here are committed
-      ansible.builtin.import_role:
-        name: host_checkout
-        tasks_from: review
-      vars:
-        host_checkout_paths: [hosts/, leap/, ansible/roles/backup/, ansible/host_vars/, ansible/roles/storage/, ansible/library/, ansible/module_utils/]
-        host_checkout_untouched: Nothing was set up.
+    - name: Require committed controller inputs before transactional setup
+      ansible.builtin.command:
+        argv: [git, --no-optional-locks, status, --porcelain, --, hosts/, leap/, ansible/roles/, ansible/host_vars/, ansible/library/, ansible/module_utils/]
+        chdir: "{{ control_checkout }}"
+      delegate_to: localhost
+      become: false
+      check_mode: false
+      changed_when: false
+      register: setup_edits
+      failed_when: setup_edits.rc != 0 or setup_edits.stdout | length > 0
 
     # Use the same controller inputs as the finishing play's storage role.
     - name: Note the host's repository and fstab entries
@@ -78,6 +63,7 @@
           echo "Incomplete storage transaction; inspect offline" >&2
           exit 1
         fi
+        test "$(hostname -s)" = {{ inventory_hostname | quote }} && test -d /run/systemd/system || exit 1
         cat /etc/os-release
         for p in {{ declared_packages | map('quote') | join(' ') }}; do
           rpm -q --whatprovides "$p" >/dev/null 2>&1 || echo "package=$p"
@@ -167,141 +153,8 @@
       vars:
         pins_untouched: Nothing past the pinned binaries was set up; leap/pins is the thing to look at.
 
-    - name: "If there is no checkout: clone it"
-      ansible.builtin.command:
-        cmd: git clone --quiet https://github.com/gsfernandes81/infra.git {{ infra_checkout }}
-        creates: "{{ infra_checkout }}"
-
-    # The image lacks fish until the package snapshot boots.
-    - name: Make fish gavin's shell
-      ansible.builtin.user:
-        name: gavin
-        shell: /usr/bin/fish
-      become: true
-
-    # Before the carry-over and the tracked files that name them. A group at another gid
-    # stops the play, since files would belong to the wrong number.
-    - name: Read the groups
-      ansible.builtin.getent:
-        database: group
-
-    - name: Check no group of the same name has another gid
-      ansible.builtin.assert:
-        that: >-
-          item.name not in ansible_facts.getent_group
-          or ansible_facts.getent_group[item.name][1] == item.gid | string
-        fail_msg: A {{ item.name }} group exists at another gid than {{ item.gid }}. Nothing was changed.
-        quiet: true
-      loop: "{{ leap_groups | default([]) }}"
-
-    - name: Make each group
-      ansible.builtin.group:
-        name: "{{ item.name }}"
-        gid: "{{ item.gid | default(omit) }}"
-        system: "{{ item.gid is not defined }}"
-      loop: "{{ leap_groups | default([]) + leap_system_users | default([]) }}"
-      become: true
-
-    - name: Add each group's members
-      ansible.builtin.user:
-        name: "{{ item.1 }}"
-        groups: "{{ item.0.name }}"
-        append: true
-      loop: "{{ leap_groups | default([]) | subelements('members') }}"
-      become: true
-
-    - name: Make each system user, with no password
-      ansible.builtin.user:
-        name: "{{ item.name }}"
-        group: "{{ item.name }}"
-        system: true
-        create_home: false
-        home: "{{ item.home }}"
-        shell: "{{ item.shell }}"
-        comment: "{{ item.comment }}"
-      loop: "{{ leap_system_users | default([]) }}"
-      become: true
-
-    # Root's, so a user cannot change its own keys, ssh config or the host key it trusts.
-    - name: Make each system user's home and .ssh, root's
-      ansible.builtin.file:
-        path: "{{ item.0.home }}{{ item.1 }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0755"
-      loop: "{{ leap_system_users | default([]) | product(['', '/.ssh']) | list }}"
-      become: true
-
-    # Only a new box has /root/carry; find skips paths that do not exist.
-    - name: Read what Combustion staged in /root/carry
-      ansible.builtin.find:
-        paths: ["{{ carry }}/env", "{{ carry }}/home"]
-        patterns: ["*.env", ".*-secrets"]
-        file_type: any
-        hidden: true
-      register: setup_carry
-      become: true
-
-    - name: "If staged: put each in place"
-      ansible.builtin.copy:
-        src: "{{ item }}"
-        dest: >-
-          {{ infra_checkout ~ '/deployments/' ~ item | basename | regex_replace('[.]env$', '') ~ '/.env'
-             if item is match('.*[.]env$') else '/home/gavin/' }}
-        remote_src: true
-        owner: gavin
-        group: gavin
-        mode: "{{ '0600' if item is match('.*[.]env$') else omit }}"
-      loop: "{{ setup_carry.files | map(attribute='path') | list }}"
-      become: true
-
-    # As the plays write them: KEY=value, TUNNEL_CREDENTIALS and dev's *_SECRETS.
-    - name: "If staged: read the secrets each .env names"
-      ansible.builtin.shell: cat {{ carry }}/env/*.env 2>/dev/null | grep -E '^(TUNNEL_CREDENTIALS|[A-Z0-9_]+_SECRETS)=' || true
-      register: setup_named
-      changed_when: false
-      check_mode: false
-      become: true
-
-    # Each carried directory dev's .env names: the dev stack reads them as group 1001,
-    # directories 0750 and files 0640. Under --check they are not in place yet.
-    - name: "If staged: give the dev stack's secrets group 1001"
-      ansible.builtin.file:
-        path: "{{ item }}"
-        group: "1001"
-        mode: u=rwX,g=rX,o=
-        recurse: true
-      loop: >-
-        {{ setup_named.stdout_lines | select('match', '^[A-Z0-9_]+_SECRETS=') | map('regex_replace', '^[^=]*=', '')
-           | select('in', setup_carry.files | map(attribute='path') | map('basename') | map('regex_replace', '^', '/home/gavin/'))
-           | list }}
-      when: not ansible_check_mode
-      become: true
-
-    # For the cloudflared image's user, as cloudflare/deployment-tunnel.yml leaves it.
-    - name: "If staged: give each tunnel credentials file 65532"
-      ansible.builtin.file:
-        path: "{{ item }}"
-        owner: "65532"
-        group: "65532"
-        mode: "0600"
-      loop: "{{ setup_named.stdout_lines | select('match', '^TUNNEL_CREDENTIALS=/home/gavin/') | map('regex_replace', '^[^=]*=', '') | list }}"
-      when: not ansible_check_mode
-      become: true
-
-    - name: Remove /root/carry
-      ansible.builtin.file:
-        path: "{{ carry }}"
-        state: absent
-      become: true
-
-# Restrict the import: a DHCP ansible_host override would otherwise point every inventory
-# entry at this Pi.
-- name: Install the tracked /etc files on this host
-  ansible.builtin.import_playbook: install-system-files.yml
-  vars:
-    system_files_hosts: leap
+- name: Apply the installed host roles before any final snapshot
+  ansible.builtin.import_playbook: configure.yml
 
 - name: Finish a Leap host, and reboot it if it needs
   hosts: leap
@@ -310,32 +163,8 @@
   vars:
     confirm: ""
     ways_in_check: true
-    # Provisioning only. Never try-restart a mount or an access service.
-    setup_restart_on_change:
-      argon-fan: argon-fan.service
-      argon-fan.service: argon-fan.service
-      backup-pull.timer: backup-pull.timer
-      backup-scrub.timer: backup-scrub.timer
-      rebootmgr.conf: rebootmgr.service
-      snapper-immich.timer: snapper-immich.timer
-
-    setup_reboot_on_change:
-      - sshd-infra.conf
-      - wired.nmconnection
-      - wired-dhcp.nmconnection
-      - cloudflared-config.yml
-      - cloudflared.service
-      - docker-mounts.conf
-      - docker-backup.conf
-
-    # From the system files play's dry run; a real run installed exactly these, or stopped.
-    setup_changed: "{{ dry.results | rejectattr('stdout', 'search', 'Nothing to do') | selectattr('rc', 'equalto', 0) | map(attribute='item') | list }}"
-    setup_refused: "{{ dry.results | rejectattr('rc', 'equalto', 0) | map(attribute='item') | list }}"
-    setup_restart: "{{ setup_restart_on_change | dict2items | selectattr('key', 'in', setup_changed) | map(attribute='value') | unique | list }}"
-    setup_held: "{{ setup_changed | select('in', setup_reboot_on_change) | list }}"
     setup_reasons: >-
-      {{ setup_held
-         + (['a new snapshot'] if setup_pending.stdout | trim == 'waits' else [])
+      {{ (['a new snapshot'] if setup_pending.stdout | trim == 'waits' else [])
          + (['the missing packages'] if ansible_check_mode
             and setup_lack.stdout_lines | select('match', '^(package|lock|repo|mount)=') | list else []) }}
     # Skip verification if the host has not rebooted into the new configuration.
@@ -352,88 +181,8 @@
     setup_now: "{{ dict(setup_after.stdout_lines | default([]) | map('split', '=')) }}"
     # openSUSE's import-pubring-from-rpmdb can fail harmlessly.
     setup_bad: "{{ upd_failed.stdout_lines | default([]) | reject('equalto', 'import-pubring-from-rpmdb.service') | list }}"
-    # Reconnect only when the run came in on another address of the static one's LAN, the
-    # lease the new profile replaces: never through an ssh alias or a simulation's 127.0.0.1.
-    # A host with no leap_static_address stays on DHCP, and the run stays where it is.
-    setup_reconnect: >-
-      {{ leap_static_address if leap_static_address is defined
-         and setup_changed | select('match', '.*\.nmconnection$') | list
-         and ansible_host != leap_static_address
-         and ansible_host is match((leap_static_address | regex_replace('\d+$', '')) | regex_escape)
-         else '' }}
 
   tasks:
-    - name: Manage the storage tables
-      ansible.builtin.include_role:
-        name: storage
-
-    # daemon_reload first, for the unit files the system files play may have installed.
-    - name: Enable the units
-      ansible.builtin.systemd_service:
-        name: "{{ item }}"
-        enabled: true
-        daemon_reload: true
-      loop: "{{ leap_units_enabled + leap_extra_units_enabled | default([]) }}"
-      register: setup_enabled
-      become: true
-
-    - name: Mask the units Leap would otherwise start
-      ansible.builtin.systemd_service:
-        name: "{{ item }}"
-        masked: true
-      loop: "{{ leap_units_masked }}"
-      become: true
-
-    - name: Keep rescue mode's ways in
-      ansible.builtin.command:
-        cmd: systemctl add-wants rescue.target {{ item }}
-        creates: /etc/systemd/system/rescue.target.wants/{{ item }}
-      loop: "{{ leap_rescue_wants }}"
-      become: true
-
-    # Starting a stopped unit is not a restart; the common units all wait for the reboot.
-    - name: Start each newly enabled unit of the host's own
-      ansible.builtin.systemd_service:
-        name: "{{ item }}"
-        state: started
-      loop: "{{ setup_enabled.results | selectattr('changed') | map(attribute='item') | difference(leap_units_enabled) }}"
-      when: not ansible_check_mode
-      become: true
-
-    # Then a reload, firewalld's own restart, which the rule allows.
-    - name: Add each firewalld service missing, and reload
-      ansible.builtin.shell: |
-        added=$(for s in {{ leap_firewalld_services | map('quote') | join(' ') }}; do
-          firewall-cmd -q --permanent --query-service="$s" ||
-            { firewall-cmd -q --permanent --add-service="$s" && echo "$s"; }
-        done)
-        [ -z "$added" ] || { firewall-cmd -q --reload && echo "$added"; }
-      register: setup_fw
-      changed_when: setup_fw.stdout | length > 0
-      when: leap_firewalld_services | default([]) | length > 0
-      become: true
-
-    - name: Install the update recipes every login shows
-      ansible.builtin.copy:
-        src: "{{ control_checkout }}/leap/motd"
-        dest: /etc/motd.d/50-infra-updates
-        mode: "0644"
-      become: true
-
-    - name: Restart each running unit whose file changed
-      # try-restart also succeeds for a stopped unit. Only a new invocation counts.
-      ansible.builtin.shell: |
-        set -e
-        unit={{ item | quote }}
-        systemctl show --all --property=InvocationID "$unit"
-        systemctl try-restart "$unit"
-        systemctl show --all --property=InvocationID "$unit"
-      register: setup_unit
-      changed_when: setup_unit.stdout_lines | select('match', '^InvocationID=') | unique | length > 1
-      loop: "{{ setup_restart }}"
-      when: not ansible_check_mode
-      become: true
-
     # Validate cloudflared before taking the snapshot, even on an unchanged run. An invalid
     # config from an interrupted run might already match the tracked file.
     - name: Validate the tunnel config before any reboot
@@ -482,7 +231,6 @@
       vars:
         reboot_for: "{{ setup_reasons }}"
         reboot_must: false
-        reboot_to: "{{ setup_reconnect }}"
 
     - name: Read whether a tunnel and a tailnet login exist
       ansible.builtin.shell: |
@@ -511,19 +259,15 @@
         msg:
           - "{{ 'DRY RUN: nothing was changed.' if ansible_check_mode else inventory_hostname ~ ' is set up.' }}"
           - "cloudflared {{ upd_was.cloudflared or 'missing' }} -> {{ pins.cloudflared_version }}, Compose {{ upd_was.compose or 'missing' }} -> {{ pins.compose_version }}."
-          - "Tracked files {{ 'that would change' if ansible_check_mode else 'changed' }}: {{ setup_changed | join(', ') or 'none' }}."
-          - "REFUSED by install-system-file: {{ setup_refused | join(', ') or 'none' }}."
-          - "Restarted where running: {{ setup_unit.results | selectattr('changed') | map(attribute='item') | join(', ') or 'nothing' }}."
           - "{{ 'Would ask to reboot' if ansible_check_mode else 'NOT REBOOTED' if setup_waits | bool else 'Reboot' }} for: {{ setup_reasons | join(', ') or 'nothing' }}."
           - "Tunnel: {{ setup_tunnel }}."
           - "Tailnet to {{ tailnet_peer }}: {{ setup_tailnet }}."
           - "Failed units: {{ 'not checked' if ansible_check_mode else setup_bad | join(', ') or 'none' }}."
           - "Array: {{ 'not checked' if ansible_check_mode else 'locked; storage/unlock.yml unlocks it' if setup_now.array | default('') == 'locked' else 'none locked' }}."
 
-    - name: Check the files, ways in, units and pins
+    - name: Check the ways in, units and pins
       ansible.builtin.assert:
         that:
-          - setup_refused | length == 0
           - setup_tunnel != 'NOT SERVING'
           - setup_tailnet != 'NOT REACHING'
           - setup_bad | length == 0

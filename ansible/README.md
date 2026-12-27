@@ -143,13 +143,11 @@ variables, logs and shared transcripts.
 
 | Play | Selection and effects |
 | --- | --- |
-| [Sync checkout](playbooks/hosts/sync.yml) | `--limit one` or **the whole fleet** if omitted. Fast-forwards clean `main` to the controller's commit. `--check` only verifies. |
 | [Generate inventory](playbooks/hosts/inventory.yml) | `-K`. Requires `community.general` from [requirements.yml](requirements.yml) on the controller. Reads the fleet and writes a local report. A full run commits changes and asks before pushing. `-e commit=false` writes only. A limited or incomplete run can overwrite the local report with a partial one. |
 | [Configure an installed host](playbooks/hosts/configure.yml) | Requires one literal `--limit` and privilege escalation. Applies controller files, Leap storage tables, backup policy, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
 | [Reboot](playbooks/hosts/reboot.yml) | Explicit hostnames only. Waits for a changed Linux boot ID and checks the host identity again over SSH. |
 | [Shutdown](playbooks/hosts/shutdown.yml) | Explicit hostnames only. Requests immediate shutdown. Verify power state independently. |
-| [Install system files](playbooks/hosts/install-system-files.yml) | Legacy setup path. `--limit three -K` or **the whole fleet** if unlimited. Narrow with `-e only=cloudflared` (full filename regex). Preview with `--check --diff`. Syncs before file preflight; installs after all selected hosts pass. Leaves restarts to you when run alone. |
-| [Set up Leap](playbooks/hosts/setup-leap.yml) | `--limit one -K`. Provisioning: packages, checkout, system files and services. May reboot; changes can precede the reboot prompt. Preview assumes an already configured host. |
+| [Set up Leap](playbooks/hosts/setup-leap.yml) | `--limit one -K`. Installed hosts only. Checks committed controller inputs, reconciles packages, locks and pins, and runs configure. Asks before snapshot reboots. Changes can precede the prompt. |
 | [Update Leap](playbooks/hosts/update-leap.yml) | `--limit one -K`. Asks before updating packages and pinned tools and rebooting. Expect downtime and interrupted sessions. |
 | [Prune Docker images](playbooks/containers/prune-images.yml) | `--limit one -K`. Asks before deleting unused images and stale build cache. Leaves containers and volumes. `build_cache_days` defaults to 7; zero prunes all build cache. |
 
@@ -178,14 +176,18 @@ and expected workloads, including [manual recovery steps](#after-a-reboot).
 ### Installed host configuration
 
 `configure.yml` uses the current controller files directly, including local edits.
-Inventory selects the platform. Native `hosts/` inputs remain readable by
-setup and first-boot media; static wired profiles are rendered from inventory
-and checked against those copies in simulation. The play never starts or
-restarts services. Sudo policy, group membership and other files can affect
-new sessions immediately. Removing an inventory entry leaves installed files,
-data and running workloads in place. Legacy `setup-leap.yml` is a separate
-provisioning operation: it can start newly enabled host units, restart running
-units and reload firewall policy before asking to reboot.
+Inventory selects the platform and static wired addresses. Configuration
+never starts or restarts services. Sudo policy, group membership and other
+files can affect new sessions immediately. Removing an inventory entry leaves
+installed files, data and running workloads in place.
+
+`setup-leap.yml` assumes working SSH, sudo, existing identities (including
+backup accounts), service credentials and recoverable storage. Confirm
+independent access before setup. A required early reboot into a pending or
+prerequisite snapshot must complete before configuration. Other missing
+packages can go into a final snapshot after configuration. File changes alone
+trigger no reboot, restart or firewall reload. Check access, workloads and
+storage after any reboot. Use `configure.yml` for ordinary audits.
 
 The play checks firewalld's Python API before writing on hosts with firewall
 exceptions. Ordinary policy and network files use `copy`, with a private
@@ -218,8 +220,8 @@ ansible-playbook playbooks/hosts/configure.yml --limit zero --tags storage --che
 ```
 
 Review the preview before applying. The final check should show no change.
-The same role runs during Leap setup. The standalone installer excludes both
-tables. Storage changes trigger no unlock, mount, initramfs build or reboot.
+The same role runs during Leap setup. Storage changes trigger no unlock,
+mount, initramfs build or reboot.
 Setup has its own service and package operations; use the commands above for
 storage alone. Keep other editors and maintenance operations out of the window.
 
@@ -312,7 +314,7 @@ local credential files before retrying.
 | [Add authorised keys](playbooks/dev/add-authorized-keys.yml) | `-e client_pubkey_file=~/laptop.pub`. Appends a public key to selected dev listeners on one. |
 | [Configure client SSH](playbooks/clients/ssh-config.yml) | Run on each client. `--tags ssh` selects configuration, `--tags access` selects tokens. The full play can change local files and Cloudflare. |
 | [Set up Emacs](playbooks/clients/emacs.yml) | Run locally on Termux or Arch (`-K` on Arch). Installs packages and configures the client. |
-| [Server runners](playbooks/runners/server.yml) | Fixed to one. `-e actions_runner_action=status -K` inspects. Default **install** applies to the allowlist. Requires a verified checkout. |
+| [Server runners](playbooks/runners/server.yml) | Fixed to one. `-e actions_runner_action=status -K` inspects. Default **install** applies to the allowlist. Requires committed controller runner inputs. |
 | [Laptop runners](playbooks/runners/laptop.yml) | Run locally on g14 under WSL. Same selectors and install default. See [runner operations](../docs/github-actions-runners.md) for prerequisites, filters and removal. |
 
 ## Assigning a deployment
@@ -332,22 +334,37 @@ extension. Ansible reads it from the controller without expanding `.env`.
 Changing ownership here does not migrate data, secrets, volumes or containers.
 Plan the transfer and shutdown on the old host before starting the new copy.
 
+### Standalone host tools
+
+For a read-only application audit, transfer `bin/check-sources` and the
+reviewed `deployments/<name>/SOURCE` files for that host into temporary
+storage, keeping the `<name>/SOURCE` layout. Run the script as the checkout
+owner with the directory containing those folders and the actual application
+source root as its two arguments. Check each source root separately. No
+`.env` or remote credentials are needed. Garmin deployment also verifies its
+pin directly. Preserve application Git trees and independent dev workspaces.
+
+For hardware reports, stage `bin/hw-inventory` with the corresponding
+`hosts/<name>/hw-inventory.toml` if present, preserving relative paths.
+Use `--stdout` and review the report privately before updating the controller.
+`bin/check-boot-layout` and three's `make-backup` run standalone. The latter
+formats a drive; never use it to recover an existing array.
+
 ### Rebuilding an existing Leap host
 
-`leap/make-stick` needs Mike Farah's **yq v4** and `jq` on the old system for
-carry-over. Leap setup and update install both from [the package list](../leap/packages).
-Existing systems need that update before using carry-over if either tool is
-missing. New-host and bench builds skip these reads. The builder checks the
-inventory before writing and refuses unassigned deployment `.env` files or
-unexpected `~gavin/.*-secrets` directories. A directory must belong to an
-assigned deployment or be named by an assigned `.env` using a literal
-`*_SECRETS` or `TUNNEL_CREDENTIALS` path. Review and back up unexpected files
-outside the checkout before retrying. CI compares the reader with Ansible.
+Automated bare-metal recovery is unavailable pending
+[issue #87](https://github.com/gsfernandes81/infra/issues/87). Before any
+cutover, retain the working controller and its dependencies, existing host
+checkouts, recovery media, identity material, service credentials and data
+backups, including named volumes such as `garmin-mcp_garmin-tokens`.
+Verify independent console access and a tested rescue environment with the
+[offline storage tool](module_utils/infra_storage.py). Do not proceed if
+recovery depends on rebuilding installation media from this revision.
 
 ## Maintaining the plays
 
 Files beginning with `_` are internal. Public plays select targets and order
-operations. [Roles](roles/) share checkout checks, Compose discovery and
+operations. [Roles](roles/) share Compose discovery and
 lifecycle tasks, runner management and Cloudflare API operations. Their
 `meta/argument_specs.yml` files describe the inputs to parameterised entry points.
 

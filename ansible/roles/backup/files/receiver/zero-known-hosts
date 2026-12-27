@@ -10,5 +10,5 @@
 # server-create-restore-key.yml on zero prints it, with its fingerprint, for the infra agent
 # to commit here. Committed 2026-11-20, fingerprint
 # SHA256:hEz7z5L2aa3psyTMDVffoWTh7Nzf/SqdqX/FqcZphWM. A new host key on zero means a new line
-# here, then an install-system-file on three.
+# here, then hosts/configure.yml on three.
 zero ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJiesIOzuVmqD/iZ/IEQW3uOuUEesxcQVGWmjWHaSk/i
