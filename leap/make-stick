@@ -327,7 +327,7 @@ if [ -n "$card" ]; then
 	if [ -n "$bench" ]; then
 		payload=$(kib "$repo/leap/bench" /home/gavin/.ssh/authorized_keys)
 	else
-		payload=$(kib "$repo/leap/firstboot.sh" "$hostdir/combustion" "$hostdir/system" \
+		payload=$(kib "$repo/leap/firstboot.sh" "$hostdir/combustion" "$hostdir/system" "$repo/hosts/shared/leap" \
 			/home/gavin/.ssh/authorized_keys /etc/ssh)
 		if [ -z "$new" ]; then
 			for d in /home/gavin/.*-secrets /var/lib/tailscale/tailscaled.state \

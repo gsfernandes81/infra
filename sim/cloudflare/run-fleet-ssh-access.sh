@@ -2,10 +2,10 @@
 # pass and fail always succeed, so `A && pass || fail` can never run both.
 # shellcheck disable=SC2015
 # Runs ansible/playbooks/cloudflare/fleet-ssh-access.yml against mock_api.py for `three`,
-# a host whose leap/MOVED sends it to leap/system/: the refusals, a dry run, a real run to
+# a host whose inventory sends it to leap/system/: the refusals, a dry run, a real run to
 # the final message, a re-run, the undo, and a gate that never takes, which must be undone
 # by the play's rescue. Also `one`, and a stand-in with both directories, read without and
-# then with a leap/MOVED, to show the marker and nothing else picks the directory. Prints
+# then with [leap] membership, to show inventory and nothing else picks the directory. Prints
 # PASS or FAIL per check and exits 1 on any FAIL. CI runs it
 # (.github/workflows/cloudflare-sim.yml).
 #
@@ -54,7 +54,7 @@ ingress:
 CFG
 fi
 # A host with both directories, whose tracked routing sends its ssh hostname to the wrong
-# port in each. Its leap/MOVED is written part-way through.
+# port in each. Its group changes part-way through.
 mkdir -p "$fake/system" "$fake/leap/system"
 cat > "$fake/leap/system/cloudflared-config.yml" <<'CFG'
 ingress:
@@ -110,6 +110,10 @@ simleap
 # In [fleet] with no directory under hosts/ at all.
 four
 
+[leap]
+three
+one
+
 [control]
 localhost ansible_connection=local
 INV
@@ -140,16 +144,16 @@ if play -e host=four; then fail "ran for a host with no tracked config"; else
 	says 'hosts/four/system/cloudflared-config.yml does not exist' && pass "refused a host with no tracked config, naming system/" || fail "four failed, but not by the config check"
 fi
 if play -e host=simleap; then fail "ran for a wrong ssh rule"; else
-	says 'hosts/simleap/system/cloudflared-config.yml has no rule sending ssh-simleap.gsrpi.uk' && pass "read system/ with both directories and no leap/MOVED, and refused its wrong rule" || fail "simleap without MOVED failed, but not by the ssh-rule check in system/"
+	says 'hosts/simleap/system/cloudflared-config.yml has no rule sending ssh-simleap.gsrpi.uk' && pass "read system/ with both directories and no leap group membership, and refused its wrong rule" || fail "simleap outside leap failed, but not by the ssh-rule check in system/"
 fi
-echo "simleap runs Leap." > "$fake/leap/MOVED"
+sed -i '/^\[leap\]$/a simleap' inventory.fleet-sim
 if play -e host=simleap; then fail "ran for a wrong ssh rule"; else
-	says 'hosts/simleap/leap/system/cloudflared-config.yml has no rule sending ssh-simleap.gsrpi.uk' && pass "read leap/system/ once leap/MOVED exists, and refused its wrong rule" || fail "simleap with MOVED failed, but not by the ssh-rule check in leap/system/"
+	says 'hosts/simleap/leap/system/cloudflared-config.yml has no rule sending ssh-simleap.gsrpi.uk' && pass "read leap/system/ once in leap, and refused its wrong rule" || fail "simleap in leap failed, but not by the ssh-rule check in leap/system/"
 fi
 
 echo "== --check: one, which runs Leap, then three"
 if play -e host=one --check; then
-	says 'which hosts/one/leap/system/cloudflared-config.yml routes' && pass "one: leap/system/, by its leap/MOVED" || fail "one: did not read leap/system/"
+	says 'which hosts/one/leap/system/cloudflared-config.yml routes' && pass "one: leap/system/, by inventory" || fail "one: did not read leap/system/"
 else fail "one: dry run failed"; fi
 if play -e host=three --check; then
 	says 'which hosts/three/leap/system/cloudflared-config.yml routes' && pass "three: read leap/system/" || fail "three: did not read leap/system/"

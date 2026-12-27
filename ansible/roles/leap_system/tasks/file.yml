@@ -1,0 +1,13 @@
+---
+- name: Install and verify {{ item.dest }}
+  guarded_file:
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode | default('0644') }}"
+    content: "{{ lookup('file', control_checkout ~ '/' ~ host_system_dir ~ '/' ~ item.src, rstrip=false) }}"
+    validator: "{{ item.validator | default(omit) }}"
+  register: leap_install
+
+- name: Report the recovery copy
+  ansible.builtin.debug:
+    var: leap_install.backup_file
+  when: leap_install.backup_file is defined

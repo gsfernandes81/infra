@@ -54,9 +54,8 @@ ingress:
 CFG
 fi
 tunnel=$(sed -n 's/^tunnel: *//p' "$three_cfg")
-# A Leap host, by its leap/MOVED, whose tracked routing names no tunnel.
+# A Leap host, by inventory, whose tracked routing names no tunnel.
 mkdir -p "$fake/leap/system"
-echo "simleap runs Leap." > "$fake/leap/MOVED"
 cat > "$fake/leap/system/cloudflared-config.yml" <<'CFG'
 ingress:
   - hostname: web-simleap.gsrpi.uk
@@ -98,6 +97,10 @@ three
 simleap
 # In [fleet] with no directory under hosts/ at all.
 four
+
+[leap]
+three
+simleap
 
 [control]
 localhost ansible_connection=local

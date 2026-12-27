@@ -26,3 +26,6 @@ infra_checkout: /home/gavin/infra
 # that way in. zero for every host but zero itself, which would ping itself and sets
 # three in its host_vars file. As with infra_checkout, a play must not define it again.
 tailnet_peer: zero
+
+# Native inputs are also read by the old installer and first-boot media.
+host_system_dir: "hosts/{{ inventory_hostname }}/{{ 'leap/' if 'leap' in group_names else '' }}system"

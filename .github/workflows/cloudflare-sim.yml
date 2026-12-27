@@ -7,7 +7,7 @@ name: cloudflare-sim
 #   host-tunnel        cloudflare/host-tunnel.yml, with the runner as a made-up new
 #                      host, simnew: a dry run, a real run, a re-run, and the adverse
 #                      cases, among them zero and three, which have tunnel configs.
-#   fleet-ssh-access   cloudflare/fleet-ssh-access.yml for `three`, whose leap/MOVED puts
+#   fleet-ssh-access   cloudflare/fleet-ssh-access.yml for `three`, whose inventory puts
 #                      its tunnel config under leap/system/: the refusals, a dry run, a real
 #                      run, a re-run, the undo, and a gate that never takes.
 #   browser-login      cloudflare/browser-login.yml for syncthing-three on `three`: the
@@ -40,7 +40,9 @@ on:
       - 'ansible/playbooks/cloudflare/browser-login.yml'
       - 'ansible/roles/host_checkout/**'
       - 'ansible/playbooks/cloudflare/deployment-tunnel.yml'
-      - 'hosts/*/leap/MOVED'
+      - 'ansible/inventory'
+      - 'ansible/group_vars/fleet.yml'
+      - 'hosts/**/cloudflared-config.yml'
       - '.github/workflows/cloudflare-sim.yml'
   pull_request:
     paths:
@@ -51,7 +53,9 @@ on:
       - 'ansible/playbooks/cloudflare/browser-login.yml'
       - 'ansible/roles/host_checkout/**'
       - 'ansible/playbooks/cloudflare/deployment-tunnel.yml'
-      - 'hosts/*/leap/MOVED'
+      - 'ansible/inventory'
+      - 'ansible/group_vars/fleet.yml'
+      - 'hosts/**/cloudflared-config.yml'
       - '.github/workflows/cloudflare-sim.yml'
   workflow_dispatch:
 

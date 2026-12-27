@@ -10,6 +10,7 @@ tailnet_peer: three
 # that came in on another address, a fresh box's DHCP one, reconnects here after the
 # reboot that brings the profile in.
 leap_static_address: 192.168.86.100
+leap_docker_dropin: docker-mounts.conf
 
 # The user three's pull logs in as; its shell and its root-owned home.
 leap_system_users:

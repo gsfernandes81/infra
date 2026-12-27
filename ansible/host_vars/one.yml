@@ -4,6 +4,7 @@
 # came in on another address, a fresh box's DHCP one, reconnects here after the reboot that
 # brings the profile in.
 leap_static_address: 192.168.86.101
+leap_docker_dropin: docker-mounts.conf
 
 # The dev stack runs as uid and gid 1001 on every host, and gavin is 1000 here, so the plays
 # that write its secrets (group 1001, 0640) can only do it as a member of that group.

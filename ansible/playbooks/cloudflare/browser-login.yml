@@ -24,12 +24,7 @@
     # A day, where the deployment play's login lasts a week: this GUI can add folders and
     # devices to the backup box.
     web_session: 24h
-    # The tracked routing, by system_dir()'s rule: leap/system/ when leap/MOVED exists,
-    # system/ otherwise. Repo-relative, for the messages.
-    web_host_dir: "{{ control_checkout }}/hosts/{{ web_host }}"
-    web_config: >-
-      hosts/{{ web_host }}/{{ 'leap/system' if (web_host_dir ~ '/leap/MOVED') is file
-      else 'system' }}/cloudflared-config.yml
+    web_config: "{{ hostvars[web_host].host_system_dir }}/cloudflared-config.yml"
     # The probes. URLs are variables so a test can point them at a stand-in. The known
     # login is the deployment play's calibration: a hostname behind an Access login whose
     # origin does not matter, because Access answers first.

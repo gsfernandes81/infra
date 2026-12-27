@@ -26,11 +26,7 @@
     # Use the protected dev hostname to check that the probe recognises an Access challenge.
     control_hostname: "dev.{{ dns_zone }}"
     control_url: "https://{{ control_hostname }}/"
-    # Match bin/_infra.py: leap/MOVED selects leap/system, otherwise use system.
-    fleet_host_dir: "{{ control_checkout }}/hosts/{{ fleet_host }}"
-    fleet_config: >-
-      hosts/{{ fleet_host }}/{{ 'leap/system' if (fleet_host_dir ~ '/leap/MOVED') is file
-      else 'system' }}/cloudflared-config.yml
+    fleet_config: "{{ hostvars[fleet_host].host_system_dir }}/cloudflared-config.yml"
     # About 90 seconds for a new application to reach the edge.
     gate_retries: 18
     gate_delay: 5

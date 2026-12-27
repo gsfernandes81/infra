@@ -123,7 +123,8 @@ variables, logs and shared transcripts.
 | --- | --- |
 | [Sync checkout](playbooks/hosts/sync.yml) | `--limit one` or **the whole fleet** if omitted. Fast-forwards clean `main` to the controller's commit. `--check` only verifies. |
 | [Generate inventory](playbooks/hosts/inventory.yml) | `-K`. Requires `community.general` from [requirements.yml](requirements.yml) on the controller. Reads the fleet and writes a local report. A full run commits changes and asks before pushing. `-e commit=false` writes only. A limited or incomplete run can overwrite the local report with a partial one. |
-| [Install system files](playbooks/hosts/install-system-files.yml) | `--limit three -K` or **the whole fleet** if unlimited. Narrow with `-e only=cloudflared` (full filename regex). Preview with `--check --diff`. Syncs before file preflight; installs after all selected hosts pass. Leaves restarts to you when run alone. |
+| [Configure an installed host](playbooks/hosts/configure.yml) | Requires one literal `--limit` and privilege escalation. Applies controller files, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes backup, storage tables, credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
+| [Install system files](playbooks/hosts/install-system-files.yml) | Legacy setup path. `--limit three -K` or **the whole fleet** if unlimited. Narrow with `-e only=cloudflared` (full filename regex). Preview with `--check --diff`. Syncs before file preflight; installs after all selected hosts pass. Leaves restarts to you when run alone. |
 | [Set up Leap](playbooks/hosts/setup-leap.yml) | `--limit one -K`. Provisioning: packages, checkout, system files and services. May reboot; changes can precede the reboot prompt. Preview assumes an already configured host. |
 | [Update Leap](playbooks/hosts/update-leap.yml) | `--limit one -K`. Asks before updating packages and pinned tools and rebooting. Expect downtime and interrupted sessions. |
 | [Prune Docker images](playbooks/containers/prune-images.yml) | `--limit one -K`. Asks before deleting unused images and stale build cache. Leaves containers and volumes. `build_cache_days` defaults to 7; zero prunes all build cache. |
@@ -131,6 +132,21 @@ variables, logs and shared transcripts.
 Before maintenance that can affect SSH, tunnels or boot, verify an independent
 way in and a recovery procedure. For plays taking a literal host name, use the
 specified selector alone. Keep `--limit` off controller-only API operations.
+
+`configure.yml` uses the current controller files directly, including local edits.
+Inventory selects the platform. Native `hosts/` inputs remain readable by
+setup and first-boot media; static wired profiles are rendered from inventory
+and checked against those copies in simulation. The play never starts or
+restarts services. Sudo policy, group membership and other files can affect
+new sessions immediately.
+
+For system files managed by `guarded_file`, the recovery unit is one file.
+The module keeps a verified copy of an existing file in a private
+`/root/infra-recovery-*` directory and reports its path. A post-install
+failure restores the old bytes, owner, mode and SELinux context or removes
+a newly created file. Earlier changes remain in place. On interruption or
+failed rollback, verify the affected files and metadata from independent
+access before resuming. FAT firmware files use mount permissions.
 
 ### Access, provisioning and backup
 

@@ -1,0 +1,22 @@
+---
+- name: Require an explicit wired profile
+  ansible.builtin.assert:
+    that:
+      - (leap_wired_dhcp | default(false)) != (leap_static_address is defined)
+    quiet: true
+
+- name: Install the wired profile without reloading NetworkManager
+  guarded_file:
+    dest: "/etc/NetworkManager/system-connections/{{ wired_profile }}"
+    mode: "0600"
+    content: >-
+      {{ lookup('file', control_checkout ~ '/' ~ host_system_dir ~ '/' ~ wired_profile, rstrip=false)
+         if leap_wired_dhcp | default(false) else lookup('template', 'wired.nmconnection.j2') }}
+  vars:
+    wired_profile: "{{ 'wired-dhcp.nmconnection' if leap_wired_dhcp | default(false) else 'wired.nmconnection' }}"
+  register: wired_install
+
+- name: Report the recovery copy
+  ansible.builtin.debug:
+    var: wired_install.backup_file
+  when: wired_install.backup_file is defined

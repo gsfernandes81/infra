@@ -1,0 +1,43 @@
+---
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
+  vars:
+    required_group: fleet
+    validate_limit: true
+
+- name: Configure an installed host from the controller
+  hosts: fleet
+  gather_facts: false
+  any_errors_fatal: true
+  become: true
+  pre_tasks:
+    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+
+    - name: Check hostname, distribution and running init before choosing files
+      ansible.builtin.shell: |
+        set -eu
+        . /etc/os-release
+        hostname -s
+        echo "$ID"
+        if test -d /run/systemd/system; then echo systemd
+        elif test -d /run/openrc; then echo openrc
+        else exit 1; fi
+      register: host_identity
+      check_mode: false
+      changed_when: false
+
+    - name: Refuse the wrong machine or platform
+      ansible.builtin.assert:
+        that: >-
+          host_identity.stdout_lines ==
+          [inventory_hostname, 'opensuse-leap' if 'leap' in group_names else 'alpine',
+           'systemd' if 'leap' in group_names else 'openrc']
+        fail_msg: "Unexpected host identity for {{ inventory_hostname }}: {{ host_identity.stdout_lines }}"
+        quiet: true
+
+  roles:
+    - host_access
+    - role: host_network
+      when: "'leap' in group_names"
+    - role: leap_system
+      when: "'leap' in group_names"
