@@ -142,6 +142,7 @@ local credential files before retrying.
 | Play | Selection and effects |
 | --- | --- |
 | [Create host tunnel](playbooks/cloudflare/host-tunnel.yml) | `--limit <new-host> -K`. Creates tunnel credentials and DNS for a new host. Follow the printed setup steps. |
+| [Create host tunnel locally](playbooks/cloudflare/host-tunnel-local.yml) | `-e new_host=<host>`. Creates a new host's tunnel, ignored `tunnel.json` in the repository root, and DNS from the control node before the host exists. Use for a host first reached from a prebuilt image. |
 | [Create deployment tunnel](playbooks/cloudflare/deployment-tunnel.yml) | `-e deployment=calibre-web -K`. Syncs the checkout, provisions the tunnel, DNS and any requested Access rules, and writes host credentials and `.env`. Does not run Compose. |
 | [Create browser login](playbooks/cloudflare/browser-login.yml) | `-e host=three -e subdomain=syncthing-three`. Configures Access and DNS for a hostname on an existing host tunnel. |
 | [Create fleet SSH access](playbooks/cloudflare/fleet-ssh-access.yml) | `-e host=one`. Manages Cloudflare Access for that host. `-e remove=true` removes access; review the play first. |

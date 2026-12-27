@@ -1,0 +1,431 @@
+#!/bin/sh
+# Builds a new Leap host's first-boot image on any Linux, including WSL, as root:
+#
+#   sudo leap/make-image four four.img
+#   sudo leap/make-image --base ~/Leap-16.1-Immutable.aarch64-RaspberryPi-BuildN.raw.xz four four.img
+#
+# The delivered image is openSUSE's current Leap 16.1 Immutable Raspberry Pi image with a
+# 256 MiB ext4 partition labelled `combustion` inserted BETWEEN the EFI partition and
+# ROOT. ROOT keeps its partition number, UUID and filesystem, and moves forward with its
+# partition start. ROOT remains the last partition, so the image's own first-boot growth
+# gives it the rest of whatever SD card the recipient flashes.
+#
+# This is deliberately different from make-stick --card, which puts Combustion after ROOT
+# on an already-sized card. Here the card size is not known when the image is made, and a
+# partition after ROOT would stop that growth. The shift is done as ordinary file I/O:
+# no loop device, btrfs mount or target-architecture executable is needed. That is what
+# lets the same builder run under WSL with util-linux, e2fsprogs, xz, jq and openssl.
+#
+# The Combustion filesystem holds only reviewed host files plus the carry-over this build
+# asks for. It is NOT a reusable stick: it carries four's Wi-Fi passphrase, Cloudflare
+# tunnel credentials, SSH host private key and password hashes. The finished image is
+# mode 0600 and must be transferred encrypted.
+#
+# The base image is verified against openSUSE's .sha256. cloudflared is downloaded at its
+# pin in leap/pins and verified before either is written. The output does not exist at
+# the end of a failed run; the working image is removed.
+set -eu
+
+die() { echo "make-image: $*" >&2; exit 1; }
+usage='usage: make-image [--base FILE|URL] [--authorized-keys FILE] [--tunnel FILE] <host> <output.img>'
+
+base=
+authorized_keys=
+tunnel_credentials=
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--base)
+		[ $# -ge 2 ] || die "$usage"
+		base=$2
+		shift 2
+		;;
+	--authorized-keys)
+		[ $# -ge 2 ] || die "$usage"
+		authorized_keys=$2
+		shift 2
+		;;
+	--tunnel)
+		[ $# -ge 2 ] || die "$usage"
+		tunnel_credentials=$2
+		shift 2
+		;;
+	-*) die "$usage" ;;
+	*) break ;;
+	esac
+done
+[ $# -eq 2 ] || die "$usage"
+host=$1
+out=$2
+case "$host" in '' | *[!a-z0-9-]*) die "invalid host name: $host" ;; esac
+
+[ "$(id -u)" -eq 0 ] || die "run as root: the files in the image are root's, and the device work needs it"
+[ -t 0 ] && [ -t 2 ] || die "run from a terminal: the passwords must be typed, never passed as arguments"
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+hostdir=$repo/hosts/$host/leap
+[ -f "$hostdir/MOVED" ] || die "no Leap host at $hostdir (missing MOVED)"
+[ -f "$hostdir/combustion/script" ] || die "no $hostdir/combustion/script"
+[ -f "$hostdir/system/cloudflared-config.yml" ] || die "no $hostdir/system/cloudflared-config.yml; make the tunnel and commit its routing first"
+if grep -rl 'FILL-FROM-' "$hostdir" >/dev/null 2>&1; then
+	die "a placeholder is left in: $(grep -rl 'FILL-FROM-' "$hostdir" | tr '\n' ' ')"
+fi
+
+outdir=$(cd "$(dirname "$out")" && pwd -P) || die "no output directory for $out"
+out=$outdir/$(basename "$out")
+[ ! -e "$out" ] && [ ! -L "$out" ] || die "$out already exists; choose a new path rather than overwriting a secret-bearing image"
+
+build_home=$(getent passwd "${SUDO_USER:-gavin}" | cut -d: -f6 || true)
+[ -n "$build_home" ] || build_home=/home/gavin
+[ -n "$authorized_keys" ] || authorized_keys=$build_home/.ssh/authorized_keys
+[ -n "$tunnel_credentials" ] || tunnel_credentials=$repo/tunnel.json
+[ -s "$authorized_keys" ] || die "no authorized_keys at $authorized_keys; pass --authorized-keys FILE"
+[ -s "$tunnel_credentials" ] || die "no tunnel credentials at $tunnel_credentials; pass --tunnel FILE"
+
+# Every tool named before the first write or download, so a missing package is a message
+# before a multi-gigabyte image exists rather than after it.
+need() { command -v "$1" >/dev/null || die "$1 is missing"; }
+for t in awk basename blkid chmod chown curl cut dd debugfs dirname e2fsck find getent \
+	grep id install jq mkfs.ext4 mktemp mv openssl rm sed sha256sum sfdisk sort \
+	ssh-keygen stat stty sync tail tr truncate xz; do need "$t"; done
+
+umask 077
+work=
+cleanup() {
+	rc=$?
+	stty echo 2>/dev/null || true
+	[ -z "$work" ] || rm -rf "$work"
+	exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+work=$(mktemp -d "$outdir/.make-image.XXXXXX")
+staging=$work/root
+fsimage=$work/combustion.ext4
+img=$work/image.img
+
+# Record a password hash without keeping the typed text. The prompt deliberately writes
+# only its labels: neither the password nor its hash goes to the terminal or a log.
+read_password() {
+	local label=$1 p1 p2
+	stty -echo
+	trap 'stty echo 2>/dev/null; exit 130' INT TERM
+	printf '%s: ' "$label"
+	IFS= read -r p1 || { stty echo; echo; die "no password entered"; }
+	printf '\nThe same again: '
+	IFS= read -r p2 || { stty echo; echo; die "no password entered"; }
+	stty echo
+	trap 'exit 130' INT TERM
+	echo
+	[ -n "$p1" ] || die "an empty password"
+	[ "$p1" = "$p2" ] || die "the two passwords differ"
+	password=$p1
+	unset p1 p2
+}
+hash_password() {
+	printf '%s\n' "$password" | openssl passwd -6 -stdin
+	unset password
+}
+
+read_password "gavin's password for $host"
+gavin_hash=$(hash_password)
+case "$gavin_hash" in \$6\$*) ;; *) die "could not hash gavin's password" ;; esac
+read_password "kevin's recovery password for $host"
+kevin_hash=$(hash_password)
+case "$kevin_hash" in \$6\$*) ;; *) die "could not hash kevin's password" ;; esac
+
+printf 'Wi-Fi SSID: '
+IFS= read -r wifi_ssid || die "no Wi-Fi SSID entered"
+[ -n "$wifi_ssid" ] || die "an empty Wi-Fi SSID"
+printf 'Wi-Fi security (1 WPA2, 2 WPA3, 3 WPA2/WPA3 transition): '
+IFS= read -r wifi_choice || die "no Wi-Fi security chosen"
+case "$wifi_choice" in
+1) key_mgmt=wpa-psk ;;
+2) key_mgmt=sae ;;
+3) key_mgmt=wpa-psk ;;
+*) die "choose 1, 2 or 3 for Wi-Fi security" ;;
+esac
+read_password "Wi-Fi passphrase"
+wifi_psk=$password
+unset password
+
+# Verify and stage the tunnel credentials now, while a mistake costs no download. The
+# tracked config and the credential file name the same tunnel; escaping would put a
+# working connector on the wrong one.
+tunnel_id=$(jq -er '.TunnelID | select(type == "string" and length > 0)' "$tunnel_credentials") ||
+	die "cannot read TunnelID from $tunnel_credentials"
+config_id=$(sed -n 's/^tunnel:[[:space:]]*//p' "$hostdir/system/cloudflared-config.yml")
+[ -n "$config_id" ] && [ "$config_id" = "$tunnel_id" ] ||
+	die "$hostdir/system/cloudflared-config.yml names tunnel '${config_id:-nothing}', but the credentials are $tunnel_id"
+if grep -q '^credentials-file:' "$hostdir/system/cloudflared-config.yml"; then
+	grep -q "^credentials-file:[[:space:]]*/etc/cloudflared/$host.json\([[:space:]]\|$\)" \
+		"$hostdir/system/cloudflared-config.yml" ||
+		die "the tunnel config's credentials-file is not /etc/cloudflared/$host.json"
+else
+	die "the tunnel config has no credentials-file line"
+fi
+
+# The base is openSUSE's newest published build unless given explicitly. Either way its
+# SHA-256 must be in the .sha256 beside it. No unverified image is decompressed.
+if [ -z "$base" ]; then
+	listing=$(curl -fsSL --retry 3 https://download.opensuse.org/distribution/leap/16.1/appliances/) ||
+		die "cannot list openSUSE's Leap 16.1 appliances"
+	base_name=$(printf '%s\n' "$listing" |
+		grep -oE 'Leap-16\.1-Immutable\.aarch64-RaspberryPi-Build[0-9.]+\.raw\.xz' |
+		sort -uV | tail -n 1)
+	[ -n "$base_name" ] || die "no current Leap 16.1 Immutable Raspberry Pi image in openSUSE's listing"
+	base=https://download.opensuse.org/distribution/leap/16.1/appliances/$base_name
+fi
+case "$base" in
+http://* | https://*)
+	base_file=$work/base.raw.xz
+	base_sha=$(curl -fsSL --retry 3 "$base.sha256" | awk '{print $1; exit}') ||
+		die "cannot read $base.sha256"
+	curl -fL --retry 3 --retry-delay 10 -sS -o "$base_file" "$base" || die "cannot download $base"
+	;;
+*)
+	[ -f "$base" ] || die "no base image at $base"
+	base_file=$base
+	base_sha=$(awk '{print $1; exit}' "$base.sha256" 2>/dev/null) ||
+		die "no checksum beside $base; keep openSUSE's .sha256 file there too"
+	;;
+esac
+[ "${#base_sha}" -eq 64 ] || die "no SHA-256 for the base image"
+have_sha=$(sha256sum "$base_file" | awk '{print $1}')
+[ "$have_sha" = "$base_sha" ] || die "base image checksum mismatch: have $have_sha, want $base_sha"
+say_base=$base
+xz -T0 -dc "$base_file" >"$img" || die "the base image did not decompress"
+chmod 600 "$img"
+if [ "$base_file" = "$work/base.raw.xz" ]; then rm -f "$base_file"; fi
+
+# Prove the downloaded layout before shifting it: exactly the two openSUSE partitions,
+# EFI first, ROOT last, and both filesystems readable at their declared offsets.
+table=$(sfdisk --json "$img") || die "sfdisk cannot read the base image's partition table"
+field() {
+	printf '%s\n' "$table" | jq -er --argjson i "$1" --arg k "$2" '.partitiontable.partitions[$i][$k]'
+}
+[ "$(printf '%s\n' "$table" | jq -r '.partitiontable.label')" = dos ] ||
+	die "the base image is not a DOS-partitioned image"
+sector=$(printf '%s\n' "$table" | jq -r '.partitiontable.sectorsize')
+[ "$sector" = 512 ] || die "the base image's sector size is $sector, not 512"
+nparts=$(printf '%s\n' "$table" | jq '.partitiontable.partitions | length')
+[ "$nparts" -eq 2 ] || die "the base image has $nparts partitions, not openSUSE's two"
+p1_start=$(field 0 start)
+p1_size=$(field 0 size)
+p2_start=$(field 1 start)
+p2_size=$(field 1 size)
+p1_end=$((p1_start + p1_size))
+p2_end=$((p2_start + p2_size))
+old_bytes=$(stat -c %s "$img")
+old_sectors=$((old_bytes / sector))
+[ $((old_bytes % sector)) -eq 0 ] || die "the base image is not a whole number of 512-byte sectors"
+[ "$p1_start" -lt "$p2_start" ] && [ "$p1_end" -le "$p2_start" ] ||
+	die "EFI and ROOT overlap or are out of order"
+[ "$p2_end" -le "$old_sectors" ] || die "ROOT extends past the base image"
+[ "$p1_size" -gt 0 ] && [ "$p2_size" -gt 0 ] || die "an empty base partition"
+probe() {
+	blkid -p -O $(($1 * sector)) -S $(($2 * sector)) -o value -s "$3" "$img" 2>/dev/null || true
+}
+[ "$(probe "$p1_start" "$p1_size" TYPE)" = vfat ] &&
+	[ "$(probe "$p1_start" "$p1_size" LABEL)" = EFI ] ||
+	die "partition 1 is not the vfat EFI filesystem"
+[ "$(probe "$p2_start" "$p2_size" TYPE)" = btrfs ] &&
+	[ "$(probe "$p2_start" "$p2_size" LABEL)" = ROOT ] ||
+	die "partition 2 is not the btrfs ROOT filesystem"
+p2_uuid_before=$(probe "$p2_start" "$p2_size" UUID)
+table_id_before=$(printf '%s\n' "$table" | jq -r '.partitiontable.id')
+[ -n "$p2_uuid_before" ] && [ -n "$table_id_before" ] ||
+	die "the base image's ROOT UUID or disk identifier could not be read"
+p1_sha_before=$(dd if="$img" bs="$sector" skip="$p1_start" count="$p1_size" status=none | sha256sum | awk '{print $1}')
+root_sha_before=$(dd if="$img" bs="$sector" skip="$p2_start" status=none | sha256sum | awk '{print $1}')
+
+# The ext4 filesystem is populated from a directory, so no loop or mount is needed. A
+# fixed 256 MiB is the same allowance make-stick uses for a card's Combustion partition,
+# and leaves the 50 MiB connector and the small files well clear of a full filesystem.
+gap_bytes=$((256 * 1024 * 1024))
+gap_sectors=$((gap_bytes / sector))
+[ "$gap_bytes" -gt 0 ] || die "invalid Combustion partition size"
+
+install -d -m 755 "$staging/combustion" "$staging/combustion/host/system"
+install -D -m 755 "$hostdir/combustion/script" "$staging/combustion/script"
+install -D -m 644 "$repo/leap/firstboot.sh" "$staging/combustion/leap/firstboot.sh"
+for f in "$hostdir"/system/*; do
+	[ -f "$f" ] || continue
+	install -D -m 644 "$f" "$staging/combustion/host/system/$(basename "$f")"
+done
+
+carry=$staging/combustion/carry
+install -d -m 700 "$carry" "$carry/shadow" "$carry/gavin" "$carry/ssh" \
+	"$carry/cloudflared" "$carry/bin"
+printf '%s\n' "$gavin_hash" >"$carry/shadow/gavin"
+printf '%s\n' "$kevin_hash" >"$carry/shadow/kevin"
+unset gavin_hash kevin_hash
+install -m 600 "$authorized_keys" "$carry/gavin/authorized_keys"
+install -m 600 "$tunnel_credentials" "$carry/cloudflared/$host.json"
+
+# A new host key, made here and nowhere else. Its fingerprint is printed below so the
+# first SSH connection can be checked against it rather than trusting whatever answers.
+ssh-keygen -q -t ed25519 -N '' -C "root@$host" -f "$carry/ssh/ssh_host_ed25519_key"
+chmod 600 "$carry/ssh/ssh_host_ed25519_key"
+chmod 644 "$carry/ssh/ssh_host_ed25519_key.pub"
+
+# The pinned connector for the Pi's aarch64 architecture. The build downloads and checks
+# it; the image itself only installs the verified bytes.
+# shellcheck disable=SC1091
+. "$repo/leap/pins"
+[ -n "${cloudflared_version-}" ] && [ -n "${cloudflared_sha256_aarch64-}" ] ||
+	die "leap/pins does not name cloudflared's aarch64 version and checksum"
+cf_url=https://github.com/cloudflare/cloudflared/releases/download/$cloudflared_version/cloudflared-linux-arm64
+curl -fL --retry 3 --retry-delay 10 -sS -o "$carry/bin/cloudflared" "$cf_url" ||
+	die "cannot download $cf_url"
+cf_sha=$(sha256sum "$carry/bin/cloudflared" | awk '{print $1}')
+[ "$cf_sha" = "$cloudflared_sha256_aarch64" ] ||
+	die "cloudflared checksum mismatch: have $cf_sha, want $cloudflared_sha256_aarch64"
+chmod 755 "$carry/bin/cloudflared"
+
+# NetworkManager reads this root-owned 0600 profile directly. SSID and passphrase are
+# GKeyFile strings, so backslashes are escaped; no shell is asked to parse either. A
+# transition network uses wpa-psk, which current NetworkManager negotiates as WPA3 where
+# available and WPA2 otherwise. WPA3-only uses sae, WPA2-only uses wpa-psk.
+keyfile_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
+profile_uuid=$(cat /proc/sys/kernel/random/uuid)
+{
+	printf '[connection]\nid=wifi\nuuid=%s\ntype=wifi\nautoconnect=true\nautoconnect-priority=100\n\n' "$profile_uuid"
+	printf '[wifi]\nmode=infrastructure\nssid=%s\n\n' "$(keyfile_escape "$wifi_ssid")"
+	printf '[wifi-security]\nkey-mgmt=%s\npsk=%s\n\n' "$key_mgmt" "$(keyfile_escape "$wifi_psk")"
+	printf '[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n'
+} >"$carry/wifi.nmconnection"
+chmod 600 "$carry/wifi.nmconnection"
+unset wifi_psk
+
+# The carry directory is readable by root alone in the image's ext4. The script runs as
+# root and reads it before the normal system mounts anything.
+chmod -R go-rwx "$carry"
+find "$staging" -type d -exec chmod 755 {} +
+chmod 700 "$staging/combustion/carry"
+find "$staging/combustion/carry" -type d -exec chmod 700 {} +
+
+# mkfs.ext4 -d has no mount to go wrong and preserves the staging tree's ownership and
+# modes. e2fsck and debugfs then read the filesystem back from the file itself.
+truncate -s "$gap_bytes" "$fsimage"
+mkfs.ext4 -q -F -L combustion -m 0 -d "$staging" "$fsimage" ||
+	die "cannot make the Combustion filesystem"
+[ "$(blkid -p -o value -s TYPE "$fsimage")" = ext4 ] &&
+	[ "$(blkid -p -o value -s LABEL "$fsimage")" = combustion ] ||
+	die "the Combustion filesystem did not read back as ext4 labelled combustion"
+e2fsck -fn "$fsimage" >/dev/null 2>&1 || die "the Combustion filesystem fails e2fsck"
+
+# Every file must read back from the ext4 with the same owner, mode and bytes. This is a
+# verification of the filesystem image, before any of its bytes are put into the disk.
+find "$staging" -mindepth 1 | sort >"$work/staged-files"
+while IFS= read -r staged; do
+	rel=${staged#"$staging"}
+	[ "$rel" = /combustion/carry ] && continue
+	mode=$(stat -c %a "$staged")
+	want_mode=$(printf '%04o' "$((0$mode))")
+	uid=$(stat -c %u "$staged")
+	gid=$(stat -c %g "$staged")
+	stat_out=$(debugfs -R "stat $rel" "$fsimage" 2>/dev/null) || die "debugfs cannot stat $rel in the Combustion filesystem"
+	printf '%s\n' "$stat_out" | grep -q '^Inode:' || die "debugfs did not find $rel in the Combustion filesystem"
+	got_mode=$(printf '%s\n' "$stat_out" | awk '/^Inode:/ { for (i = 1; i <= NF; i++) if ($i == "Mode:") { print $(i + 1); exit } }')
+	got_uid=$(printf '%s\n' "$stat_out" | awk '/^User:/ { for (i = 1; i <= NF; i++) if ($i == "User:") { print $(i + 1); exit } }')
+	got_gid=$(printf '%s\n' "$stat_out" | awk '/^User:/ { for (i = 1; i <= NF; i++) if ($i == "Group:") { print $(i + 1); exit } }')
+	[ "$got_mode" = "$want_mode" ] || die "$rel reads back at mode $got_mode, not $want_mode"
+	[ "$got_uid" = "$uid" ] && [ "$got_gid" = "$gid" ] ||
+		die "$rel reads back owned by $got_uid:$got_gid, not $uid:$gid"
+	if [ -f "$staged" ]; then
+		[ "$(debugfs -R "cat $rel" "$fsimage" 2>/dev/null | sha256sum | awk '{print $1}')" = \
+			"$(sha256sum "$staged" | awk '{print $1}')" ] ||
+			die "$rel did not read back with the same contents"
+	fi
+done <"$work/staged-files"
+
+# Grow the image and shift everything from ROOT to EOF forward by the gap. Copying high
+# offsets to high offsets downwards keeps the gap (256 MiB) larger than each 64 MiB
+# chunk, so a destination never overwrites bytes not yet read. The shift precedes the
+# partition edit; the image is only moved to its final name after every check below.
+truncate -s $((old_bytes + gap_bytes)) "$img"
+end=$old_sectors
+chunk=$((64 * 1024 * 1024 / sector))
+while [ "$end" -gt "$p2_start" ]; do
+	start=$((end - chunk))
+	[ "$start" -gt "$p2_start" ] || start=$p2_start
+	dd if="$img" of="$img" bs="$sector" skip="$start" seek=$((start + gap_sectors)) \
+		count=$((end - start)) conv=notrunc status=none
+	end=$start
+done
+new_p2_start=$((p2_start + gap_sectors))
+
+# Remove the old ROOT's bytes from the vacated gap before adding a partition over them.
+# Otherwise sfdisk sees the old filesystem signature there, and they are data that has
+# no reason to remain on the card. The populated ext4 is copied in after the table edit,
+# once the gap is known to be a partition of exactly this size.
+dd if=/dev/zero of="$img" bs="$sector" seek="$p2_start" count="$gap_sectors" \
+	conv=notrunc status=none
+
+# Edit only p2's start; every other p2 field stays. Then append p3 in the vacated gap.
+# Partition numbers need not follow disk order: p2 remains ROOT, p3 is Combustion, and
+# p2's start is greater than p3's, leaving ROOT last for the normal first-boot growth.
+printf 'start=%s\n' "$new_p2_start" | sfdisk -q --lock --no-reread -w never -W never -N 2 "$img" ||
+	die "sfdisk could not move ROOT's partition entry"
+printf 'start=%s, size=%s, type=83\n' "$p2_start" "$gap_sectors" |
+	sfdisk -q --lock --no-reread -w never -W never --append "$img" ||
+	die "sfdisk could not add the Combustion partition"
+dd if="$fsimage" of="$img" bs="$sector" seek="$p2_start" count="$gap_sectors" \
+	conv=notrunc status=none
+sync "$img"
+
+# Read the finished file back. Nothing here trusts sfdisk's exit status alone.
+table=$(sfdisk --json "$img") || die "sfdisk cannot read the finished image's table"
+[ "$(printf '%s\n' "$table" | jq -r '.partitiontable.label')" = dos ] ||
+	die "the finished image lost its DOS table"
+[ "$(printf '%s\n' "$table" | jq -r '.partitiontable.id')" = "$table_id_before" ] ||
+	die "the finished image's disk identifier changed"
+[ "$(printf '%s\n' "$table" | jq '.partitiontable.partitions | length')" -eq 3 ] ||
+	die "the finished image does not have three partitions"
+[ "$(field 0 start)" = "$p1_start" ] && [ "$(field 0 size)" = "$p1_size" ] ||
+	die "the EFI partition entry changed"
+[ "$(field 1 start)" = "$new_p2_start" ] && [ "$(field 1 size)" = "$p2_size" ] ||
+	die "ROOT's partition entry is not shifted by exactly the Combustion partition"
+[ "$(field 2 start)" = "$p2_start" ] && [ "$(field 2 size)" = "$gap_sectors" ] &&
+	[ "$(field 2 type)" = 83 ] ||
+	die "the Combustion partition entry is not in the gap"
+new_bytes=$(stat -c %s "$img")
+[ "$new_bytes" = $((old_bytes + gap_bytes)) ] || die "the finished image is not the base plus one Combustion partition"
+[ "$(field 2 start)" -ge "$p1_end" ] &&
+	[ $(( $(field 2 start) + $(field 2 size) )) -eq "$(field 1 start)" ] &&
+	[ $(( $(field 1 start) + $(field 1 size) )) -le $((new_bytes / sector)) ] ||
+	die "the finished partitions overlap or do not fit the image"
+[ "$(probe "$p1_start" "$p1_size" TYPE)" = vfat ] &&
+	[ "$(probe "$p1_start" "$p1_size" LABEL)" = EFI ] ||
+	die "EFI no longer reads as vfat labelled EFI"
+[ "$(probe "$new_p2_start" "$p2_size" TYPE)" = btrfs ] &&
+	[ "$(probe "$new_p2_start" "$p2_size" LABEL)" = ROOT ] &&
+	[ "$(probe "$new_p2_start" "$p2_size" UUID)" = "$p2_uuid_before" ] ||
+	die "ROOT no longer reads at its new offset with its original UUID"
+[ "$(probe "$p2_start" "$gap_sectors" TYPE)" = ext4 ] &&
+	[ "$(probe "$p2_start" "$gap_sectors" LABEL)" = combustion ] ||
+	die "the Combustion partition does not read back as ext4 labelled combustion"
+[ "$(dd if="$img" bs="$sector" skip="$p1_start" count="$p1_size" status=none | sha256sum | awk '{print $1}')" = "$p1_sha_before" ] ||
+	die "EFI's bytes changed while inserting Combustion"
+[ "$(dd if="$img" bs="$sector" skip="$new_p2_start" status=none | sha256sum | awk '{print $1}')" = "$root_sha_before" ] ||
+	die "ROOT's bytes changed while moving them"
+[ "$(dd if="$img" bs="$sector" skip="$p2_start" count="$gap_sectors" status=none | sha256sum | awk '{print $1}')" = \
+	"$(sha256sum "$fsimage" | awk '{print $1}')" ] ||
+	die "the Combustion bytes in the image differ from the verified filesystem"
+
+# The final rename is the only step that makes a deliverable path. chmod happens before it
+# moves, so there is no interval where the secret-bearing image is group/world readable.
+chmod 600 "$img"
+[ ! -e "$out" ] && [ ! -L "$out" ] || die "$out appeared while the image was being built; nothing replaced it"
+mv "$img" "$out"
+# The password was typed by the invoking user; making the finished secret-bearing file
+# theirs at mode 0600 lets them copy it for delivery without reading it through root.
+image_owner=${SUDO_USER:-root}
+chown "$(id -u "$image_owner"):$(id -g "$image_owner")" "$out"
+image_sha=$(sha256sum "$out" | awk '{print $1}')
+echo "make-image: base image: $say_base"
+echo "make-image: wrote $out ($new_bytes bytes, mode 0600)"
+echo "make-image: image SHA-256: $image_sha"
+echo "make-image: $host's SSH host key, to check before the first ssh:"
+ssh-keygen -l -f "$carry/ssh/ssh_host_ed25519_key.pub"
+echo "make-image: the image contains live credentials and Wi-Fi credentials; transfer it encrypted and delete it after a successful flash"

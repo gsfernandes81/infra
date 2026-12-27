@@ -1,0 +1,4 @@
+four runs Leap from its first boot on 2026-12-27, and has no Alpine copies.
+
+This file is the record that it does: bin/install-system-file, bin/check-system-drift and
+the plays read hosts/four/leap/system/ while it exists.

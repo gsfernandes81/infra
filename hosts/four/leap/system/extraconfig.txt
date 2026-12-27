@@ -1,0 +1,12 @@
+# infra-os:   leap
+# infra-init: systemd
+# infra-path: /boot/efi
+# infra-name: extraconfig.txt
+# infra-mode: 0644
+#
+# four's settings on the Pi's FAT boot partition. openSUSE's config.txt ends with
+# `include extraconfig.txt`, the file no package owns. vfat keeps no modes.
+#
+# The Wi-Fi regulatory domain is India. country is read by the Pi's firmware for the
+# onboard radio before NetworkManager brings up four's DHCP profile.
+country=IN

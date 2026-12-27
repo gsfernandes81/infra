@@ -1,0 +1,111 @@
+#!/bin/bash
+#
+# four's first-boot script for Leap 16.1 Immutable, run once by Combustion from the image
+# leap/make-image builds. Reviewed like any boot-path file; it carries no secret, and
+# reads the carry-over from the image's Combustion partition. The steps it shares with
+# every Leap host are in leap/firstboot.sh; what follows is four's own.
+#
+# No `# combustion:` line on purpose: Combustion brings up no network. This installs the
+# pinned cloudflared binary and four's Wi-Fi profile without downloading anything; the
+# normal boot afterwards starts NetworkManager and cloudflared. four is reached through
+# its tunnel and is not given a wired or static profile.
+set -euo pipefail
+
+host=four
+gavin_uid=1000
+gavin_gid=1000
+# The recovery account is separate from gavin and has no SSH key. Its password is shared
+# with the person at the host only if an unconfigured image needs diagnosis.
+kevin_uid=1001
+kevin_gid=1001
+
+# shellcheck source=leap/firstboot.sh
+. ./leap/firstboot.sh
+
+# Unlike a host rebuilt from an old system, four carries no root password: kevin is the
+# console recovery account, and root stays locked. The common check_carry asks for root's
+# hash, so this one checks the carry this image actually needs.
+check_image_carry() {
+	local f
+	for f in shadow/gavin shadow/kevin gavin/authorized_keys \
+		ssh/ssh_host_ed25519_key ssh/ssh_host_ed25519_key.pub \
+		"cloudflared/$host.json" bin/cloudflared wifi.nmconnection; do
+		[ -s "$stick/carry/$f" ] || die "carry/$f is missing or empty"
+	done
+	for f in shadow/gavin shadow/kevin; do
+		grep -q '^\$' "$stick/carry/$f" || die "carry/$f is not a password hash"
+	done
+}
+
+# root is not a shared login on four. An image that ships an unlockable password would be
+# one more account to explain to the person at the host.
+lock_root_password() {
+	usermod -p '!' root
+}
+
+make_kevin() {
+	local have
+	make_group kevin "$kevin_gid"
+	have=$(id -u kevin 2>/dev/null || true)
+	if [ -z "$have" ]; then
+		if [ -d /home/kevin ]; then
+			useradd -M -u "$kevin_uid" -g kevin -s /bin/bash -c kevin kevin
+		else
+			useradd -m -u "$kevin_uid" -g kevin -s /bin/bash -c kevin kevin
+		fi
+	elif [ "$have" != "$kevin_uid" ]; then
+		die "a kevin user exists at uid $have, not $kevin_uid"
+	fi
+	printf 'kevin:%s\n' "$(cat "$stick/carry/shadow/kevin")" | chpasswd -e
+}
+
+# Four is offline during Combustion, so the binary travels in the image at the pin in
+# leap/pins. /usr/local is a separate subvolume, outside snapshots, as on every host;
+# mount_subvolumes mounted it before this writes there. The tunnel is already made, so
+# both its config and credentials are present before the first normal boot.
+install_cloudflared() {
+	install -D -m 0755 "$stick/carry/bin/cloudflared" /usr/local/bin/cloudflared
+	install -D -m 600 "$stick/carry/cloudflared/$host.json" "/etc/cloudflared/$host.json"
+	install_tracked "$stick/host/system/cloudflared-config.yml"
+	install_tracked "$stick/host/system/cloudflared.service"
+	systemctl enable cloudflared.service
+}
+
+# NetworkManager reads only root-owned files at mode 0600. The profile has no interface
+# name, so it holds on the Pi 5's Wi-Fi device. The regulatory country is in the Pi
+# firmware's extraconfig.txt, installed above.
+install_wifi() {
+	install -D -m 600 "$stick/carry/wifi.nmconnection" \
+		/etc/NetworkManager/system-connections/wifi.nmconnection
+}
+
+say "starting $host"
+record_baseline
+check_image_carry
+mount_subvolumes
+grow_root
+
+echo "$host" > /etc/hostname
+lock_root_password
+make_gavin "$gavin_uid" "$gavin_gid"
+make_kevin
+install_host_keys
+install_login
+install_tracked "$stick/host/system/sudoers-kevin"
+install_tracked "$stick/host/system/extraconfig.txt"
+install_wifi
+install_cloudflared
+label_subvolumes
+
+say "done; $host boots into its configured snapshot next"
+
+# What the play does, that this script leaves for later (notes for its author; nothing
+# here runs):
+# - Packages, locks, Tailscale, Docker and the checkout from the common Leap play.
+# - Every other tracked file for four, at the path its header names; the cloudflared
+#   files and sudoers already installed here are byte-identical to those copies, so a
+#   later install is a no-op.
+# - The ordinary filesystem, firewall and container configuration. Wi-Fi is deliberately
+#   only the profile in the image; the play does not replace it.
+# - cloudflared's later pin updates, which use the same /usr/local/bin path this image
+#   starts it from.

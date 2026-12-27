@@ -1,0 +1,13 @@
+# infra-os:   leap
+# infra-init: systemd
+# infra-path: /etc/sudoers.d
+# infra-name: 50-kevin
+# infra-mode: 0440
+#
+# four's recovery account, for the person at the host while it has no network yet. It is
+# a separate account from gavin and has no SSH key, so sshd's key-only login keeps it off
+# the tunnel. Leap ships `Defaults targetpw`, which would ask for root's password; this
+# asks for kevin's own, which is the password handed to that person only if recovery is
+# needed.
+Defaults:kevin !targetpw
+kevin ALL=(ALL) ALL
