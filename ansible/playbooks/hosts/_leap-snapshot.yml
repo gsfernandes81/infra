@@ -1,0 +1,38 @@
+---
+# Use raw until Python is installed. Build on the pending snapshot with --continue, adding the
+# signing key and repository before locks and packages. The snapshot captures /etc at
+# creation: finish live /etc changes before this task or defer them until after reboot.
+- name: "Build the package snapshot, {{ snap_place }}"
+  ansible.builtin.raw: |
+    set -e
+    # The clock first: a Pi lacks it until NTP syncs, and HTTPS refuses every download
+    # until then. An HTTP Date header needs no certificate, but nothing authenticates
+    # it, so someone on the path could set a wrong time, which at worst lets an expired
+    # certificate pass. Only on a host NTP has not synced; every package after it is
+    # checked by its signature, which the clock does not decide.
+    if [ "$(timedatectl show -p NTPSynchronized --value)" != yes ]; then
+      date -u -s "$(curl -fsSI -m 30 http://download.opensuse.org/ | sed -n 's/^[Dd]ate: *//p' | tr -d '\r')" || true
+    fi
+    trap 'rm -rf /root/infra-bootstrap' EXIT
+    install -d -m 0700 /root/infra-bootstrap
+    printf '%s' {{ setup_key | quote }} | base64 -d > /root/infra-bootstrap/key
+    printf '%s' {{ setup_repo | b64encode | quote }} | base64 -d > /root/infra-bootstrap/repo
+    tu='transactional-update --non-interactive'
+    $tu --continue run sh -c {{ snap_inner | quote }}
+    {% if snap_missing %}$tu --continue pkg install {{ snap_missing | map('quote') | join(' ') }}{% endif %}
+
+    {% if snap_nomount %}$tu --continue run mkdir -p {{ snap_nomount | map('quote') | join(' ') }}{% endif %}
+  vars:
+    snap_missing: "{{ setup_lack.stdout_lines | select('match', '^package=') | map('regex_replace', '^package=', '') | list }}"
+    snap_nomount: "{{ setup_lack.stdout_lines | select('match', '^mount=') | map('regex_replace', '^mount=', '') | list }}"
+    snap_dest: >-
+      {{ setup_repo | regex_search('(?m)^# infra-path:\s*(\S+)', '\1') | first }}/{{
+         setup_repo | regex_search('(?m)^# infra-name:\s*(\S+)', '\1') | first }}
+    snap_inner: >-
+      set -e; rpm --import /root/infra-bootstrap/key;
+      install -D -m 0644 /root/infra-bootstrap/repo {{ snap_dest | quote }};
+      for l in {{ leap_package_locks | map('quote') | join(' ') }}; do
+      grep -qxF "solvable_name: $l" /etc/zypp/locks 2>/dev/null ||
+      zypper --non-interactive addlock "$l"; done
+  changed_when: true
+  become: true

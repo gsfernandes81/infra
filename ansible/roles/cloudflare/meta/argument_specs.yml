@@ -1,0 +1,33 @@
+---
+argument_specs:
+  # api_token and access_emails take no arguments. An empty spec would add
+  # an always-tagged task to client plays even when --tags ssh skips Access.
+  tunnel:
+    short_description: Reconcile a locally managed tunnel, its credentials and DNS
+    options:
+      cf_creds_path: {type: path, required: true}
+      cf_creds_become: {type: bool}
+      cf_creds_mode: {type: str}
+      cf_creds_owner: {type: str}
+      cf_creds_group: {type: str}
+      cf_dns_comment: {type: str, required: true}
+      cf_dead_tunnel_hint: {type: str, required: true}
+  dns:
+    short_description: Point a protected hostname at an existing tunnel
+    options:
+      cf_hostname: {type: str, required: true}
+      cf_tunnel_id: {type: str, required: true}
+      cf_dns_comment: {type: str, required: true}
+      cf_dns_if_refused: {type: str}
+  access_app:
+    short_description: Reconcile one Access application and verify its policy
+    options:
+      acc_name: {type: str, required: true}
+      acc_domain: {type: str, required: true}
+      acc_existing: {type: dict, required: true}
+      acc_session: {type: str, required: true}
+      acc_decision: {type: str, choices: [allow, bypass], required: true}
+      acc_policy_name: {type: str, required: true}
+      acc_include: {type: list, elements: dict, required: true}
+      acc_emails: {type: list, elements: str}
+      acc_if_refused: {type: str, required: true}

@@ -1,0 +1,381 @@
+---
+# Compare only managed fields. Cloudflare supplies defaults and IDs, and PUT replaces the
+# whole application. Normalise host case, equivalent durations and unordered rules; preserve
+# path case and require explicit launcher visibility because its default is true. Reuse the
+# comparison anchors after writes. Missing fields cannot prove convergence. Read policies back
+# even on a no-op: an application PUT may change policy attachment. Check success as well as
+# HTTP status.
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: if it exists, read the application"
+  ansible.builtin.uri:
+    url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/apps/{{ acc_existing.id }}"
+    headers: { Authorization: "Bearer {{ cf_token }}" }
+  register: acc_app_r
+  delegate_to: localhost
+  check_mode: false
+  changed_when: false
+  # An unreadable application compares as all different, and the write that follows
+  # prints Cloudflare's reason if it is refused too.
+  failed_when: false
+  no_log: true
+  when: acc_existing | length > 0
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: compare the Access application"
+  # Reset on every import. Track field presence separately so verification can distinguish
+  # missing fields from mismatches.
+  ansible.builtin.set_fact:
+    acc_app_diff: &acc_app_compare >-
+      {%- macro dur(d) -%}
+        {%- set s = d | string | trim -%}
+        {%- set unit = {'ns': 1, 'us': 1000, 'µs': 1000, 'ms': 1000000, 's': 1000000000,
+                        'm': 60000000000, 'h': 3600000000000} -%}
+        {%- if s is match('^([0-9]*\.?[0-9]+(ns|us|µs|ms|h|m|s))+$') -%}
+          {%- set t = namespace(ns=0) -%}
+          {%- for n, u in s | regex_findall('([0-9]*\.?[0-9]+)(ns|us|µs|ms|h|m|s)') -%}
+            {%- set t.ns = t.ns + (n | float) * unit[u] -%}
+          {%- endfor -%}
+          ns:{{ t.ns | round | int }}
+        {%- else -%}
+          raw:{{ s }}
+        {%- endif -%}
+      {%- endmacro -%}
+      {%- macro host_lower(d) -%}
+        {%- set s = d | string -%}
+        {{ s.split('/', 1)[0] | lower }}{{ ('/' ~ s.split('/', 1)[1]) if '/' in s else '' }}
+      {%- endmacro -%}
+      {%- set got = acc_app_seen if acc_app_seen is mapping else {} -%}
+      {%- set out = [] -%}
+      {%- for f, want in [('name', acc_name), ('type', 'self_hosted')] -%}
+        {%- if got[f] is not defined or got[f] != want -%}
+          {%- set _ = out.append({'field': f, 'want': want, 'got': got[f] | default('(absent)'),
+                                  'present': got[f] is defined}) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {%- if got.domain is not defined or host_lower(got.domain) != host_lower(acc_domain) -%}
+        {%- set _ = out.append({'field': 'domain', 'want': acc_domain,
+                                'got': got.domain | default('(absent)'),
+                                'present': got.domain is defined}) -%}
+      {%- endif -%}
+      {%- set dests = got.destinations | default([]) or [] -%}
+      {%- set covers = [] -%}
+      {%- for d in dests -%}
+        {%- set _ = covers.append(host_lower(d.uri | default('')) if (d.type | default('public')) == 'public'
+                                  else 'non-public:' ~ (d | to_json(sort_keys=True))) -%}
+      {%- endfor -%}
+      {%- for u in got.self_hosted_domains | default([]) or [] -%}
+        {%- set _ = covers.append(host_lower(u)) -%}
+      {%- endfor -%}
+      {%- if covers and (covers | unique | sort | list) != [host_lower(acc_domain)] -%}
+        {%- set _ = out.append({'field': 'destinations', 'want': [acc_domain],
+                                'got': covers | unique | sort | list, 'present': true}) -%}
+      {%- endif -%}
+      {%- if got.session_duration is not defined or dur(got.session_duration) != dur(acc_session) -%}
+        {%- set _ = out.append({'field': 'session_duration', 'want': acc_session,
+                                'got': got.session_duration | default('(absent)'),
+                                'present': got.session_duration is defined}) -%}
+      {%- endif -%}
+      {%- for f in ['auto_redirect_to_identity', 'options_preflight_bypass'] -%}
+        {%- if got[f] | default(false) is not sameas false -%}
+          {%- set _ = out.append({'field': f, 'want': false, 'got': got[f], 'present': true}) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {%- if got.app_launcher_visible is not defined or got.app_launcher_visible is not sameas false -%}
+        {%- set _ = out.append({'field': 'app_launcher_visible', 'want': false,
+                                'got': got.app_launcher_visible | default('(absent)'),
+                                'present': got.app_launcher_visible is defined}) -%}
+      {%- endif -%}
+      {%- if (got.allowed_idps | default([]) or []) | length > 0 -%}
+        {%- set _ = out.append({'field': 'allowed_idps', 'want': [], 'got': got.allowed_idps,
+                                'present': true}) -%}
+      {%- endif -%}
+      {{ out }}
+  vars:
+    acc_app_read: "{{ acc_app_r }}"
+    acc_app_readable: &acc_app_readable >-
+      {{ acc_app_read.status | default(0) == 200
+         and acc_app_read.json.success | default(false) is sameas true
+         and acc_app_read.json.result | default(none) is mapping }}
+    acc_app_seen: &acc_app_seen "{{ acc_app_read.json.result if acc_app_readable else {} }}"
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: if the app differs, print how"
+  ansible.builtin.debug:
+    msg: >-
+      {{ acc_domain }}: {{ ('the application could not be read (' ~ acc_app_why
+      ~ '), so it is written whole') if not acc_app_readable else 'the application differs in' }}
+      {%- if acc_app_readable -%}
+        {%- for d in acc_app_diff %} {{ d.field }} ({{ d.got }}, to be {{ d.want }}){{ ',' if not loop.last else '' }}{% endfor -%}
+      {%- endif -%}.
+  vars:
+    acc_app_read: "{{ acc_app_r }}"
+    acc_app_readable: *acc_app_readable
+    acc_app_why: &acc_app_why >-
+      {{ ('HTTP ' ~ (acc_app_read.status | default('?'))) if acc_app_read.status | default(0) != 200
+         else ('it answered success:false' if acc_app_read.json.success | default(false) is not sameas true
+         else 'it answered no application') }}
+  when:
+    - acc_existing | length > 0
+    - acc_app_diff | length > 0
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: if it differs, write the application"
+  # Empty allowed_idps allows every account login method. Limit the public destination to this
+  # domain so a manual addition cannot widen access.
+  ansible.builtin.uri:
+    url: >-
+      {{ cf_api }}/accounts/{{ cf_account_id }}/access/apps{{
+         '/' ~ acc_existing.id if acc_existing else '' }}
+    method: "{{ 'PUT' if acc_existing else 'POST' }}"
+    status_code: [200, 201]
+    headers: { Authorization: "Bearer {{ cf_token }}" }
+    body_format: json
+    body:
+      name: "{{ acc_name }}"
+      domain: "{{ acc_domain }}"
+      destinations: [{ type: public, uri: "{{ acc_domain }}" }]
+      type: self_hosted
+      session_duration: "{{ acc_session }}"
+      allowed_idps: []
+      auto_redirect_to_identity: false
+      options_preflight_bypass: false
+      app_launcher_visible: false
+  register: acc_app_w
+  delegate_to: localhost
+  failed_when: false
+  changed_when: acc_app_w.json.success | default(false)
+  no_log: true
+  when: (acc_existing | length == 0) or (acc_app_diff | length > 0)
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: if the app was refused, print why"
+  ansible.builtin.debug:
+    msg: >-
+      {{ acc_domain }}: HTTP {{ acc_app_w.status | default('?') }}:
+      {{ acc_app_w.json.errors | default(acc_app_w.msg) | default('no detail') }}
+  when:
+    - acc_app_w is not skipped
+    - (acc_app_w.status | default(0) not in [200, 201]) or not (acc_app_w.json.success | default(false))
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: check the application was written"
+  ansible.builtin.assert:
+    that:
+      - acc_app_w.status | default(0) in [200, 201]
+      - acc_app_w.json.success | default(false)
+    fail_msg: >-
+      No Access application on {{ acc_domain }}. {{ acc_if_refused }} A 403 means the API
+      token lacks Account : Access: Apps and Policies : Edit.
+    quiet: true
+  when: acc_app_w is not skipped
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: note the application's id"
+  # Clear the ID when absent. A second import for a bypass path must never reuse the login
+  # application’s ID.
+  ansible.builtin.set_fact:
+    acc_app_id: >-
+      {{ acc_app_w.json.result.id if (acc_app_w is not skipped)
+         else (acc_existing.id | default('')) }}
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: if written, read the application back"
+  ansible.builtin.uri:
+    url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/apps/{{ acc_app_id }}"
+    headers: { Authorization: "Bearer {{ cf_token }}" }
+  register: acc_app_v
+  delegate_to: localhost
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when: acc_app_w is not skipped
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: check the application took the write"
+  ansible.builtin.assert:
+    that:
+      - acc_app_readable
+      - acc_app_wrong | length == 0
+    fail_msg: >-
+      {{ acc_domain }} was written, but {{ ('reading it back failed (' ~ acc_app_why ~ ')')
+      if not acc_app_readable
+      else ('it still differs in ' ~ (acc_app_wrong | map(attribute='field') | join(', '))
+      ~ ': Cloudflare holds ' ~ (acc_app_wrong | map(attribute='got') | list)
+      ~ ' where this play sent ' ~ (acc_app_wrong | map(attribute='want') | list)) }}. If
+      Cloudflare returns one of those in another form meaning the same thing, the compare in
+      cloudflare/access_app should normalise it; otherwise look at the application in the
+      dashboard. Its policy was not touched by this run.
+    quiet: true
+  vars:
+    acc_app_read: "{{ acc_app_v }}"
+    acc_app_readable: *acc_app_readable
+    acc_app_why: *acc_app_why
+    acc_app_seen: *acc_app_seen
+    acc_app_after: *acc_app_compare
+    acc_app_wrong: "{{ acc_app_after | selectattr('present') | list }}"
+  when: acc_app_v is not skipped
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: if a field is unproved, print which"
+  ansible.builtin.debug:
+    msg: >-
+      {{ acc_domain }}: written, but {{ acc_app_unproved | map(attribute='field') | join(', ') }}
+      cannot be proved, since Cloudflare leaves {{ 'it' if acc_app_unproved | length == 1
+      else 'them' }} out of its answer, so every run will write the application again until
+      the compare in cloudflare/access_app learns what that absence means.
+  vars:
+    acc_app_read: "{{ acc_app_v }}"
+    acc_app_readable: *acc_app_readable
+    acc_app_seen: *acc_app_seen
+    acc_app_after: *acc_app_compare
+    acc_app_unproved: "{{ acc_app_after | rejectattr('present') | list }}"
+  when:
+    - acc_app_v is not skipped
+    - acc_app_readable
+    - acc_app_unproved | length > 0
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: read the application's policies"
+  ansible.builtin.uri:
+    url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/apps/{{ acc_app_id }}/policies"
+    headers: { Authorization: "Bearer {{ cf_token }}" }
+    timeout: 60
+  register: acc_pol_q
+  delegate_to: localhost
+  check_mode: false
+  changed_when: false
+  no_log: true
+  # A read that fails says why in the next task, which no_log would otherwise hide;
+  # retry transient API failures before reporting the result.
+  failed_when: false
+  retries: 3
+  delay: 5
+  until: acc_pol_q.status | default(0) == 200
+  when: acc_app_id | length > 0
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: check the policies could be read"
+  ansible.builtin.assert:
+    that: acc_pol_q.status | default(0) == 200
+    fail_msg: >-
+      Reading {{ acc_domain }}'s policies failed three times: HTTP {{ acc_pol_q.status | default('none') }},
+      {{ acc_pol_q.msg | default('no message') }}. Nothing more was written; re-run when Cloudflare answers.
+    success_msg: The policies of {{ acc_domain }} were read.
+  delegate_to: localhost
+  when: acc_app_id | length > 0
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: compare the {{ acc_decision }} policy"
+  # Verbose output exposes set_fact results. Keep include addresses private and report only
+  # field names.
+  ansible.builtin.set_fact:
+    acc_pol_found: "{{ acc_pol }}"
+    acc_pol_diff: &acc_pol_compare >-
+      {%- set p = acc_pol if acc_pol is mapping else {} -%}
+      {%- set out = [] -%}
+      {%- if not p -%}
+        {%- set _ = out.append('(none)') -%}
+      {%- else -%}
+        {%- if p.name | default(none) != acc_policy_name -%}{%- set _ = out.append('name') -%}{%- endif -%}
+        {%- if p.decision | default(none) != acc_decision -%}{%- set _ = out.append('decision') -%}{%- endif -%}
+        {%- if (p.include | default([]) or []) | map('to_json', sort_keys=True) | unique | sort | list
+               != acc_include | map('to_json', sort_keys=True) | unique | sort | list -%}
+          {%- set _ = out.append('include') -%}
+        {%- endif -%}
+        {%- for f in ['exclude', 'require'] -%}
+          {%- if (p[f] | default([]) or []) | length > 0 -%}{%- set _ = out.append(f) -%}{%- endif -%}
+        {%- endfor -%}
+      {%- endif -%}
+      {{ out }}
+  vars:
+    acc_pol: >-
+      {{ acc_pol_q.json.result | default([])
+         | selectattr('decision', 'eq', acc_decision) | list | first | default({}) }}
+  no_log: true
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: if the policy differs, print how"
+  ansible.builtin.debug:
+    msg: >-
+      {{ acc_domain }}: the {{ acc_decision }} policy differs in {{ acc_pol_diff | join(', ') }}.
+  when:
+    - acc_pol_found | length > 0
+    - acc_pol_diff | length > 0
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: if it differs, write the {{ acc_decision }} policy"
+  ansible.builtin.uri:
+    url: >-
+      {{ cf_api }}/accounts/{{ cf_account_id }}/access/apps/{{
+         acc_app_id if acc_app_id | length > 0 else cf_unknown_id }}/policies{{
+         ('/' ~ acc_pol_found.id) if acc_pol_found else '' }}
+    method: "{{ 'PUT' if acc_pol_found else 'POST' }}"
+    status_code: [200, 201]
+    headers: { Authorization: "Bearer {{ cf_token }}" }
+    body_format: json
+    body:
+      name: "{{ acc_policy_name }}"
+      decision: "{{ acc_decision }}"
+      precedence: "{{ acc_pol_found.precedence | default(1) }}"
+      include: "{{ acc_include }}"
+      exclude: []
+      require: []
+  register: acc_pol_w
+  delegate_to: localhost
+  failed_when: false
+  changed_when: acc_pol_w.json.success | default(false)
+  no_log: true
+  when: acc_pol_diff | length > 0
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: if the policy was refused, print why"
+  ansible.builtin.debug:
+    msg: >-
+      {{ acc_decision }} policy on {{ acc_domain }}: HTTP {{ acc_pol_w.status | default('?') }}:
+      {{ acc_pol_w.json.errors | default(acc_pol_w.msg) | default('no detail') }}
+  when:
+    - acc_pol_w is not skipped
+    - (acc_pol_w.status | default(0) not in [200, 201]) or not (acc_pol_w.json.success | default(false))
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: check the policy was written"
+  ansible.builtin.assert:
+    that:
+      - acc_pol_w.status | default(0) in [200, 201]
+      - acc_pol_w.json.success | default(false)
+    fail_msg: >-
+      {{ acc_domain }} exists but its {{ acc_decision }} policy was refused. An application
+      with no policy admits nobody, so this fails closed; a re-run finishes it.
+    quiet: true
+  when: acc_pol_w is not skipped
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: read the policies back"
+  ansible.builtin.uri:
+    url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/apps/{{ acc_app_id }}/policies"
+    headers: { Authorization: "Bearer {{ cf_token }}" }
+    timeout: 60
+  register: acc_pol_r
+  delegate_to: localhost
+  changed_when: false
+  no_log: true
+  failed_when: false
+  retries: 3
+  delay: 5
+  until: acc_pol_r.status | default(0) == 200
+  when: not ansible_check_mode
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: check the policies could be read"
+  ansible.builtin.assert:
+    that: acc_pol_r.status | default(0) == 200
+    fail_msg: >-
+      Reading {{ acc_domain }}'s policies failed three times: HTTP {{ acc_pol_r.status | default('none') }},
+      {{ acc_pol_r.msg | default('no message') }}. Nothing more was written; re-run when Cloudflare answers.
+    success_msg: The policies of {{ acc_domain }} were read.
+  delegate_to: localhost
+  when: not ansible_check_mode
+
+- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: check {{ acc_decision }} is the only policy"
+  ansible.builtin.assert:
+    that:
+      - acc_pol_r.json.success | default(false)
+      - acc_pols | length == 1
+      - acc_pols[0].decision == acc_decision
+      - acc_emails is not defined or (acc_pols[0].include | map(attribute='email.email') | sort) == (acc_emails | sort)
+      - acc_pol_after | length == 0
+    fail_msg: >-
+      {{ acc_domain }} should carry one {{ acc_decision }} policy{{ ' admitting exactly the
+      addresses in the list' if acc_emails is defined else '' }}; it has
+      {{ acc_pols | map(attribute='decision') | list }}{{ (', and it differs in '
+      ~ (acc_pol_after | join(', '))) if acc_pols | length == 1 and acc_pol_after | length > 0
+      else '' }}. With none it fails closed. Re-run; if this persists, look at the
+      application in the dashboard.
+    success_msg: "{{ acc_domain }}: one {{ acc_decision }} policy"
+  vars:
+    acc_pols: "{{ acc_pol_r.json.result | default([]) }}"
+    acc_pol: "{{ acc_pols | first | default({}) }}"
+    acc_pol_after: *acc_pol_compare
+  when: not ansible_check_mode

@@ -1,0 +1,321 @@
+---
+# Read fleet state and write the report on the controller. A changed full report commits by
+# default and prompts before push. Use -e commit=false for file only or -e push=false to
+# commit locally. Partial and check runs never commit or push. Read-only probes run even in
+# check mode so previews contain observations.
+
+- name: Read what runs on the fleet and write the report
+  hosts: fleet
+  gather_facts: true
+  become: false
+
+  vars:
+    # ansible_play_hosts excludes failed and unreachable hosts. Using ansible_play_hosts_all
+    # could commit a partial report over the full inventory.
+    inventory_commit: "{{ commit | default(true) | bool }}"
+    inventory_full: "{{ (ansible_play_hosts | sort) == (groups['fleet'] | sort) }}"
+    inventory_path: docs/fleet-inventory.md
+    # Ignore the generation timestamp when identifying changed hosts.
+    inventory_summary_py: |
+      import re, subprocess, sys
+      repo, path = sys.argv[1], sys.argv[2]
+      def parse(text):
+          hosts, host, sec = {}, None, None
+          for line in text.split('\n'):
+              m = re.match(r'^## `([^`]+)`', line)
+              if m:
+                  host, sec = m.group(1), 'system'
+                  hosts.setdefault(host, {})
+                  continue
+              m = re.match(r'^### (.+)', line)
+              if m and host:
+                  sec = m.group(1).strip().lower()
+                  continue
+              if host and not line.startswith('Generated '):
+                  hosts[host].setdefault(sec, []).append(line)
+          return hosts
+      old = subprocess.run(['git', '-C', repo, 'show', 'HEAD:' + path], capture_output=True, text=True).stdout
+      o, n = parse(old), parse(open(repo + '/' + path).read())
+      changed = [h for h in sorted(set(o) | set(n)) if o.get(h) != n.get(h)]
+      new = open(repo + '/' + path).read()
+      m = re.search(r'^Generated (\d{4}-\d\d-\d\d)T(\d\d:\d\d)', new, re.M)
+      when = f'{m.group(1)} {m.group(2)} UTC' if m else 'now'
+      print(f'fleet inventory: regenerated {when}, ' + (f"changed on {', '.join(changed)}" if changed else 'header changed only'))
+
+  tasks:
+    # Read the advertised tip without updating local refs or FETCH_HEAD during --check.
+    - name: "Full run: read origin's main commit"
+      ansible.builtin.command:
+        cmd: git ls-remote --exit-code origin refs/heads/main
+        chdir: "{{ control_checkout }}"
+      register: inventory_origin
+      changed_when: false
+      check_mode: false
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full
+
+    - name: "Full run: read this checkout's commit"
+      ansible.builtin.command:
+        cmd: git rev-parse HEAD
+        chdir: "{{ control_checkout }}"
+      register: inventory_head
+      changed_when: false
+      check_mode: false
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full
+
+    - name: "Full run: read uncommitted edits to the report"
+      # The same test as the one after writing, Generated line ignored, so the timestamp an
+      # unchanged run leaves behind does not refuse the next run. Staged edits count too.
+      ansible.builtin.command:
+        cmd: git diff HEAD --numstat -I '^Generated ' -- {{ inventory_path }}
+        chdir: "{{ control_checkout }}"
+      register: inventory_dirty
+      changed_when: false
+      check_mode: false
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full
+
+    - name: "Full run: check this checkout is origin/main, report unedited"
+      ansible.builtin.assert:
+        that:
+          - inventory_head.stdout == inventory_origin.stdout.split() | first
+          - inventory_dirty.stdout | length == 0
+        fail_msg: >-
+          This checkout is at {{ inventory_head.stdout }}, origin/main is at
+          {{ inventory_origin.stdout.split() | first }}{{ ', and docs/fleet-inventory.md has uncommitted edits' if inventory_dirty.stdout | default('') else '' }}.
+          Reconcile any difference before committing the report.
+          Edits: discard them (the file is generated). Or run with -e commit=false.
+          Nothing has been written.
+        quiet: true
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full
+
+    - name: Read the listening TCP sockets on {{ inventory_hostname }}
+      # Use netstat only when ss is absent. A failing ss must remain visible. Root access adds
+      # process names.
+      ansible.builtin.shell: |
+        if command -v ss >/dev/null 2>&1; then
+          ss -H -ltnp
+        else
+          echo "# ss(8) absent on this host — netstat below, different columns"
+          netstat -tlnp 2>/dev/null || netstat -tln
+        fi
+      register: audit_sockets
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      become: true
+
+    - name: "If containerized: read containers and their ports"
+      # This report enters Git. Never inspect Config.Env or dump the entire object: container
+      # environments can hold live credentials. Keep the Go template inside raw to protect
+      # Docker’s delimiters from Jinja. Empty ports can mean host or shared networking.
+      # Resolve namespace peers by ID but render stable names to avoid churn on recreation.
+      # xargs -r skips inspection when there are no containers.
+      ansible.builtin.shell: >-
+        set -o pipefail;
+        {{ container_cli }} ps -aq | xargs -r {{ container_cli }} inspect --format
+        '{% raw %}{{.Name}}|{{.Config.Image}}|{{.State.Status}}|{{.HostConfig.RestartPolicy.Name}}|{{index .Config.Labels "com.docker.compose.project"}}|{{.HostConfig.NetworkMode}}|{{range $p, $c := .NetworkSettings.Ports}}{{if $c}}{{(index $c 0).HostIp}}:{{(index $c 0).HostPort}}->{{$p}} {{end}}{{end}}|{{.Id}}{% endraw %}'
+        | sed 's|^/||'
+      args:
+        executable: /bin/sh
+      register: audit_containers
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      become: true
+      when: inventory_hostname in groups['containerized'] | default([])
+
+    - name: "If containerized: read the named volumes"
+      # Volumes can hold login state independently of the container.
+      ansible.builtin.command: >-
+        {{ container_cli }} volume ls --format
+        '{% raw %}{{.Name}}{% endraw %}'
+      register: audit_volumes
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      become: true
+      when: inventory_hostname in groups['containerized'] | default([])
+
+    - name: Read the btrfs subvolumes on {{ inventory_hostname }}
+      # List each filesystem once through any existing mount. btrfs subvolume list -a needs no
+      # extra mounts. Pair IDs with filesystem UUIDs because IDs repeat across filesystems.
+      # Avoid size scans: without qgroups they walk the entire tree.
+      ansible.builtin.shell: |
+        if ! command -v btrfs >/dev/null 2>&1; then
+          echo "== no btrfs-progs"
+          exit 0
+        fi
+        awk '$3 == "btrfs" { print $2, $4 }' /proc/self/mounts | {
+          seen=""
+          while read -r mp opts; do
+            uuid=$(btrfs filesystem show "$mp" 2>/dev/null | sed -n 's/.*uuid: *\([0-9a-f-]*\).*/\1/p' | head -n 1)
+            if [ -z "$uuid" ]; then
+              echo "== unreadable $mp"
+              continue
+            fi
+            echo "== mount $uuid $mp $opts"
+            case " $seen " in *" $uuid "*) continue ;; esac
+            seen="$seen $uuid"
+            echo "== filesystem $uuid $mp"
+            btrfs subvolume list -a "$mp" || echo "== unreadable $mp"
+          done
+        }
+      args:
+        executable: /bin/sh
+      register: audit_btrfs
+      changed_when: false
+      check_mode: false
+      failed_when: false
+      become: true
+
+    - name: "If a read failed: print what could not be read"
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: could not read
+          {{ 'sockets ' if audit_sockets.rc | default(1) != 0 else '' }}
+          {{ 'containers ' if (audit_containers.rc | default(0)) not in [0] else '' }}
+          {{ 'btrfs ' if audit_btrfs.rc | default(1) != 0 or '== unreadable' in audit_btrfs.stdout | default('') else '' }}
+          — the report will show this as UNREADABLE, not as empty.
+      when: >-
+        audit_sockets.rc | default(1) != 0
+        or (audit_containers.rc | default(0)) not in [0]
+        or audit_btrfs.rc | default(1) != 0
+        or '== unreadable' in audit_btrfs.stdout | default('')
+
+    - name: Write docs/fleet-inventory.md
+      # Delegate after all hosts have reported. A separate localhost play would be skipped by
+      # --limit.
+      ansible.builtin.template:
+        src: "{{ ansible_root }}/templates/fleet-inventory.md.j2"
+        dest: "{{ fleet_inventory_report }}"
+        mode: "0644"
+      delegate_to: localhost
+      run_once: true
+      vars:
+        # lookups always run on the control node, so this is its clock and not
+        # some audited host's — which matters, since one thing this play has already
+        # found is a host whose container timestamps sit in 1970.
+        report_generated: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+        # Which hosts this run actually asked. A --limit run renders the others as
+        # UNREACHABLE, and without this line a partial report is indistinguishable from
+        # a full one where two hosts were down.
+        audited_hosts: "{{ ansible_play_hosts_all }}"
+
+    - name: "If a host is missing: say nothing is committed"
+      ansible.builtin.debug:
+        msg: >-
+          Not committed: {{ groups['fleet'] | difference(ansible_play_hosts) | join(', ') }}
+          {{ 'was' if (groups['fleet'] | difference(ansible_play_hosts) | length) == 1 else 'were' }}
+          left out or did not answer, and a partial report is never committed.
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and not inventory_full and not ansible_check_mode
+
+    - name: "Full run: check the report changed beyond its Generated line"
+      ansible.builtin.command:
+        cmd: git diff --numstat -I '^Generated ' -- {{ inventory_path }}
+        chdir: "{{ control_checkout }}"
+      register: inventory_changed
+      changed_when: false
+      check_mode: false
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full and not ansible_check_mode
+
+    - name: "If nothing changed: say there is nothing to commit"
+      ansible.builtin.debug:
+        msg: Unchanged since its last commit apart from the Generated line, so nothing is committed.
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length == 0
+
+    - name: "If it changed: check the report for secret names"
+      # The name-based secret scan, on the one file being committed. The play extracts named
+      # container fields and never Config.Env, so a hit means something new leaked in.
+      ansible.builtin.command:
+        cmd: grep -nEI 'PRIVATE_KEY|DISCORD_TOKEN|OPENVPN_PASSWORD|ROOT_PASSWORD|PBKDF2|eyJhIjoi' {{ inventory_path }}
+        chdir: "{{ control_checkout }}"
+      register: inventory_secrets
+      changed_when: false
+      check_mode: false
+      failed_when: inventory_secrets.rc == 0
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0
+
+    - name: "If it changed: write the commit message"
+      ansible.builtin.command:
+        argv: [python3, -I, -c, "{{ inventory_summary_py }}", "{{ control_checkout }}", "{{ inventory_path }}"]
+      register: inventory_message
+      changed_when: false
+      check_mode: false
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0
+
+    - name: "If it changed: commit the report, and only the report"
+      # A pathspec commit takes this file's working-tree state and nothing else, so anything
+      # you had staged stays out of it.
+      ansible.builtin.command:
+        argv: [git, commit, --quiet, -m, "{{ inventory_message.stdout | trim }}", --, "{{ inventory_path }}"]
+        chdir: "{{ control_checkout }}"
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0
+
+    - name: "If committed: print the commit"
+      ansible.builtin.command:
+        cmd: git show --stat --format=%s HEAD
+        chdir: "{{ control_checkout }}"
+      register: inventory_show
+      changed_when: false
+      check_mode: false
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0
+
+    - name: "If committed: show what would be pushed"
+      ansible.builtin.debug:
+        msg: "{{ inventory_show.stdout_lines }}"
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0
+
+    - name: "If committed: ask before pushing"
+      ansible.builtin.pause:
+        prompt: "Push this commit to origin/main? [y/N]"
+      register: inventory_answer
+      delegate_to: localhost
+      run_once: true
+      when:
+        - inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0
+        - push is not defined
+
+    - name: "If confirmed: push the commit"
+      ansible.builtin.command:
+        cmd: git push --quiet origin HEAD:main
+        chdir: "{{ control_checkout }}"
+      register: inventory_push
+      failed_when: false
+      delegate_to: localhost
+      run_once: true
+      when:
+        - inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0
+        - (push | default(false) | bool) if push is defined else ((inventory_answer.user_input | default('') | lower) in ['y', 'yes'])
+
+    - name: "If committed: say whether it was pushed"
+      ansible.builtin.debug:
+        msg: >-
+          {{ 'pushed to origin/main' if (inventory_push.rc | default(1)) == 0 else
+             ('push FAILED, the commit is local: ' ~ (inventory_push.stderr | default('')) | trim) if inventory_push is not skipped else
+             'not pushed: the commit is local; `git push` when ready' }}
+      delegate_to: localhost
+      run_once: true
+      when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0

@@ -1,18 +1,7 @@
 ---
-# garmin-mcp's work before the .env check and the plan, included by
-# playbooks/_deploy-compose-one.yml (the contract is in server-deploy-compose.yml's header).
-# Moved from the deployment's own play, server-deploy-garmin-mcp.yml, on 2026-10-25; that play
-# was deleted on 2026-10-26, after this path's first real run.
-#
-# 1. It refuses a Garmin email or password in .env, under --check too.
-# 2. It CREATES what a first bring-up lacks and nothing else, outside --check: the four .env
-#    lines this deployment generates itself, and the upstream source checkout. Compose cannot
-#    plan without them. Every one is written only when absent, so on a routine redeploy
-#    this hook writes nothing and the plan you are asked about is the whole change.
-#    Values that change on purpose (a rotated consent secret, a new upstream sha) are
-#    prepare.yml's, after you answer y.
-#
-# Sets garmin_home and garmin_src, which prepare.yml and probe.yml read in the same pass.
+# A first deployment needs generated .env entries and source before Compose can plan. Create
+# only missing prerequisites before approval. Defer changes to existing secrets and revisions
+# to prepare.yml. Reject Garmin login credentials even during preview.
 
 - name: Read the home directory of the ssh user on {{ dep.host }}
   # ansible_facts, not the top-level ansible_user_dir, which ansible-core 2.24 withdraws.
@@ -45,7 +34,6 @@
     # directory, the lookup's own modes) and reads it afterwards.
     garmin_consent_file: "{{ lookup('env', 'HOME') }}/.config/garmin-mcp/consent-secret"
 
-# ── 1  no Garmin password in .env ────────────────────────────────────────────
 - name: Read the variable names in .env for garmin-mcp
   # Names only, as the play's own .env check reads them: a value never reaches a register.
   # No .env (a --check of a first bring-up) is a non-zero rc, and reads as no names.
@@ -73,10 +61,8 @@
     success_msg: "no Garmin credentials in .env"
 
 - name: Check the image tag in compose.yaml matches SOURCE
-  # A bump is SOURCE and the tag together (compose.yaml's header). The tag is what decides
-  # whether `up` builds, so a SOURCE bump without it plans "nothing to change" forever, and
-  # the source is only compared with SOURCE after the question, in prepare.yml. Read-only,
-  # so it runs under --check too.
+  # Update SOURCE and the image tag together. Compose uses the tag to decide
+  # whether to build, so a revision change alone can produce an empty plan.
   ansible.builtin.assert:
     that: >-
       (lookup('file', control_checkout ~ '/deployments/garmin-mcp/compose.yaml') | from_yaml)
@@ -88,11 +74,8 @@
       Nothing was changed.
     success_msg: "image tag matches SOURCE ({{ garmin_source[1][:7] }})"
 
-# ── 2  what a first bring-up lacks ───────────────────────────────────────────
-# create: false throughout: .env is created at 0600 by the tunnel play, and a missing one
-# here means that play has not run. So each write also needs the read above to have found
-# the file (rc 0): otherwise lineinfile fails under no_log, which hides why, and the .env
-# check after this hook, which names the bring-up play, would never run.
+# Only the tunnel play creates .env at 0600. Skip writes when absent so the
+# subsequent validation can explain how to provision it outside no_log.
 - name: "If no consent secret: write it into .env"
   ansible.builtin.lineinfile:
     path: "{{ dep_dir }}/.env"
@@ -152,9 +135,7 @@
   delegate_to: "{{ dep.host }}"
 
 - name: "If no source checkout: clone it at {{ garmin_source[1][:7] }}"
-  # update: false leaves an existing checkout exactly where it is; prepare.yml moves it, after
-  # the question. Only a missing one is cloned, at the pinned sha, so a first bring-up has a
-  # build context. $SRC_ROOT/garmin-mcp is the path bin/check-sources looks for.
+  # Leave existing checkouts untouched until approval. A first build needs a source tree.
   ansible.builtin.git:
     repo: "{{ garmin_source[0] }}"
     dest: "{{ garmin_src }}"

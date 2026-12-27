@@ -1,0 +1,20 @@
+---
+# Allow up to five minutes for each dependency to become healthy.
+- name: "Start {{ immich_name }}"
+  ansible.builtin.command:
+    argv: [docker, start, "{{ immich_name }}"]
+  when: immich_container.stdout | trim != 'running'
+
+- name: "Wait for {{ immich_name }}"
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - --format
+      - "{{ '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' }}"
+      - "{{ immich_name }}"
+  register: immich_wait
+  changed_when: false
+  until: immich_wait.stdout | trim in ['healthy', 'running']
+  retries: 60
+  delay: 5

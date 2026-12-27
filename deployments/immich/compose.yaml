@@ -8,6 +8,7 @@
 # The compose file on main may not be compatible with the latest release.
 
 name: immich
+x-required-mounts: [/media/immich]
 
 services:
   immich-server:

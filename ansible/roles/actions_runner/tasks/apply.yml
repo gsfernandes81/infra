@@ -1,0 +1,88 @@
+---
+- name: Fetch short-lived tokens only when the plan needs them
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ control_checkout }}/bin/actions-runner-admin"
+      - "--api-url"
+      - "{{ actions_runner_api_url }}"
+      - token
+      - --config
+      - "{{ actions_runner_repos_file }}"
+      - --token-file
+      - "{{ actions_runner_admin_token_file }}"
+      - --repo-id
+      - "{{ item.repo_id }}"
+      - --kind
+      - "{{ item.kind }}"
+  delegate_to: localhost
+  run_once: true
+  become: false
+  check_mode: false
+  changed_when: false
+  no_log: true
+  diff: false
+  failed_when: false
+  loop: "{{ _actions_runner_plan.needs_tokens | default([]) }}"
+  loop_control:
+    label: "repo {{ item.repo_id }} {{ item.kind }}"
+  register: _actions_runner_token_results
+  when:
+    - (_actions_runner_plan.needs_tokens | default([])) | length > 0
+
+- name: Check every needed short-lived token was obtained
+  # A verbose callback prints even skipped loop items, including stdout with the token.
+  # Format only the failed requests' metadata and diagnostics inside the assertion.
+  vars:
+    _actions_runner_refused: >-
+      {{ _actions_runner_token_results.results | default([]) | selectattr('rc', 'defined')
+         | rejectattr('rc', 'equalto', 0) | list }}
+  ansible.builtin.assert:
+    that: _actions_runner_refused | length == 0
+    fail_msg: |
+      A short-lived runner token could not be obtained. Nothing was changed.
+      {% for request in _actions_runner_refused %}
+      {{ request.item | default({}) | to_json }}: {{ request.stderr | default('') }}
+      {% endfor %}
+    success_msg: "short-lived tokens obtained"
+  run_once: true
+  when:
+    - (_actions_runner_plan.needs_tokens | default([])) | length > 0
+
+- name: Collect short-lived tokens into one secret map
+  ansible.builtin.set_fact:
+    _actions_runner_apply_tokens: >-
+      {{ _actions_runner_apply_tokens | default({}) | combine({
+           item.item.repo_id: ((_actions_runner_apply_tokens | default({})).get(item.item.repo_id, {})
+             | combine({item.item.kind: item.stdout | trim}))
+         }) }}
+  no_log: true
+  loop: "{{ _actions_runner_token_results.results | default([]) }}"
+  loop_control:
+    label: "repo {{ item.item.repo_id }} {{ item.item.kind }}"
+  when:
+    - item.rc | default(1) == 0
+
+- name: Apply the runner plan
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ actions_runner_repo_root }}/bin/actions-runner"
+      - apply
+    stdin: >-
+      {{ _actions_runner_context | combine({'tokens': _actions_runner_apply_tokens | default({})}) | to_json }}
+  become: "{{ actions_runner_become }}"
+  check_mode: false
+  changed_when: (_actions_runner_plan.changed | default(false))
+  no_log: true
+  diff: false
+  failed_when: false
+  register: _actions_runner_apply_res
+
+- name: Check the runner apply succeeded
+  ansible.builtin.assert:
+    that: _actions_runner_apply_res.rc | default(1) == 0
+    fail_msg: |
+      The runner apply was refused.
+      {{ _actions_runner_apply_res.stderr | default('') }}
+    success_msg: "runner apply completed"

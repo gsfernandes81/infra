@@ -1,0 +1,31 @@
+---
+# Provision the edge before writing its tunnel ID to dev/.env on one. Use -e container=or3-dev
+# -e via_dev=true to share the dev tunnel. Deploy dev separately, then run
+# clients/ssh-config.yml on each client to admit its service token. A new Access application
+# starts without an admission policy.
+
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
+  vars:
+    required_group: fleet
+
+- name: Check the dev container is dev or or3-dev
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check -e container names dev or or3-dev via dev
+      ansible.builtin.assert:
+        that:
+          - (container | default('dev')) in ['dev', 'or3-dev']
+          - (container | default('dev')) == 'dev' or (via_dev | default(false) | bool)
+        fail_msg: >-
+          Only dev and or3-dev (-e container=or3-dev -e via_dev=true) have SSH routes.
+        success_msg: "{{ container | default('dev') }}"
+
+- name: Create the container's tunnel, DNS and Access app
+  ansible.builtin.import_playbook: _dev-container-tunnel.yml
+
+- name: "dev only: create the dev project's host side on one"
+  ansible.builtin.import_playbook: _dev-host.yml
+  # `when` on an import applies to every task it brings in.
+  when: (container | default('dev')) == 'dev'

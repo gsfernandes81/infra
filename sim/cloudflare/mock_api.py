@@ -1,14 +1,14 @@
-"""A stand-in for the parts of Cloudflare's API that ansible/playbooks/_cf-api-token.yml and
-_cf-tunnel.yml call, so server-create-host-tunnel.yml can be run end to end with no account,
-and the Access calls server-create-fleet-ssh-access.yml makes (applications, reusable
-policies, service tokens), and those _cf-access-app.yml makes for
-server-create-browser-login.yml (an application and its app-scoped policies), with
-_cf-dns.yml's records, deletes included. It keeps its state in memory, answers in
+"""A stand-in for the parts of Cloudflare's API that cloudflare/api_token and
+cloudflare/tunnel call, so cloudflare/host-tunnel.yml can be run end to end with no account,
+and the Access calls cloudflare/fleet-ssh-access.yml makes (applications, reusable
+policies, service tokens), and those cloudflare/access_app makes for
+cloudflare/browser-login.yml (an application and its app-scoped policies), with
+cloudflare/dns's records, deletes included. It keeps its state in memory, answers in
 Cloudflare's envelope (success, errors, result), and never records an Authorization header.
 An application, and an app-scoped policy, is answered as Cloudflare answers one: with ids,
 timestamps and defaults the plays never sent, a public destination for its domain when it
 holds none, session_duration in Go's long form (24h0m0s for 24h) and a policy's include
-rules in reverse order, so _cf-access-app.yml's subset
+rules in reverse order, so cloudflare/access_app's subset
 compare is tested against more than its own echo. /__state holds them as written. Every
 application and app-scoped policy write is counted in access_writes, as DNS writes are in
 dns_writes, so a test can prove a converged run wrote nothing.
@@ -16,7 +16,7 @@ Four paths are not Cloudflare's: GET /__state returns what it holds, POST /__con
 for the tests' adverse cases, and GET /__probe/<hostname> stands in for the edge, answering
 an unauthenticated request with 403 when an Access application covers the hostname (or it
 is `control`) and 200 otherwise; and GET /__login/<hostname> is the same edge seen by a
-browser, for server-create-browser-login.yml: a 302 to the team's cloudflareaccess.com login
+browser, for cloudflare/browser-login.yml: a 302 to the team's cloudflareaccess.com login
 when an application with an `allow` policy covers the hostname (or it is `control`), and
 200 otherwise. Every DNS write records whether such an application covered the name at that
 moment, so a test can prove the login came first; a record DELETE can be made to answer
@@ -306,7 +306,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, envelope([app_view(a) for a in STATE["apps"].values()]))
         if STATE["refuse_access"] and p.startswith(apps) and method in ("POST", "PUT"):
             return self.reply(403, envelope(errors=[{"code": 10000, "message": "Authentication error: this token may not edit Access"}]))
-        # App-scoped policies, as _cf-access-app.yml writes them: listed, added, replaced.
+        # App-scoped policies, as cloudflare/access_app writes them: listed, added, replaced.
         parts = p.removeprefix(apps + "/").split("/")
         if p.startswith(apps + "/") and len(parts) in (2, 3) and parts[1] == "policies":
             app = STATE["apps"].get(parts[0])

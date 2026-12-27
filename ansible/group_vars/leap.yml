@@ -1,10 +1,10 @@
 ---
-# Every Leap Pi, which server-setup-leap.yml sets up from these lists. The packages are
+# Every Leap Pi, which hosts/setup-leap.yml sets up from these lists. The packages are
 # leap/packages, one list for every host. A host's own
 # units, users and services are in its host_vars file. INSTALLING IS NOT ENABLING: the
 # units a host runs are leap_units_enabled below and its leap_extra_units_enabled.
 
-# The names in leap/packages that server-setup-leap.yml uses before its end. Where one is
+# The names in leap/packages that hosts/setup-leap.yml uses before its end. Where one is
 # missing, as on a new image, the play installs and reboots first; otherwise it installs
 # last and reboots once.
 leap_needed_first:

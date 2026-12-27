@@ -2,7 +2,7 @@
 """Control-node half of the GitHub Actions runner provisioning.
 
 This tool runs ONLY on the owner's control node and is called by
-ansible/playbooks/_actions-runner.yml. It reads the untracked repository allowlist
+ansible/roles/actions_runner. It reads the untracked repository allowlist
 and the admin token file, talks to GitHub's repository runner API, and prints either
 JSON with no secret or a short-lived registration/removal token on stdout. The token
 file never reaches a command argument, an Ansible fact, a log or Git.

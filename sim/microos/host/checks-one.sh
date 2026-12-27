@@ -15,6 +15,9 @@ check "devstack is gid 1001 and gavin is in it" sh -c '
 # runs as 1001 on every host). make-stick --new carries none.
 if [ "${EXPECT_NEW_HOST:-}" != yes ]; then
 	check "the dev stack's carried secrets are gavin's, group 1001, 0750 and 0640" sh -c '
-		d=/home/gavin/.dev-secrets; find "$d" -printf "%m %u %G %p\n" | tee /dev/stderr | grep -q " $d/" &&
-		! find "$d" \( ! -user gavin -o ! -gid 1001 -o -type d ! -perm 750 -o -type f ! -perm 640 \) | grep -q .'
+		for d in /home/gavin/.dev-secrets /home/gavin/.or3-dev-secrets; do
+			find "$d" -printf "%m %u %G %p\n" | tee /dev/stderr | grep -q " $d/" || exit 1
+			bad=$(find "$d" \( ! -user gavin -o ! -gid 1001 -o -type d ! -perm 750 -o -type f ! -perm 640 \)) || exit 1
+			[ -z "$bad" ] || exit 1
+		done'
 fi

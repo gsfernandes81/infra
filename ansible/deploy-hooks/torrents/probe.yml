@@ -1,14 +1,6 @@
 ---
-# torrents' checks after a redeploy, included by playbooks/_deploy-compose-one.yml once every
-# container is up. The one that matters is port forwarding, the most fragile thing on
-# the host: the containers can all be healthy while Proton's
-# forwarded port never reached qBittorrent.
-#
-# THE TEST: the configured port differs from the one before the redeploy AND is
-# not 6881. qBittorrent rewrites Session\Port to its own TORRENTING_PORT (6881) seconds after
-# a start, long before a port is assigned, so a bare "did it change" passes on that artefact
-# and stops looking. The real port arrives about a minute in, so this waits for it.
-# Needs torrents_config_dir and torrents_port_before from preflight.yml.
+# A healthy container can lack port forwarding. Wait for a changed port other than 6881, the
+# temporary value qBittorrent writes before Proton assigns one.
 
 - name: Wait for the forwarded port to reach qBittorrent
   ansible.builtin.command:

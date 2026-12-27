@@ -1,0 +1,46 @@
+---
+# WSL also writes Windows files. Use --tags ssh for local configuration or
+# --tags access for Cloudflare tokens. The default runs both for all aliases.
+# Select -e container=dev (shell) or -e container=or3-dev (phone reverse forward)
+# before adding -e replace_token=true to rotate just that alias’s token.
+
+# Validate the alias before conditional imports so a typo cannot silently skip every play.
+- name: Check -e container names a dev container
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Check -e container, if given, names a known dev container
+      ansible.builtin.assert:
+        that: container is not defined or container in ['dev', 'or3-dev']
+        fail_msg: "-e container={{ container | default('') }} names no dev container; the registry in this file's header has the two"
+        success_msg: "{{ 'one container: ' ~ container if container is defined else 'every container' }}"
+
+- name: Write the fleet ssh block on this client
+  ansible.builtin.import_playbook: _client-fleet-ssh.yml
+  tags: [ssh]
+  when: container is not defined
+
+- name: Write the laptop's ssh tunnel block
+  ansible.builtin.import_playbook: _client-laptop-ssh.yml
+  tags: [ssh]
+  when: container is not defined
+
+# Install the wrapper before minting tokens so unprotected routes still work if minting
+# fails.
+- name: Mint this client's fleet ssh token
+  ansible.builtin.import_playbook: _client-fleet-token.yml
+  tags: [access]
+  when: container is not defined
+
+# Separate imports keep token handling out of loop results.
+- name: Write ssh block and token for dev
+  ansible.builtin.import_playbook: _client-dev-ssh.yml
+  vars:
+    alias: dev
+  when: container is not defined or container == 'dev'
+
+- name: Write ssh block and token for or3-dev
+  ansible.builtin.import_playbook: _client-dev-ssh.yml
+  vars:
+    alias: or3-dev
+  when: container is not defined or container == 'or3-dev'

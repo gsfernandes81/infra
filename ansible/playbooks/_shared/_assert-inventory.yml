@@ -1,0 +1,39 @@
+---
+# Without inventory, localhost still runs. With a single-host limit, validate
+# on the selected inventory host so an ineligible host cannot silently skip.
+- name: Check the inventory is loaded
+  hosts: "{{ 'all' if validate_limit | default(false) and ansible_limit is defined else 'localhost' }}"
+  gather_facts: false
+  any_errors_fatal: true
+  tasks:
+    - name: Check the selected host belongs to the required group
+      tags: [always]
+      ansible.builtin.assert:
+        that: inventory_hostname in groups[required_group] | default([])
+        fail_msg: "Use --limit with a host in {{ required_group }}."
+        quiet: true
+      when: validate_limit | default(false) and ansible_limit is defined
+
+    - name: Check the inventory has the `{{ required_group }}` group
+      # `always`, because a guard that `--tags ssh` skips is no guard: the client plays
+      # are split by tag, and this is the one task that must run whichever half is asked for.
+      tags: [always]
+      ansible.builtin.assert:
+        that:
+          - required_group in groups
+          - groups[required_group] | default([]) | length > 0
+        fail_msg: |
+          No inventory. The group `{{ required_group }}` is not defined, which means
+          ./inventory was never parsed — and without this guard the play below would have
+          been skipped whole, with an empty recap and exit status 0.
+
+          Almost always the cause is the working directory: ansible.cfg is read from the
+          CWD and it is what points at ./inventory.
+
+              cd <repo>/ansible && ansible-playbook playbooks/<name>.yml
+
+          If you meant to run from elsewhere, say so explicitly — `-i <repo>/ansible/inventory`,
+          or export ANSIBLE_CONFIG=<repo>/ansible/ansible.cfg.
+        success_msg: >-
+          inventory loaded: {{ required_group }} =
+          {{ groups[required_group] | default([]) | join(', ') }}

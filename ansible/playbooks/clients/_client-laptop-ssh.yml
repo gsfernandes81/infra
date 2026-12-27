@@ -1,0 +1,108 @@
+---
+# Tunnel to the laptop’s loopback-only llama-server from outside WSL. Pin its host key
+# independently of LAN name resolution and update the pin after reinstalling the laptop. Put
+# this block first so an earlier Host, Match or Include cannot override the pin.
+
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
+  vars:
+    required_group: control
+
+- name: Write the laptop's ssh tunnel block
+  hosts: control
+  gather_facts: false
+
+  vars:
+    # lookup('env','HOME'), never ~: on Termux the passwd entry reports /data.
+    home: "{{ lookup('env', 'HOME') }}"
+    ssh_config: "{{ home }}/.ssh/config"
+
+    # The laptop: Windows' own OpenSSH server, keys only, the client's key restricted to
+    # this one forward.
+    laptop_alias: g14
+    # An address, not G14-GS.local: whether Termux resolves .local names is unproven.
+    # A different address for one run is `ssh -o HostName=<ip> g14`; a new default is
+    # -e laptop_address=… here, or a change to this line.
+    laptop_address: 10.1.0.125
+    laptop_port: 22
+    laptop_user: gavin
+    # Pin the public host key from the laptop’s C:\ProgramData\ssh\ssh_host_ed25519_key.pub.
+    laptop_host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEFFhgwp8xT/WYrrYWrV9vXp7d1sNn2VHw0chUycOwwK
+    # 8080 at both ends: llama-server's port on the laptop, and clients/emacs's default.
+    laptop_remote_port: 8080
+    laptop_local_port: 8080
+
+  tasks:
+    - name: Probe for WSL's interop entries
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /proc/sys/fs/binfmt_misc/WSLInterop
+        - /proc/sys/fs/binfmt_misc/WSLInterop-late
+      register: wsl_probe
+
+    - name: Note whether this client is WSL
+      ansible.builtin.set_fact:
+        on_wsl: >-
+          {{ lookup('env', 'WSL_DISTRO_NAME') | length > 0
+             or wsl_probe.results | selectattr('stat.exists') | list | length > 0 }}
+
+    - name: "If WSL: note the laptop block is not needed here"
+      ansible.builtin.debug:
+        msg: >-
+          This is WSL, on the laptop itself: its llama-server is reached without a tunnel,
+          so no {{ laptop_alias }} block is written here.
+      when: on_wsl | bool
+
+    - name: Write the laptop block and its pinned host key
+      when: not on_wsl | bool
+      block:
+        - name: Create ~/.ssh and ~/.ssh/cm, mode 700
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: directory
+            mode: "0700"
+          loop:
+            - "{{ home }}/.ssh"
+            - "{{ home }}/.ssh/cm"
+
+        # Its own file, written whole: the user's known_hosts is never edited, and this
+        # one cannot pick up a second, learned key for the alias.
+        - name: Write the laptop's pinned host key, mode 600
+          ansible.builtin.copy:
+            dest: "{{ home }}/.ssh/known_hosts.{{ laptop_alias }}"
+            content: "{{ laptop_alias }} {{ laptop_host_key }}\n"
+            mode: "0600"
+
+        # check_mode: false because it only reads; a missing file reads as empty.
+        - name: Read ~/.ssh/config to find the laptop block
+          ansible.builtin.slurp:
+            src: "{{ ssh_config }}"
+          register: laptop_cfg
+          failed_when: false
+          check_mode: false
+
+        # On top means nothing but blank lines and comments above the marker. Absent
+        # counts as not on top, which only matters for a file that already has content.
+        - name: Note whether the laptop block is at the top
+          ansible.builtin.set_fact:
+            laptop_on_top: >-
+              {{ ((laptop_cfg.content | default('') | b64decode).split('# BEGIN infra-laptop')[0]).splitlines()
+                 | reject('match', '^\s*(#.*)?$') | list | length == 0 }}
+
+        - name: "If not at the top: delete the laptop block"
+          ansible.builtin.blockinfile:
+            path: "{{ ssh_config }}"
+            create: true
+            marker: "# {mark} infra-laptop (ansible/playbooks/clients/ssh-config.yml)"
+            state: absent
+          when: not laptop_on_top | bool
+
+        - name: Write the laptop block at the top of ~/.ssh/config
+          ansible.builtin.blockinfile:
+            path: "{{ ssh_config }}"
+            create: true
+            marker: "# {mark} infra-laptop (ansible/playbooks/clients/ssh-config.yml)"
+            insertbefore: BOF
+            block: "{{ lookup('template', ansible_root ~ '/templates/ssh-laptop-block.j2') }}"
+            mode: "0600"

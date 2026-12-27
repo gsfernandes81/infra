@@ -1,13 +1,6 @@
 ---
-# torrents' check before the plan, included by playbooks/_deploy-compose-one.yml. It records
-# the port qBittorrent is configured with NOW, so probe.yml can tell a redeploy that got a
-# new forwarded port from one that did not. Read-only, and run under --check and for a
-# declined change too, which costs nothing.
-#
-# The config directory is the host side of the volume that compose.yaml maps to /config, read
-# from compose.yaml so the path is written once. The lookahead has no capture group on
-# purpose: a group reference in a folded block reaches regex_search in a form it cannot parse
-# (found by running it, 2026-10-25).
+# Record the current forwarded port for probe.yml. Derive the host config directory from the
+# /config bind; use a lookahead to avoid escaping capture references in YAML.
 
 - name: Note where qBittorrent keeps its config
   ansible.builtin.set_fact:

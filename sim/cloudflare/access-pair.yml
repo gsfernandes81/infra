@@ -1,7 +1,7 @@
 ---
-# A DRIVER FOR THE SIM, NOT A PLAY TO RUN: server-create-deployment-tunnel.yml's section 4,
+# A DRIVER FOR THE SIM, NOT A PLAY TO RUN: cloudflare/deployment-tunnel.yml's section 4,
 # the Access login on a deployment's hostname and the no-login application on its bypass
-# path, imported from _cf-access-app.yml exactly as that play imports it, against
+# path, imported from cloudflare/access_app exactly as that play imports it, against
 # mock_api.py. That play needs a host, its checkout and a tunnel, so the sim drives only the
 # part it shares; run-access-pair.sh runs this. The lookup below is section 3's, without
 # its edge.yml check. The login's include is built in plain Jinja, where the play uses
@@ -46,7 +46,9 @@
              | list | first | default({}) }}
 
     - name: "Access login: write the application and policy"
-      ansible.builtin.import_tasks: ../../ansible/playbooks/_cf-access-app.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: access_app
       vars:
         acc_name: "{{ cf_login_app_name }}"
         acc_domain: "{{ deployment_hostname }}"
@@ -64,7 +66,9 @@
         acc_if_refused: The sim's login was refused.
 
     - name: "No-login path: write the application and policy"
-      ansible.builtin.import_tasks: ../../ansible/playbooks/_cf-access-app.yml
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: access_app
       vars:
         acc_name: "{{ cf_bypass_app_name }}"
         acc_domain: "{{ cf_bypass_domain }}"

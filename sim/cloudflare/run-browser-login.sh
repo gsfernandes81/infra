@@ -1,7 +1,7 @@
 #!/bin/bash
 # pass and fail always succeed, so `A && pass || fail` can never run both.
 # shellcheck disable=SC2015
-# Runs ansible/playbooks/server-create-browser-login.yml against mock_api.py for
+# Runs ansible/playbooks/cloudflare/browser-login.yml against mock_api.py for
 # syncthing-three on `three`, whose tunnel config is under leap/system/: the refusals, a dry
 # run, a real run, a re-run, a refused Access write, and the two ways the proof can fail
 # after the record exists (the hostname open, and no answer at all). Checks that the login
@@ -107,7 +107,7 @@ cd "$repo/ansible" || exit 1
 export ANSIBLE_CONFIG="$repo/ansible/ansible.cfg"
 log="$sim_home/play.log"
 play() {
-	ansible-playbook -i inventory.login-sim playbooks/server-create-browser-login.yml \
+	ansible-playbook -i inventory.login-sim playbooks/cloudflare/browser-login.yml \
 		-e "cf_api=$api" -e "calibration_url=$login/control" \
 		-e "web_url=$login/{{ web_hostname }}" -e probe_retries=3 -e probe_delay=1 "$@" > "$log" 2>&1
 	local rc=$?

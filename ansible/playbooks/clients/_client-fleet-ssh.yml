@@ -1,0 +1,382 @@
+---
+# The fleet block and ProxyCommand wrapper are local; --tags ssh works offline. Token
+# provisioning is separate. Bare and -cf aliases use the tunnel; -ts uses the tailnet. All
+# share HostKeyAlias, so investigate any unexpected host key prompt.
+
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
+  vars:
+    required_group: control
+
+- name: Write the fleet ssh block on this control node
+  hosts: control
+  gather_facts: false
+
+  vars:
+    # Termux’s passwd entry points at /data. Use the writable HOME.
+    home: "{{ lookup('env', 'HOME') }}"
+    ssh_config: "{{ home }}/.ssh/config"
+
+    # Jump hosts use LAN addresses. Off-site DHCP leaves three without a local route.
+    ip_zero: "192.168.86.100"
+    ip_one: "192.168.86.101"
+    ip_two: "192.168.86.102"
+
+    fleet_boxes: [zero, one, two, three]
+
+    # Set either Windows path to an empty string to opt out. Probe the home directory because
+    # a new account may have no .ssh/config yet.
+    windows_home: "/mnt/c/Users/gavin"
+    windows_ssh_config: "{{ windows_home }}/.ssh/config"
+
+    # Windows SSH reads the first path; WSL checks the second.
+    windows_cloudflared: '"C:\Program Files (x86)\cloudflared\cloudflared.exe"'
+    windows_cloudflared_wsl: "/mnt/c/Program Files (x86)/cloudflared/cloudflared.exe"
+
+    windows_out: "{{ home }}/ssh-fleet-block-windows.txt"
+
+    # Check the Android UID after reinstalling Termux. adb forwards to the phone’s sshd.
+    s24_user: "u0_a414"
+
+    adb_jump: false
+
+    # Win32-OpenSSH lacks ControlMaster support.
+    multiplex: true
+
+    # Only the access tag provisions the token. The wrapper contains no credentials.
+    fleet_dir: "{{ home }}/.config/fleet"
+    fleet_token_file: "{{ fleet_dir }}/token"
+    fleet_access_ssh: "{{ fleet_dir }}/access-ssh"
+
+    # The -s24 aliases execute this on the phone over non-interactive SSH. Use an absolute
+    # Termux path.
+    phone_fleet_access_ssh: "/data/data/com.termux/files/home/.config/fleet/access-ssh"
+
+    windows_home_win: 'C:\Users\gavin'
+    win_fleet_wrapper: '{{ windows_home_win }}\.ssh\cf-access-fleet.cmd'
+    win_fleet_wrapper_wsl: "{{ windows_home }}/.ssh/cf-access-fleet.cmd"
+    win_fleet_token_file: '{{ windows_home_win }}\.config\fleet\token'
+
+    windows: false
+
+  tasks:
+    # Detection is best effort. Validate the final path, including explicit overrides, before
+    # writing ProxyCommand.
+    - name: Read where cloudflared is on PATH
+      ansible.builtin.shell: command -v cloudflared
+      register: cfd_path
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Note which cloudflared path the fleet block uses
+      ansible.builtin.set_fact:
+        cfd_resolved: >-
+          {{ cloudflared_path | default(cfd_path.stdout | trim, true) }}
+
+    # An interactive PATH may differ from the one SSH inherits.
+    - name: Probe the chosen cloudflared path
+      ansible.builtin.stat:
+        path: "{{ cfd_resolved }}"
+      register: cfd_stat
+      when: cfd_resolved | length > 0
+
+    - name: Check the chosen cloudflared exists and is executable
+      ansible.builtin.assert:
+        that:
+          - cfd_resolved | length > 0
+          - cfd_stat.stat.exists | default(false)
+          - cfd_stat.stat.executable | default(false)
+        fail_msg: >-
+          Could not establish an executable cloudflared on this control node
+          (resolved to '{{ cfd_resolved | default('') }}'). Every tunnel alias in this
+          block runs it as a ProxyCommand, and a block naming a missing binary looks
+          exactly like a fleet-wide outage. Install it, or pass the path explicitly:
+          -e cloudflared_path=/data/data/com.termux/files/usr/bin/cloudflared
+
+    # Check the template source so this run also covers branches rendered on other platforms.
+    # Keep the generated files ASCII for Windows clients.
+    - name: Check the fleet ssh templates are plain ASCII
+      ansible.builtin.assert:
+        that: lookup('file', ansible_root ~ '/templates/' ~ item) is not search('[^\t\n\r -~]')
+        fail_msg: >-
+          ansible/templates/{{ item }} has a character outside printable ASCII.
+          The laptop's copy of this block is read and edited under a Windows codepage,
+          where an em dash or a box-drawing rule turns into several characters of
+          something else, and in the .cmd wrapper into a command. Use -, --, or a row of -
+          instead.
+        quiet: true
+      loop:
+        - ssh-fleet-block.j2
+        - fleet-access-ssh.sh.j2
+        - cf-access-fleet.cmd.j2
+
+    # Require literal tailnet addresses to avoid DNS resolution on the client.
+    - name: Check each tailnet address is a literal in 100.64/10
+      ansible.builtin.assert:
+        that:
+          - item.key in fleet_boxes
+          - item.value is string
+          - item.value is match('^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$')
+        fail_msg: >-
+          tailnet_addresses in group_vars/all.yml has {{ item.key }}: {{ item.value }}.
+          Each key must be one of {{ fleet_boxes | join(', ') }} and each value a literal
+          IPv4 address in Tailscale's 100.64.0.0/10, as `tailscale ip -4` prints it.
+        quiet: true
+      loop: "{{ tailnet_addresses | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Create ~/.ssh if missing, mode 700
+      ansible.builtin.file:
+        path: "{{ home }}/.ssh"
+        state: directory
+        mode: "0700"
+
+    - name: Create ~/.ssh/cp for Ansible's ControlPath sockets
+      # Ansible multiplexes under ~/.ssh/cp; interactive aliases use ~/.ssh/cm. Missing socket
+      # directories produce misleading connection errors.
+      ansible.builtin.file:
+        path: "{{ home }}/.ssh/cp"
+        state: directory
+        mode: "0700"
+
+    - name: Create ~/.ssh/cm for the fleet block's ControlPath
+      ansible.builtin.file:
+        path: "{{ home }}/.ssh/cm"
+        state: directory
+        mode: "0700"
+
+    - name: Create ~/.ssh/config if missing, mode 600
+      ansible.builtin.file:
+        path: "{{ ssh_config }}"
+        state: touch
+        mode: "0600"
+        modification_time: preserve
+        access_time: preserve
+
+    # blockinfile needs LF markers. The replace module normalises newlines on read, hiding
+    # CRLF. Keep grep's "\r$" double-quoted so YAML supplies an actual carriage return and
+    # match only line endings, as GNU sed does.
+    - name: Probe ~/.ssh/config for CRLF line endings
+      ansible.builtin.command:
+        argv: [grep, -qs, "\r$", "{{ ssh_config }}"]
+      register: posix_crlf
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "If CRLF: convert ~/.ssh/config to LF"
+      ansible.builtin.command:
+        argv: [sed, -i, --follow-symlinks, 's/\r$//', "{{ ssh_config }}"]
+      when: posix_crlf.rc == 0
+
+    # A pending CRLF conversion can make blocks appear duplicated under --check.
+    - name: "--check, CRLF: print why the diff is wrong"
+      ansible.builtin.debug:
+        msg: >-
+          {{ ssh_config }} has CRLF line endings. A real run converts it to LF first; this
+          dry run cannot, so the diffs below show the fleet and laptop blocks ADDED beside
+          the existing ones. The real run edits them in place.
+      when:
+        - ansible_check_mode
+        - posix_crlf.rc == 0
+
+    # Remove old markers first: ssh takes the first matching value.
+    - name: Delete old-marker fleet blocks from ~/.ssh/config
+      ansible.builtin.blockinfile:
+        path: "{{ ssh_config }}"
+        create: true
+        state: absent
+        marker: "{{ item }}"
+      loop:
+        - "# {mark} infra-fleet (ansible/playbooks/ssh-client.yml)"
+        - "# {mark} infra-fleet (ansible/playbooks/configure-client-fleet.yml)"
+
+    # The script before the block that names it, so a run that stops between the two
+    # leaves the old block, which works, rather than a block naming a missing script.
+    - name: Create ~/.config/fleet, mode 700
+      ansible.builtin.file:
+        path: "{{ fleet_dir }}"
+        state: directory
+        mode: "0700"
+
+    - name: Write the fleet ProxyCommand script, mode 700
+      ansible.builtin.template:
+        src: "{{ ansible_root }}/templates/fleet-access-ssh.sh.j2"
+        dest: "{{ fleet_access_ssh }}"
+        mode: "0700"
+      vars:
+        cloudflared: "{{ cfd_resolved }}"
+
+    # Insert before Host * because SSH keeps the first value it reads.
+    - name: Write the fleet block in ~/.ssh/config above Host *
+      ansible.builtin.blockinfile:
+        path: "{{ ssh_config }}"
+        create: true
+        marker: "# {mark} infra-fleet (ansible/playbooks/clients/ssh-config.yml)"
+        insertbefore: '^Host \*\s*$'
+        block: "{{ lookup('template', ansible_root ~ '/templates/ssh-fleet-block.j2') }}"
+        mode: "0600"
+      vars:
+        cloudflared: "{{ cfd_resolved }}"
+
+    - name: Probe for the laptop's Windows home through WSL
+      ansible.builtin.stat:
+        path: "{{ windows_home }}"
+      register: win_home
+      check_mode: false
+      when:
+        - windows_home | length > 0
+        - windows_ssh_config | length > 0
+
+    - name: Note whether the laptop's Windows side is written
+      ansible.builtin.set_fact:
+        on_windows_client: >-
+          {{ (windows_home | length > 0)
+             and (windows_ssh_config | length > 0)
+             and (win_home.stat.exists | default(false))
+             and (win_home.stat.isdir | default(false)) }}
+
+    # Only WSL can check the Windows executable directly.
+    - name: "WSL only: probe for the Windows cloudflared.exe"
+      ansible.builtin.stat:
+        path: "{{ windows_cloudflared_wsl }}"
+      register: win_cfd
+      when: on_windows_client | bool
+
+    - name: "WSL only: check Windows has cloudflared.exe"
+      ansible.builtin.assert:
+        that: win_cfd.stat.exists | default(false)
+        fail_msg: >-
+          {{ windows_home }} is a directory, so this looks like WSL with the laptop in
+          reach — but {{ windows_cloudflared_wsl }} does not exist. Writing the block
+          anyway would give the laptop a ProxyCommand that fails on every tunnel alias.
+          Install cloudflared on Windows, or set -e windows_home="" to skip the Windows
+          half.
+      when: on_windows_client | bool
+
+    - name: "WSL only: probe the Windows ssh config for CRLF"
+      ansible.builtin.command:
+        argv: [grep, -qs, "\r$", "{{ windows_ssh_config }}"]
+      register: win_crlf
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: on_windows_client | bool
+
+    - name: "WSL, if CRLF: convert the Windows ssh config to LF"
+      ansible.builtin.command:
+        argv: [sed, -i, --follow-symlinks, 's/\r$//', "{{ windows_ssh_config }}"]
+      when:
+        - on_windows_client | bool
+        - win_crlf.rc | default(1) == 0
+
+    - name: "--check, Windows CRLF: print why the diff is wrong"
+      ansible.builtin.debug:
+        msg: >-
+          {{ windows_ssh_config }} has CRLF line endings. A real run converts it to LF
+          first; this dry run cannot, so the diff below shows the fleet block ADDED under
+          the existing one. The real run edits it in place.
+      when:
+        - ansible_check_mode
+        - on_windows_client | bool
+        - win_crlf.rc | default(1) == 0
+
+    # Remove both legacy markers, including pasted Windows blocks, before they shadow the
+    # managed aliases.
+    - name: "WSL only: delete old-marker Windows fleet blocks"
+      ansible.builtin.blockinfile:
+        path: "{{ windows_ssh_config }}"
+        create: true
+        state: absent
+        marker: "{{ item }}"
+      loop:
+        - "# {mark} infra-fleet (ansible/playbooks/ssh-client.yml)"
+        - "# {mark} infra-fleet (ansible/playbooks/configure-client-fleet.yml)"
+        - "# {mark} infra-fleet"
+      when: on_windows_client | bool
+
+    # The fleet wrapper, before the block that names it, for the reason the POSIX script
+    # comes before the POSIX block. CRLF and no mode, for the reasons on the dev
+    # containers' wrapper task in clients/_client-dev-ssh.yml.
+    - name: "WSL only: create the Windows .ssh directory"
+      ansible.builtin.file:
+        path: "{{ windows_home }}/.ssh"
+        state: directory
+      when: on_windows_client | bool
+
+    - name: "WSL only: write cf-access-fleet.cmd"
+      ansible.builtin.template:
+        src: "{{ ansible_root }}/templates/cf-access-fleet.cmd.j2"
+        dest: "{{ win_fleet_wrapper_wsl }}"
+        newline_sequence: "\r\n"
+      when: on_windows_client | bool
+
+    # Leave Windows permissions to the inherited NTFS ACL. drvfs may ignore Unix modes.
+    - name: "WSL only: write the Windows fleet ssh block"
+      ansible.builtin.blockinfile:
+        path: "{{ windows_ssh_config }}"
+        create: true
+        marker: "# {mark} infra-fleet (ansible/playbooks/clients/ssh-config.yml)"
+        insertbefore: '^Host \*\s*$'
+        block: "{{ lookup('template', ansible_root ~ '/templates/ssh-fleet-block.j2') }}"
+      vars:
+        cloudflared: "{{ windows_cloudflared }}"
+        adb_jump: true
+        multiplex: false
+        windows: true
+      when: on_windows_client | bool
+
+    # Fallback for a control node that cannot see the laptop — Termux. Only written when
+    # the direct write did not happen, so there is never a stale paste file sitting next
+    # to a managed one, inviting someone to paste the older of the two.
+    - name: "If not WSL: write the Windows block to a paste file"
+      ansible.builtin.copy:
+        dest: "{{ windows_out }}"
+        mode: "0600"
+        content: |
+          # Paste this into the laptop's ~/.ssh/config, ABOVE its `Host *` block.
+          # Generated by ansible/playbooks/clients/ssh-config.yml - edit the template, not this.
+          #
+          # The cloudflared path below is NOT verified: this control node cannot see the
+          # laptop's filesystem. Run this play from WSL and it manages that file directly,
+          # checking the path first.
+          #
+          # The fleet ProxyCommand on Windows is a wrapper, saved with CRLF endings at
+          # {{ win_fleet_wrapper }}. The laptop's fleet token is minted by running the play
+          # in WSL; there is no way to make it from here.
+          # ---8<--- cf-access-fleet.cmd ---8<---
+          {{ lookup('template', ansible_root ~ '/templates/cf-access-fleet.cmd.j2') }}
+          # ---8<--- end ---8<---
+          #
+          # BEGIN infra-fleet (ansible/playbooks/clients/ssh-config.yml)
+          {{ lookup('template', ansible_root ~ '/templates/ssh-fleet-block.j2') }}
+          # END infra-fleet (ansible/playbooks/clients/ssh-config.yml)
+      vars:
+        cloudflared: "{{ windows_cloudflared }}"
+        adb_jump: true
+        multiplex: false
+        windows: true
+      # An explicit Windows opt-out must also suppress the paste file.
+      when:
+        - windows_home | length > 0
+        - windows_ssh_config | length > 0
+        - not (on_windows_client | bool)
+
+    - name: Print where the fleet block was written
+      ansible.builtin.debug:
+        msg:
+          - "wrote the infra-fleet block into {{ ssh_config }}, and {{ fleet_access_ssh }}, its ProxyCommand"
+          - >-
+            windows: {{ 'managed directly at ' ~ windows_ssh_config
+            if on_windows_client | bool
+            else ('skipped — windows_home or windows_ssh_config is empty'
+                  if (windows_home | length == 0 or windows_ssh_config | length == 0)
+                  else 'not reachable from here — paste from ' ~ windows_out) }}
+          - >-
+            tailnet: {{ fleet_boxes | select('in', tailnet_addresses) | map('regex_replace', '$', '-ts')
+            | join(', ') | default('no box', true) }} written;
+            {{ fleet_boxes | reject('in', tailnet_addresses) | join(', ') | default('none', true) }}
+            without, having no address in tailnet_addresses (group_vars/all.yml)
+          - "verify with: ssh -G two-zero | grep -E 'proxycommand|hostname|user'"

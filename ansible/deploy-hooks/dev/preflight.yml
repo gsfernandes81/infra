@@ -23,7 +23,7 @@
   register: dev_build
   # The ID comparison below distinguishes a cached build from a new image.
   changed_when: false
-  # Async, as the pull in _deploy-compose-one.yml is: a cold Rust build can outlast a
+  # Async, as the pull in containers/_deploy-compose-one.yml is: a cold Rust build can outlast a
   # phone's ssh session, and a dropped session would cancel a synchronous one. A re-run
   # resumes from BuildKit's cache either way.
   async: 14400

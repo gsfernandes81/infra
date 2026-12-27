@@ -2,7 +2,7 @@
 # host tunnel is hosts/one/leap/system/cloudflared-config.yml, a different file.
 #
 # This file is the routing: the tunnel is locally managed, so there is no dashboard copy.
-# ansible/playbooks/server-create-deployment-tunnel.yml refuses to run unless the first
+# ansible/playbooks/cloudflare/deployment-tunnel.yml refuses to run unless the first
 # hostname is the one edge.yml names, the 404 catch-all is last, and there is no `tunnel:`
 # key (the id comes from .env, written beside the credentials).
 #

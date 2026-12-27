@@ -1,8 +1,8 @@
 #!/bin/bash
 # pass and fail always succeed, so `A && pass || fail` can never run both.
 # shellcheck disable=SC2015
-# Runs access-pair.yml against mock_api.py: server-create-deployment-tunnel.yml's two
-# imports of _cf-access-app.yml, a login on pairsim.gsrpi.uk and a no-login application on
+# Runs access-pair.yml against mock_api.py: cloudflare/deployment-tunnel.yml's two
+# imports of cloudflare/access_app, a login on pairsim.gsrpi.uk and a no-login application on
 # pairsim.gsrpi.uk/kobo/, the second import running after the first in one play. A dry run,
 # a first run that creates both, a re-run that must write nothing, then a hand change to
 # each application that only its own import may repair. Prints PASS or FAIL per check and

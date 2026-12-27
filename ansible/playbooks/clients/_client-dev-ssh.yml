@@ -1,0 +1,859 @@
+---
+# One Access token per alias and client. WSL writes both Linux and Windows files; Termux
+# renders Windows instructions without secrets. Run clients/ssh-config.yml in WSL to mint the
+# laptop token. Set -e client=laptop to override the default client name (phone on Termux,
+# otherwise the host name).
+# Until dev/provision.yml creates the Access application, only the SSH block can be installed.
+
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
+  vars:
+    required_group: control
+
+- name: Write ssh block and token for {{ dev_alias }}
+  hosts: control
+  gather_facts: false
+
+  vars:
+    dev_alias: "{{ alias | default('dev') }}"
+    # Use a conditional because default() eagerly evaluates the fallback even with a hostname
+    # override and no dns_zone.
+    dev_hostname: "{{ hostname if hostname is defined else dev_alias ~ '.' ~ dns_zone }}"
+    # Termux’s passwd entry points at /data. Use the writable HOME.
+    home: "{{ lookup('env', 'HOME') }}"
+    token_file: "{{ home }}/.config/{{ dev_alias }}/token"
+    cf_api: https://api.cloudflare.com/client/v4
+    dev_zone: "{{ zone | default(dns_zone) }}"
+    client_name: >-
+      {{ client if client is defined
+         else ('phone' if (lookup('env', 'TERMUX_VERSION') | length) > 0
+               else lookup('pipe', 'uname -n')) }}
+    st_name: "{{ dev_alias }}-{{ client_name }}"
+    ssh_config: "{{ home }}/.ssh/config"
+    ssh_key: "{{ identity | default('~/.ssh/id_ed25519') }}"
+    cloudflared: "{{ cfd_resolved }}"
+
+    # An empty windows_home skips Windows, including the paste file. Override both
+    # windows_home (WSL mount) and windows_home_win (paths inside Windows files) together.
+    windows_home_wsl: "{{ windows_home | default('/mnt/c/Users/gavin') }}"
+    windows_home_win: 'C:\Users\gavin'
+    windows_cloudflared: '"C:\Program Files (x86)\cloudflared\cloudflared.exe"'
+    windows_cloudflared_wsl: "/mnt/c/Program Files (x86)/cloudflared/cloudflared.exe"
+
+    win_ssh_config: "{{ windows_home_wsl }}/.ssh/config"
+    win_token_file_wsl: "{{ windows_home_wsl }}/.config/{{ dev_alias }}/token"
+    win_token_file: '{{ windows_home_win }}\.config\{{ dev_alias }}\token'
+    win_wrapper_wsl: "{{ windows_home_wsl }}/.ssh/cf-access-{{ dev_alias }}.cmd"
+    # Keep the wrapper path free of spaces and environment expansion for Win32-OpenSSH.
+    win_wrapper: '{{ windows_home_win }}\.ssh\cf-access-{{ dev_alias }}.cmd'
+
+    windows_out: "{{ home }}/ssh-dev-block-windows-{{ dev_alias }}.txt"
+
+  tasks:
+    # Reject credentials in extra vars before writing anything.
+    - name: Check no secret or retired flag was passed with -e
+      tags: [always]
+      ansible.builtin.assert:
+        that:
+          - cf_api_token is not defined
+          - st_client_secret is not defined
+          - st_client_id is not defined
+          - prompt_for_token is not defined
+        fail_msg: |
+          One of cf_api_token, st_client_secret, st_client_id or prompt_for_token was passed.
+          Nothing is pasted or prompted for any more: the API token is read from
+          {{ cf_api_token_file }} and this client's service token is minted by this play.
+          If a secret was typed on the command line it is in fish's history — close your
+          other fish sessions, then `history delete --contains <its name>`, and rotate it.
+          A container whose tunnel is not up yet is skipped with a message; no flag needed.
+        success_msg: "nothing on the command line that should not be"
+
+    - name: Check the ssh templates are plain ASCII
+      tags: [ssh]
+      ansible.builtin.assert:
+        that: lookup('file', ansible_root ~ '/templates/' ~ item) is not search('[^\t\n\r -~]')
+        fail_msg: >-
+          ansible/templates/{{ item }} has a character outside printable ASCII. Everything
+          it renders reaches the laptop's Windows side, where the console codepage turns
+          an em dash or a box-drawing rule into several characters of something else —
+          and in the .cmd wrapper, into a command. Use -, --, or a row of - instead.
+        quiet: true
+      loop:
+        - ssh-dev-block.j2
+        - cf-access.cmd.j2
+
+    - name: Read the cloudflared version on this client
+      tags: [always]
+      ansible.builtin.command: cloudflared --version
+      register: cfd
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Read where cloudflared is on PATH
+      tags: [always]
+      # SSH may run outside the interactive shell, so pin an absolute cloudflared path.
+      ansible.builtin.shell: command -v cloudflared
+      register: cfd_path
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Check cloudflared is installed on this client
+      tags: [always]
+      # Check before writing. WSL needs its own Linux binary even when cloudflared.exe works
+      # in Windows. Avoid automatic downloads on metered clients.
+      ansible.builtin.assert:
+        that: cfd.rc == 0
+        fail_msg: |
+          cloudflared is not on this machine, and it is required — an ssh:// tunnel
+          ingress is not raw TCP at the edge, so only `cloudflared access ssh` can
+          speak to it. There is no client-less path.
+
+          It is a single static binary, 35.7 MiB, and on the phone that is METERED.
+          Approve the spend, then:
+
+            curl -fsSLo $PREFIX/bin/cloudflared \
+              https://github.com/cloudflare/cloudflared/releases/download/2026.8.2/cloudflared-linux-arm64
+            echo '7747d94570fb390cf47dcb4f9555c193c6355cda9793f0d878d9049e5d6a7790  '$PREFIX/bin/cloudflared | sha256sum -c -
+            chmod +x $PREFIX/bin/cloudflared
+
+          The hash is for that release's binary, checked on 2026-08-22. A newer release
+          is fine too: take its URL and its published checksum.
+
+          In WSL it is the amd64 build and it goes somewhere on the Linux PATH —
+          /usr/local/bin/cloudflared. The Windows cloudflared.exe does NOT satisfy this:
+          `command -v cloudflared` will not find it, and the POSIX ProxyCommand written
+          into ~/.ssh/config runs under WSL's /bin/sh, not under Windows.
+        success_msg: "{{ cfd.stdout_lines[0] | default('cloudflared present') }}"
+
+    - name: Note which cloudflared path the {{ dev_alias }} block uses
+      tags: [always]
+      # Validate explicit overrides just like detected paths.
+      ansible.builtin.set_fact:
+        cfd_resolved: >-
+          {{ cloudflared_path | default(cfd_path.stdout | trim, true) }}
+
+    - name: Probe the chosen cloudflared path
+      tags: [always]
+      ansible.builtin.stat:
+        path: "{{ cfd_resolved }}"
+      register: cfd_stat
+      when: cfd_resolved | length > 0
+
+    - name: Check the chosen cloudflared exists and is executable
+      tags: [always]
+      ansible.builtin.assert:
+        that:
+          - cfd_resolved | length > 0
+          - cfd_stat.stat.exists | default(false)
+          - cfd_stat.stat.executable | default(false)
+        fail_msg: >-
+          Could not establish an executable cloudflared on this client (resolved to
+          '{{ cfd_resolved | default('') }}'). The ssh block's ProxyCommand runs it, and
+          a block naming a missing binary looks exactly like the tunnel being down.
+          Install it, or pass the path explicitly:
+          -e cloudflared_path=/data/data/com.termux/files/usr/bin/cloudflared
+
+    # Probe the Windows home: .ssh and its config may not exist yet.
+    - name: Probe for the laptop's Windows home through WSL
+      tags: [always]
+      ansible.builtin.stat:
+        path: "{{ windows_home_wsl }}"
+      register: win_home
+      check_mode: false
+      when: windows_home_wsl | length > 0
+
+    - name: Note whether the laptop's Windows side is written
+      tags: [always]
+      ansible.builtin.set_fact:
+        on_windows_client: >-
+          {{ (windows_home_wsl | length > 0)
+             and (win_home.stat.exists | default(false))
+             and (win_home.stat.isdir | default(false)) }}
+
+    - name: "WSL only: probe for the Windows cloudflared.exe"
+      tags: [always]
+      ansible.builtin.stat:
+        path: "{{ windows_cloudflared_wsl }}"
+      register: win_cfd
+      check_mode: false
+      when: on_windows_client | bool
+
+    - name: "WSL only: check Windows has cloudflared.exe"
+      tags: [always]
+      ansible.builtin.assert:
+        that: win_cfd.stat.exists | default(false)
+        fail_msg: >-
+          {{ windows_home_wsl }} is a directory, so this looks like WSL with the laptop in
+          reach — but {{ windows_cloudflared_wsl }} does not exist. The wrapper this play
+          writes runs that binary on every tunnel alias, and a wrapper naming a missing
+          one fails in a way that reads as the tunnel being down. Install cloudflared on
+          Windows, or set -e windows_home="" to skip the Windows half.
+      when: on_windows_client | bool
+
+    - name: Probe for this client's {{ dev_alias }} token file
+      tags: [access]
+      ansible.builtin.stat:
+        path: "{{ token_file }}"
+      register: tf
+      check_mode: false
+
+    - name: "WSL only: probe for the Windows {{ dev_alias }} token file"
+      tags: [access]
+      ansible.builtin.stat:
+        path: "{{ win_token_file_wsl }}"
+      register: win_tf
+      check_mode: false
+      when: on_windows_client | bool
+
+    - name: Note whether to create a new {{ dev_alias }} token
+      tags: [access]
+      # A skipped Windows stat on Termux must not trigger rotation. Renew only on request or
+      # when a client copy is missing.
+      ansible.builtin.set_fact:
+        minting: >-
+          {{ (not tf.stat.exists)
+             or ((on_windows_client | bool) and not (win_tf.stat.exists | default(true)))
+             or (replace_token | default(false) | bool) }}
+
+    - name: "If keeping the token: print how to replace it"
+      tags: [access]
+      ansible.builtin.debug:
+        msg: >-
+          keeping the token already at {{ token_file }}{{
+          ' and ' ~ win_token_file if on_windows_client | bool else '' }} — pass
+          -e replace_token=true to mint a fresh secret for this client.
+      when: not (minting | bool)
+
+    - name: "New token only: read the Cloudflare API token"
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: api_token
+      tags: [access]
+      when: minting | bool
+
+    # Reads carry check_mode: false so --check can say what a real run would do.
+    - name: "New token only: read the account for {{ dev_zone }}"
+      tags: [access]
+      ansible.builtin.uri:
+        url: "{{ cf_api }}/zones?name={{ dev_zone }}"
+        headers: { Authorization: "Bearer {{ cf_token }}" }
+      register: cf_zone_q
+      check_mode: false
+      changed_when: false
+      no_log: true
+      when: minting | bool
+
+    - name: "New token only: check the API token can see {{ dev_zone }}"
+      tags: [access]
+      ansible.builtin.assert:
+        that:
+          - cf_zone_q.json.success | default(false)
+          - (cf_zone_q.json.result | default([])) | length > 0
+        fail_msg: >-
+          The API token could not read zone {{ dev_zone }}: it is wrong, or missing
+          Zone:Read on that zone.
+        success_msg: "zone {{ dev_zone }} is visible to this token"
+      when: minting | bool
+
+    - name: "New token only: read the Access applications list"
+      tags: [access]
+      ansible.builtin.uri:
+        url: "{{ cf_api }}/accounts/{{ cf_zone_q.json.result[0].account.id }}/access/apps"
+        headers: { Authorization: "Bearer {{ cf_token }}" }
+      register: cf_apps
+      check_mode: false
+      changed_when: false
+      no_log: true
+      when: minting | bool
+
+    - name: "New token only: note {{ dev_alias }}'s Access app"
+      tags: [access]
+      ansible.builtin.set_fact:
+        cf_account_id: "{{ cf_zone_q.json.result[0].account.id }}"
+        cf_app: "{{ cf_apps.json.result | default([]) | selectattr('domain', 'defined') | selectattr('domain', 'eq', dev_hostname) | list | first | default({}) }}"
+      when: minting | bool
+
+    - name: "If no Access app: print that {{ dev_alias }} gets no token"
+      tags: [access]
+      ansible.builtin.debug:
+        msg: >-
+          {{ dev_alias }}: no Access application for {{ dev_hostname }}, so its tunnel has
+          not been created — dev/provision.yml -e container={{ dev_alias }} does
+          that. No token for it on this client; its ssh block is written anyway, and
+          re-running this play once the application exists mints one.
+      when: (minting | bool) and (cf_app | default({}) | length == 0)
+
+    - name: Note whether {{ dev_alias }} still gets a new token
+      tags: [access]
+      ansible.builtin.set_fact:
+        minting: "{{ (minting | bool) and ((cf_app | default({})) | length > 0) }}"
+
+    - name: "New token only: read the account's service tokens"
+      tags: [access]
+      ansible.builtin.uri:
+        url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/service_tokens"
+        headers: { Authorization: "Bearer {{ cf_token }}" }
+      register: cf_st_q
+      check_mode: false
+      changed_when: false
+      no_log: true
+      when: minting | bool
+
+    - name: "New token only: read the Access app's policies"
+      tags: [access]
+      ansible.builtin.uri:
+        url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/apps/{{ cf_app.id }}/policies"
+        headers: { Authorization: "Bearer {{ cf_token }}" }
+      register: cf_pol_q
+      check_mode: false
+      changed_when: false
+      no_log: true
+      when: minting | bool
+
+    - name: "New token only: note any existing token and policy"
+      tags: [access]
+      # Find the token by client name and the policy by decision; policy names can vary.
+      ansible.builtin.set_fact:
+        cf_st_existing: "{{ cf_st_q.json.result | default([]) | selectattr('name', 'eq', st_name) | list | first | default({}) }}"
+        cf_pol: "{{ cf_pol_q.json.result | default([]) | selectattr('decision', 'eq', 'non_identity') | list | first | default({}) }}"
+      when: minting | bool
+
+    - name: "--check, new token: print what a real run would do"
+      tags: [access]
+      ansible.builtin.debug:
+        msg: >-
+          --check: would {{ 'rotate' if cf_st_existing else 'mint' }} service token
+          "{{ st_name }}" and {{ 'add it to' if cf_pol else 'create' }} the non_identity
+          policy on {{ dev_hostname }}, then write {{ token_file }}{{
+          ' and ' ~ win_token_file if on_windows_client | bool else '' }}. Nothing done.
+      when: (minting | bool) and ansible_check_mode
+
+    - name: "If {{ st_name }} exists: set no expiry"
+      tags: [access]
+      # Extend the lifetime before rotation so the replacement cannot inherit a one-year
+      # expiry.
+      ansible.builtin.uri:
+        url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/service_tokens/{{ cf_st_existing.id }}"
+        method: PUT
+        status_code: [200]
+        headers: { Authorization: "Bearer {{ cf_token }}" }
+        body_format: json
+        body: { name: "{{ st_name }}", duration: forever }
+      register: cf_st_dur
+      changed_when:
+        - cf_st_dur.status | default(0) == 200 and cf_st_dur.json.success | default(false)
+        - cf_st_existing.duration | default('') != 'forever'
+      failed_when: false
+      no_log: true
+      when: (minting | bool) and (cf_st_existing | length > 0) and not ansible_check_mode
+
+    - name: "If {{ st_name }} exists: check no expiry"
+      tags: [access]
+      ansible.builtin.assert:
+        that: cf_st_dur.status | default(0) == 200
+        fail_msg: >-
+          Could not set "{{ st_name }}" to never expire: HTTP {{ cf_st_dur.status | default('?') }}
+          {{ cf_st_dur.json.errors | default([]) }}. Nothing rotated or written.
+        success_msg: "{{ st_name }} set to never expire"
+      when: cf_st_dur is not skipped
+
+    - name: "New token only: create or rotate {{ st_name }}"
+      tags: [access]
+      # Cloudflare returns a secret only on creation or rotation. Rotation invalidates the
+      # previous copy for this client. Report API errors separately from the secret response.
+      ansible.builtin.uri:
+        url: >-
+          {{ cf_api }}/accounts/{{ cf_account_id }}/access/service_tokens{{
+             ('/' ~ cf_st_existing.id ~ '/rotate') if cf_st_existing else '' }}
+        method: POST
+        status_code: [200, 201]
+        headers: { Authorization: "Bearer {{ cf_token }}" }
+        body_format: json
+        body: "{{ omit if cf_st_existing else {'name': st_name, 'duration': 'forever'} }}"
+      register: cf_st_w
+      changed_when: cf_st_w.status | default(0) in [200, 201] and cf_st_w.json.success | default(false)
+      failed_when: false
+      no_log: true
+      when: (minting | bool) and not ansible_check_mode
+
+    - name: "On failure: print Cloudflare's token error"
+      tags: [access]
+      ansible.builtin.debug:
+        msg: >-
+          service token "{{ st_name }}": HTTP {{ cf_st_w.status | default('?') }}:
+          {{ cf_st_w.json.errors | default(cf_st_w.msg) | default('no detail') }}
+      when:
+        - cf_st_w is not skipped
+        - cf_st_w.status | default(0) not in [200, 201]
+
+    - name: "New token only: check Cloudflare returned a token"
+      tags: [access]
+      ansible.builtin.assert:
+        that: cf_st_w.status | default(0) in [200, 201]
+        fail_msg: >-
+          No service token for "{{ st_name }}"; nothing written. A 403 means the API token
+          lacks Account : Access: Service Tokens : Edit.
+        success_msg: "{{ st_name }} {{ 'rotated' if cf_st_existing else 'minted' }}"
+      when: cf_st_w is not skipped
+
+    - name: "New token only: read {{ st_name }} back"
+      tags: [access]
+      ansible.builtin.uri:
+        url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/service_tokens/{{ cf_st_w.json.result.id }}"
+        headers: { Authorization: "Bearer {{ cf_token }}" }
+      register: cf_st_r
+      check_mode: false
+      changed_when: false
+      no_log: true
+      when: cf_st_w is not skipped
+
+    - name: "New token only: check no expiry"
+      tags: [access]
+      # Verify lifetime before admitting the token or writing either file.
+      ansible.builtin.assert:
+        that:
+          - cf_st_r.json.result.duration | default('') == 'forever'
+          - cf_st_r.json.result.enabled | default(true) | bool
+        fail_msg: >-
+          Cloudflare reports "{{ st_name }}" with duration
+          "{{ cf_st_r.json.result.duration | default('?') }}" and expiry
+          {{ cf_st_r.json.result.expires_at | default('?') }}, not `forever`, or disabled.
+          Nothing admitted or written; re-running sets the duration and rotates again.
+        success_msg: "{{ st_name }} never expires"
+      when: cf_st_w is not skipped
+
+    - name: "New token only: write the token into the policy"
+      tags: [access]
+      vars:
+        add_token: >-
+          {{ cf_st_w.json.result.id not in (cf_pol.include | default([]) |
+             selectattr('service_token', 'defined') | map(attribute='service_token.token_id') | list) }}
+      # Preserve other clients and any shared token during migration. Match the policy by
+      # decision.
+      ansible.builtin.uri:
+        url: >-
+          {{ cf_api }}/accounts/{{ cf_account_id }}/access/apps/{{ cf_app.id }}/policies{{
+             ('/' ~ cf_pol.id) if cf_pol else '' }}
+        method: "{{ 'PUT' if cf_pol else 'POST' }}"
+        status_code: [200, 201]
+        headers: { Authorization: "Bearer {{ cf_token }}" }
+        body_format: json
+        body:
+          name: "{{ cf_pol.name | default('service tokens') }}"
+          decision: non_identity
+          precedence: "{{ cf_pol.precedence | default(1) }}"
+          exclude: "{{ cf_pol.exclude | default([]) }}"
+          require: "{{ cf_pol.require | default([]) }}"
+          include: >-
+            {{ (cf_pol.include | default([]))
+               + ([{'service_token': {'token_id': cf_st_w.json.result.id}}]
+                  if add_token else []) }}
+      register: cf_pol_w
+      changed_when:
+        - cf_pol_w.status | default(0) in [200, 201] and cf_pol_w.json.success | default(false)
+        - add_token
+      failed_when: false
+      no_log: true
+      when: cf_st_w is not skipped
+
+    - name: "On failure: print Cloudflare's policy error"
+      tags: [access]
+      ansible.builtin.debug:
+        msg: >-
+          policy on {{ dev_hostname }}: HTTP {{ cf_pol_w.status | default('?') }}:
+          {{ cf_pol_w.json.errors | default(cf_pol_w.msg) | default('no detail') }}
+      when:
+        - cf_pol_w is not skipped
+        - cf_pol_w.status | default(0) not in [200, 201]
+
+    - name: "New token only: check the policy admits the token"
+      tags: [access]
+      # Verify admission before installing credentials. A failed run may have minted a token
+      # that still needs adding to the policy.
+      ansible.builtin.assert:
+        that: cf_pol_w.status | default(0) in [200, 201]
+        fail_msg: >-
+          "{{ st_name }}" was minted but the policy on {{ dev_hostname }} was not updated,
+          so it admits nothing yet. A 403 means the API token lacks Account : Access: Apps
+          and Policies : Edit. Re-running rotates the token and retries the policy.
+        success_msg: "{{ dev_hostname }} admits {{ st_name }}"
+      when: cf_pol_w is not skipped
+
+    - name: Note whether a token file is written
+      tags: [access]
+      ansible.builtin.set_fact:
+        writing_token: "{{ cf_st_w is not skipped }}"
+
+    - name: "New token only: create the {{ dev_alias }} token directory"
+      tags: [access]
+      ansible.builtin.file:
+        path: "{{ token_file | dirname }}"
+        state: directory
+        mode: "0700"
+      when: writing_token | bool
+
+    - name: "New token only: write the {{ dev_alias }} token, mode 600"
+      tags: [access]
+      # Source the token only in the ProxyCommand subprocess. Never put it in a shell profile,
+      # SSH config, process arguments or logs.
+      ansible.builtin.copy:
+        dest: "{{ token_file }}"
+        mode: "0600"
+        content: |
+          # Cloudflare Access service token "{{ st_name }}" for {{ dev_hostname }} — this
+          # client's own. Minted by ansible/playbooks/clients/ssh-config.yml; delete the
+          # token in Zero Trust -> Access -> Service credentials to revoke this client alone.
+          # Sourced by ~/.ssh/config's ProxyCommand for host `{{ dev_alias }}`. POSIX sh — not fish.
+          TUNNEL_SERVICE_TOKEN_ID={{ cf_st_w.json.result.client_id }}
+          TUNNEL_SERVICE_TOKEN_SECRET={{ cf_st_w.json.result.client_secret }}
+          export TUNNEL_SERVICE_TOKEN_ID TUNNEL_SERVICE_TOKEN_SECRET
+      when: writing_token | bool
+      no_log: true
+
+    - name: "New token, WSL: create the Windows token directory"
+      tags: [access]
+      ansible.builtin.file:
+        path: "{{ win_token_file_wsl | dirname }}"
+        state: directory
+      # Windows permissions come from NTFS ACLs; drvfs cannot guarantee a Unix mode.
+      when: (on_windows_client | bool) and (writing_token | bool)
+
+    - name: "New token, WSL: write the Windows token file"
+      tags: [access]
+      # Windows needs its own copy under %USERPROFILE%. The batch wrapper passes credentials
+      # through the child environment.
+      ansible.builtin.copy:
+        dest: "{{ win_token_file_wsl }}"
+        content: |
+          # Cloudflare Access service token "{{ st_name }}" for {{ dev_hostname }} — this
+          # laptop's own. Minted by ansible/playbooks/clients/ssh-config.yml, running in
+          # WSL. Read by {{ win_wrapper }} — this file is NOT a shell script and is not sourced.
+          #
+          # PERMISSIONS HERE ARE NTFS, NOT A UNIX MODE. Ansible cannot set a mode on
+          # /mnt/c and does not pretend to; what protects this file is the ACL that
+          # C:\Users\gavin hands down. The play prints that ACL when it writes this file.
+          TUNNEL_SERVICE_TOKEN_ID={{ cf_st_w.json.result.client_id }}
+          TUNNEL_SERVICE_TOKEN_SECRET={{ cf_st_w.json.result.client_secret }}
+      when: (on_windows_client | bool) and (writing_token | bool)
+      no_log: true
+
+    - name: "New token, WSL: read the Windows token file's ACL"
+      tags: [access]
+      # Invoke icacls directly through WSL interop so spaces in the path stay in one argument.
+      ansible.builtin.command:
+        argv:
+          - /mnt/c/Windows/System32/icacls.exe
+          - "{{ win_token_file }}"
+      register: win_acl
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: (on_windows_client | bool) and (writing_token | bool)
+
+    - name: "New token, WSL: print who can read the Windows token"
+      tags: [access]
+      # Display the inherited ACL for manual review. A successful icacls call only proves that
+      # the ACL was readable.
+      ansible.builtin.debug:
+        msg: "{{ win_acl.stdout | default('') | trim if (win_acl.rc | default(1)) == 0 else acl_unreadable }}"
+      vars:
+        acl_unreadable: >-
+          could not read the ACL (icacls exited {{ win_acl.rc | default('n/a') }}) — WSL
+          interop may be off. The token IS written. Check by hand, in PowerShell:
+          icacls "{{ win_token_file }}"
+      when: (on_windows_client | bool) and (writing_token | bool)
+
+    # With IdentitiesOnly, SSH can use an agent key only if a matching private or public key
+    # file exists. WSL may have agent access without either file.
+    - name: Probe for the private key {{ ssh_key }}
+      tags: [ssh]
+      ansible.builtin.stat:
+        path: "{{ ssh_key | regex_replace('^~', home) }}"
+      register: idf
+      check_mode: false
+      when: ssh_key | length > 0
+
+    - name: Probe for the public key {{ ssh_key }}.pub
+      tags: [ssh]
+      ansible.builtin.stat:
+        path: "{{ (ssh_key | regex_replace('^~', home)) ~ '.pub' }}"
+      register: idpub
+      check_mode: false
+      when: ssh_key | length > 0
+
+    - name: "If -e identity: check the named key file exists"
+      tags: [ssh]
+      # A missing explicit identity is an error even if the agent has other keys.
+      ansible.builtin.assert:
+        that: (idf.stat.exists | default(false)) or (idpub.stat.exists | default(false))
+        fail_msg: >-
+          -e identity={{ ssh_key }} was given, but neither that file nor its .pub exists on
+          this client. Point it at a real key, or pass -e identity="" to omit IdentityFile
+          and IdentitiesOnly entirely, which is what an agent-only client wants.
+      when:
+        - identity is defined
+        - ssh_key | length > 0
+
+    # Check Windows independently: its keys and home can differ from WSL’s.
+    - name: "WSL only: probe for the Windows private key"
+      tags: [ssh]
+      ansible.builtin.stat:
+        path: "{{ windows_home_wsl }}/.ssh/{{ ssh_key | basename }}"
+      register: win_idf
+      check_mode: false
+      when:
+        - on_windows_client | bool
+        - ssh_key | length > 0
+
+    - name: "WSL only: probe for the Windows public key"
+      tags: [ssh]
+      ansible.builtin.stat:
+        path: "{{ windows_home_wsl }}/.ssh/{{ ssh_key | basename }}.pub"
+      register: win_idpub
+      check_mode: false
+      when:
+        - on_windows_client | bool
+        - ssh_key | length > 0
+
+    - name: Note whether each ssh block names a key file
+      tags: [ssh]
+      ansible.builtin.set_fact:
+        identity_usable: >-
+          {{ (ssh_key | length > 0)
+             and ((idf.stat.exists | default(false)) or (idpub.stat.exists | default(false))) }}
+        win_identity_usable: >-
+          {{ (ssh_key | length > 0)
+             and ((win_idf.stat.exists | default(false)) or (win_idpub.stat.exists | default(false))) }}
+
+    - name: "If no key: print why {{ dev_alias }}'s block names no key"
+      tags: [ssh]
+      ansible.builtin.debug:
+        msg: >-
+          No IdentityFile or IdentitiesOnly in {{ dev_alias }}'s block: this client has
+          neither {{ ssh_key }} nor its .pub, so its keys come from an agent or ssh's own
+          discovery. Naming a missing file alongside IdentitiesOnly is what produces
+          "Permission denied (publickey)" with nothing offered.
+      when: not (identity_usable | bool)
+
+    - name: Create ~/.ssh if missing, mode 700
+      tags: [ssh]
+      ansible.builtin.file:
+        path: "{{ home }}/.ssh"
+        state: directory
+        mode: "0700"
+
+    - name: Probe ~/.ssh/config for CRLF line endings
+      tags: [ssh]
+      # Normalise CRLF before blockinfile matches markers. The fleet tasks can be skipped when
+      # selecting one alias.
+      ansible.builtin.command:
+        argv: [grep, -qs, "\r$", "{{ ssh_config }}"]
+      register: posix_crlf
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "If CRLF: convert ~/.ssh/config to LF"
+      tags: [ssh]
+      ansible.builtin.command:
+        argv: [sed, -i, --follow-symlinks, 's/\r$//', "{{ ssh_config }}"]
+      when: posix_crlf.rc == 0
+
+    - name: "--check, CRLF: print why the diff is wrong"
+      tags: [ssh]
+      ansible.builtin.debug:
+        msg: >-
+          {{ ssh_config }} has CRLF line endings. A real run converts it to LF first; this
+          dry run cannot, so the diff below shows the {{ dev_alias }} block ADDED under
+          the existing one. The real run edits it in place.
+      when:
+        - ansible_check_mode
+        - posix_crlf.rc == 0
+
+    - name: Delete old-marker {{ dev_alias }} blocks from ~/.ssh/config
+      tags: [ssh]
+      # Remove obsolete markers first: SSH uses the first matching value.
+      ansible.builtin.blockinfile:
+        path: "{{ ssh_config }}"
+        create: true
+        state: absent
+        marker: "{{ item }}"
+      loop:
+        - "# {mark} {{ dev_alias }} (ansible/playbooks/dev-client.yml)"
+        - "# {mark} {{ dev_alias }} (ansible/playbooks/configure-client-dev.yml)"
+
+    - name: Write the {{ dev_alias }} block in ~/.ssh/config
+      tags: [ssh]
+      # Keep each alias in its own block before Host * so defaults cannot shadow it.
+      ansible.builtin.blockinfile:
+        path: "{{ ssh_config }}"
+        mode: "0600"
+        create: true
+        insertbefore: '^Host \*\s*$'
+        marker: "# {mark} {{ dev_alias }} (ansible/playbooks/clients/ssh-config.yml)"
+        block: "{{ lookup('template', ansible_root ~ '/templates/ssh-dev-block.j2') }}"
+      vars:
+        # Use a distinct template variable: a set_fact of the same name would override the
+        # per-client answer. Convert to bool in the template.
+        windows: false
+        identity_named: "{{ identity_usable }}"
+        identity_path: "{{ ssh_key }}"
+
+    - name: "WSL only: create the Windows .ssh directory"
+      tags: [ssh]
+      # Create the parent directory before installing the wrapper on a new Windows account.
+      ansible.builtin.file:
+        path: "{{ windows_home_wsl }}/.ssh"
+        state: directory
+      when: on_windows_client | bool
+
+    - name: "WSL only: write cf-access-{{ dev_alias }}.cmd"
+      tags: [ssh]
+      # cmd.exe can resume mid-line in LF-only batch files. Set newline_sequence on the
+      # template task because Jinja normalises source line endings.
+      ansible.builtin.template:
+        src: "{{ ansible_root }}/templates/cf-access.cmd.j2"
+        dest: "{{ win_wrapper_wsl }}"
+        newline_sequence: "\r\n"
+      when: on_windows_client | bool
+
+    - name: "WSL only: probe the Windows ssh config for CRLF"
+      tags: [ssh]
+      ansible.builtin.command:
+        argv: [grep, -qs, "\r$", "{{ win_ssh_config }}"]
+      register: win_crlf
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: on_windows_client | bool
+
+    - name: "WSL, if CRLF: convert the Windows ssh config to LF"
+      tags: [ssh]
+      ansible.builtin.command:
+        argv: [sed, -i, --follow-symlinks, 's/\r$//', "{{ win_ssh_config }}"]
+      when:
+        - on_windows_client | bool
+        - win_crlf.rc | default(1) == 0
+
+    - name: "--check, Windows CRLF: print why the diff is wrong"
+      tags: [ssh]
+      # The sed above is skipped under --check, so the diffs below are of the CRLF file.
+      ansible.builtin.debug:
+        msg: >-
+          {{ win_ssh_config }} has CRLF line endings. A real run converts it to LF first;
+          this dry run cannot, so the diff below shows the {{ dev_alias }} block ADDED
+          under the existing one. The real run edits it in place.
+      when:
+        - ansible_check_mode
+        - on_windows_client | bool
+        - win_crlf.rc | default(1) == 0
+
+    - name: "WSL only: delete old-marker {{ dev_alias }} Windows blocks"
+      tags: [ssh]
+      ansible.builtin.blockinfile:
+        path: "{{ win_ssh_config }}"
+        create: true
+        state: absent
+        marker: "{{ item }}"
+      loop:
+        - "# {mark} {{ dev_alias }} (ansible/playbooks/dev-client.yml)"
+        - "# {mark} {{ dev_alias }} (ansible/playbooks/configure-client-dev.yml)"
+      when: on_windows_client | bool
+
+    - name: "WSL only: write the {{ dev_alias }} Windows ssh block"
+      tags: [ssh]
+      ansible.builtin.blockinfile:
+        path: "{{ win_ssh_config }}"
+        create: true
+        insertbefore: '^Host \*\s*$'
+        marker: "# {mark} {{ dev_alias }} (ansible/playbooks/clients/ssh-config.yml)"
+        block: "{{ lookup('template', ansible_root ~ '/templates/ssh-dev-block.j2') }}"
+      vars:
+        windows: true
+        identity_named: "{{ win_identity_usable }}"
+        # Use the key basename under the Windows SSH home, even if WSL uses a different path.
+        identity_path: "~/.ssh/{{ ssh_key | basename }}"
+      when: on_windows_client | bool
+
+    - name: "If not WSL: write Windows ssh setup to a paste file"
+      tags: [ssh]
+      # Only render paste instructions when direct installation was unavailable. Never include
+      # credentials.
+      ansible.builtin.copy:
+        dest: "{{ windows_out }}"
+        mode: "0600"
+        content: |
+          # The Windows half of `{{ dev_alias }}`, for a laptop this control node cannot see.
+          # Generated by ansible/playbooks/clients/ssh-config.yml - edit the templates, not this.
+          #
+          # RUNNING THIS PLAY FROM WSL DOES ALL OF IT FOR YOU, and checks the cloudflared
+          # path first. This file exists for when that is not possible. The paths below
+          # are NOT verified: this machine cannot see that filesystem.
+          #
+          # -- 1. the token: NOT here. Run this play from WSL ----------------------
+          # It mints the laptop's own service token and writes it to
+          # {{ win_token_file }} itself. There is no way to do that from this machine.
+          #
+          # -- 2. the wrapper, at {{ win_wrapper }} -------------------
+          # ---8<--- cf-access-{{ dev_alias }}.cmd ---8<---
+          {{ lookup('template', ansible_root ~ '/templates/cf-access.cmd.j2') }}
+          # ---8<--- end ---8<---
+          #
+          # -- 3. this block, in %USERPROFILE%\.ssh\config, ABOVE its `Host *` ----
+          # BEGIN {{ dev_alias }} (ansible/playbooks/clients/ssh-config.yml)
+          {{ lookup('template', ansible_root ~ '/templates/ssh-dev-block.j2') }}
+          # END {{ dev_alias }} (ansible/playbooks/clients/ssh-config.yml)
+      vars:
+        windows: true
+        identity_named: "{{ win_identity_usable }}"
+        # Resolve the key relative to the Windows SSH home.
+        identity_path: "~/.ssh/{{ ssh_key | basename }}"
+      when:
+        - windows_home_wsl | length > 0
+        - not (on_windows_client | bool)
+
+    - name: Probe the {{ dev_alias }} token file for the summary
+      tags: [always]
+      # Read the resulting files: a tag-limited run may have skipped their writers.
+      ansible.builtin.stat:
+        path: "{{ token_file }}"
+      register: token_now
+      check_mode: false
+
+    - name: Probe ~/.ssh/config for the {{ dev_alias }} block
+      tags: [always]
+      ansible.builtin.command:
+        argv: [grep, -qF, "# BEGIN {{ dev_alias }} (ansible/playbooks/clients/ssh-config.yml)", "{{ ssh_config }}"]
+      register: block_now
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "WSL only: probe the Windows token for the summary"
+      tags: [always]
+      ansible.builtin.stat:
+        path: "{{ win_token_file_wsl }}"
+      register: win_token_now
+      check_mode: false
+      when: on_windows_client | bool
+
+    - name: Print how to reach {{ dev_alias }}, and what is on disk
+      tags: [always]
+      ansible.builtin.debug:
+        msg:
+          - "{{ 'ssh dev opens a shell.' if dev_alias == 'dev' else 'or3-dev accepts reverse forwarding only.' }}"
+          - ""
+          - "wsl/posix: block {{ ('in ' ~ ssh_config) if block_now.rc == 0 else ('NOT in ' ~ ssh_config ~ ' — run with --tags ssh') }}; token {{ ('at ' ~ token_file ~ ' (0600), sourced by the ProxyCommand, so it reaches one cloudflared and no other environment') if token_now.stat.exists | default(false) else ('NOT on this client, so ssh ' ~ dev_alias ~ ' says so and stops: clients/ssh-config.yml --tags access -e container=' ~ dev_alias ~ ' mints it once the tunnel exists') }}."
+          - ""
+          - >-
+            windows: {{ 'managed directly — block in ' ~ win_ssh_config ~ ', wrapper at '
+            ~ win_wrapper ~ ', token ' ~ (('at ' ~ win_token_file ~ ' (NTFS ACL)')
+                if win_token_now.stat.exists | default(false) else 'NOT written yet')
+            if on_windows_client | bool
+            else ('skipped — windows_home is empty' if windows_home_wsl | length == 0
+                  else 'not reachable from here — follow ' ~ windows_out) }}
+          - ""
+          - "the fleet block is still worth having on a new client, on both sides of a"
+          - "laptop: `ssh <host>` is the first half of the break-glass hop."

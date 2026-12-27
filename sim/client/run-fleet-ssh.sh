@@ -1,7 +1,7 @@
 #!/bin/bash
 # pass and fail always succeed, so `A && pass || fail` can never run both.
 # shellcheck disable=SC2015
-# Runs ansible/playbooks/client-home-ssh-config.yml --tags ssh, the blocks half, in a
+# Runs ansible/playbooks/clients/ssh-config.yml --tags ssh, the blocks half, in a
 # temporary HOME, and reads what ssh makes of the fleet block it writes: each box's bare
 # name and <box>-cf through the tunnel, <box>-ts to its tailnet address, one HostKeyAlias
 # across all three, and no -ts for a box with no address in group_vars/all.yml. Twice
@@ -43,7 +43,7 @@ cd "$repo/ansible" || exit 1
 export ANSIBLE_CONFIG="$repo/ansible/ansible.cfg"
 log="$sim_home/play.log"
 play() {
-	ansible-playbook playbooks/client-home-ssh-config.yml --tags ssh "$@" > "$log" 2>&1
+	ansible-playbook playbooks/clients/ssh-config.yml --tags ssh "$@" > "$log" 2>&1
 	local rc=$?
 	tail -n 8 "$log" | sed 's/^/    | /'
 	return $rc

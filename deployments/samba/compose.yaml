@@ -9,6 +9,7 @@
 # The config is smb.conf beside this file, mounted whole, so the image's script generates
 # none: SMB3 at least, macOS's extensions, and the LAN interfaces only.
 name: samba
+x-required-mounts: [/media/backup]
 
 services:
   samba:

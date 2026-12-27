@@ -1,5 +1,5 @@
 """Runs one ansible-playbook command in a terminal, as the owner runs it on the phone, and
-answers each passphrase prompt of server-unlock-arrays.yml from SIM_ANSWERS, a JSON object
+answers each passphrase prompt of storage/unlock.yml from SIM_ANSWERS, a JSON object
 keyed "<mount> on <host>" (a volume no mount names: "<volume> on <host>"). A prompt with no
 key gets Enter alone, which declines it. host/
 three.sh uses it to drive the unlock play against the simulated three; pause asks only when

@@ -1,7 +1,7 @@
 # infra
 
-Configuration for four Raspberry Pis. Each host directory links to the
-deployments it runs.
+Configuration for four Raspberry Pis. Each Docker host lists its Compose deployments
+in [host_vars](ansible/host_vars/).
 
 | Host | Role |
 | --- | --- |
@@ -20,7 +20,7 @@ deployments it runs.
 - **For System files:** Edit `hosts/<host>/leap/system/` on Leap or
   `hosts/two/system/` on Alpine. Each file's `infra-` header gives its install path.
 - **For Administration:** On the phone (Termux) or laptop (WSL), run
-  [playbooks](ansible/playbooks/) from `ansible/` so Ansible loads the
+  [Ansible operations](ansible/README.md) from `ansible/` so Ansible loads the
   repository's configuration and inventory. The [development container](dev/)
   has no route to the hosts.
 

@@ -1,6 +1,4 @@
 # Deploy stub. The source lives in its own repo — see SOURCE.
-# Copied from the checkout's docker-compose.yml, with build contexts made absolute so
-# this file is safe to reach through a hosts/<host>/ symlink. Otherwise unchanged.
 name: ionic
 services:
   mysql-ionic:

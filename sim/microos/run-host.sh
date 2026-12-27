@@ -2,7 +2,7 @@
 # Sets a Leap 16.1 Immutable VM up as the routine sets up a Leap Pi:
 # boots the host's real first-boot script (hosts/<host>/leap/combustion/script) from a
 # stick laid out as leap/make-stick lays it out but filled with stand-ins, then runs
-# server-setup-leap.yml against it from the runner as the control node. Then it checks the
+# hosts/setup-leap.yml against it from the runner as the control node. Then it checks the
 # box the two make: its ways in, its users and sudo, its disks and Docker, its pinned
 # binaries, the play run again, and rescue mode. CI runs it (microos-sim.yml).
 #
@@ -36,6 +36,15 @@ PY
 }
 # A host with no tunnel config yet is new: its stick is make-stick --new's, which carries
 # no tunnel credentials, .env, secrets directory or volume.
+# Count required sidecars from the controller revision, even before the guest syncs.
+placements=$(sh "$repo/leap/read-carry" deployments "$repo/ansible/host_vars/$host.yml") || exit 1
+expect_creds=0
+for dep in $placements; do
+	[ -f "$repo/deployments/$dep/compose.yaml" ] || exit 1
+	if grep -q TUNNEL_CREDENTIALS "$repo/deployments/$dep/compose.yaml"; then
+		expect_creds=$((expect_creds + 1))
+	fi
+done
 new_host=no
 [ -e "$repo/hosts/$host/leap/system/cloudflared-config.yml" ] || new_host=yes
 
@@ -87,13 +96,17 @@ for dep in "${deployments[@]}" "${carried[@]}"; do
 	[ "$new_host" = no ] || break
 	# Every name compose.yaml requires (`${NAME:?}`), as the deploy play checks, each with
 	# the stand-in host/<host>.sh gives it.
-	# The same pattern as the play's own check (_deploy-compose-one.yml).
+	# The same pattern as the play's own check (containers/_deploy-compose-one.yml).
 	for name in $(grep -oE '\$\{[A-Za-z0-9_]+:\?' "$repo/deployments/$dep/compose.yaml" | tr -d '${:?' | sort -u); do
 		printf '%s=%s\n' "$name" "$(standin_env "$dep" "$name")"
 	done > "$c/env/$dep.env"
 	printf 'SIM_STANDIN=1\n' >> "$c/env/$dep.env"
 	mkdir -p "$c/home/.$dep-secrets"
 	printf '{}\n' > "$c/home/.$dep-secrets/tunnel.json"
+	if [ "$dep" = dev ]; then
+		mkdir -p "$c/home/.or3-dev-secrets"
+		printf 'stand-in\n' > "$c/home/.or3-dev-secrets/authorized_keys"
+	fi
 done
 for vol in "${volumes[@]}"; do
 	mkdir -p "vol-$vol" && echo "$vol" > "vol-$vol/marker"
@@ -174,7 +187,7 @@ as_root() {
 	cat "$here/host/$script" "$([ -e "$extra" ] && echo "$extra" || echo /dev/null)" |
 		ssh_as gavin@127.0.0.1 "cat > /tmp/sim-$script"
 	printf '%s\n' "$password" | ssh_as gavin@127.0.0.1 \
-		"sudo -S -p '' env EXPECT_UID=$expect_uid EXPECT_GID=$expect_gid EXPECT_CLOUDFLARED=$expect_cloudflared EXPECT_COMPOSE=$expect_compose EXPECT_NEW_HOST=$new_host bash /tmp/sim-$script $*"
+		"sudo -S -p '' env EXPECT_CREDS=$expect_creds EXPECT_UID=$expect_uid EXPECT_GID=$expect_gid EXPECT_CLOUDFLARED=$expect_cloudflared EXPECT_COMPOSE=$expect_compose EXPECT_NEW_HOST=$new_host bash /tmp/sim-$script $*"
 }
 # Runs shell on the guest as root, the same way: root_sh '<commands>'.
 root_sh() {
@@ -249,7 +262,7 @@ wait_gavin dhcp | report
 } 2>&1 | report
 
 # ── the setup play ───────────────────────────────────────────────────────────
-# server-setup-leap.yml, from the runner as the control node, as the owner runs it on the
+# hosts/setup-leap.yml, from the runner as the control node, as the owner runs it on the
 # day: logged in as gavin, with his sudo password given as -K gives it, at the box's DHCP
 # address. The runner reaches each guest address at 127.0.0.<its last number>, on one
 # port, and the play is given the static address in that form, so its own reconnect rule
@@ -290,7 +303,7 @@ setup_run() {
 	shift
 	setup_rc=0
 	( cd "$repo/ansible" && COLUMNS=400 ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
-		-i "$setup_inv" playbooks/server-setup-leap.yml -e "target=$host" -e "@$setup_vars" \
+		-i "$setup_inv" playbooks/hosts/setup-leap.yml --limit "$host" -e "@$setup_vars" \
 		-e ways_in_check=false "${static_arg[@]}" "$@" \
 		) < /dev/null > "setup-$label.log" 2>&1 || setup_rc=$?
 	if grep -qF "$password" "setup-$label.log"; then
@@ -305,7 +318,7 @@ setup_run() {
 }
 
 setup_first() {
-	local before after sha guest_sha guest_rc attempt
+	local before after sha guest_sha guest_rc attempt guest_placements
 	set +e
 	echo "===== the setup play, from the runner, at the box's DHCP address"
 	sha=$(git -C "$repo" rev-parse HEAD)
@@ -349,6 +362,12 @@ setup_first() {
 		echo "FAIL the play's clone is on $guest_sha, expected $sha"
 	else
 		echo "PASS the play's clone is on the commit under test"
+		if guest_placements=$(ssh_as gavin@127.0.0.1 "cd infra && sh leap/read-carry deployments ansible/host_vars/$host.yml") &&
+			[ "$guest_placements" = "$placements" ]; then
+			echo "PASS Leap's packaged yq reads the same deployments as the controller"
+		else
+			echo "FAIL Leap's carry-over reader disagrees with the controller"
+		fi
 	fi
 }
 setup_first 2>&1 | report
@@ -476,7 +495,7 @@ if declare -F sim_after_setup >/dev/null; then
 fi
 
 # ── the deploy play plans each deployment ────────────────────────────────────
-# server-deploy-compose.yml, run from the runner as the control node, in --check: for each
+# containers/deploy.yml, run from the runner as the control node, in --check: for each
 # of the host's deployments it pulls and checks the host's checkout, reads Compose's
 # version, runs the preflight hook, checks .env, reads the one-shots, asks the registries
 # for every image and has Compose plan `up`. Only --check, because a real `up` needs what a
@@ -566,7 +585,7 @@ INV
 	for dep in "${deployments[@]}"; do
 		rc=0
 		( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
-			-i "$inv" playbooks/server-deploy-compose.yml -e "deployment=$dep" -e "@$vars" --check \
+			-i "$inv" playbooks/containers/deploy.yml -e "deployment=$dep" -e "@$vars" --check \
 			) > "deploy-$dep.log" 2>&1 || rc=$?
 		if grep -qF "$password" "deploy-$dep.log"; then
 			echo "FAIL the sudo password appeared in $dep's play output"
@@ -618,7 +637,7 @@ deploy_plans 2>&1 | report
 } 2>&1 | report
 
 # ── the update play ──────────────────────────────────────────────────────────
-# server-update-leap.yml, for real, from the runner as the control node. Both pinned
+# hosts/update-leap.yml, for real, from the runner as the control node. Both pinned
 # binaries are first swapped for stand-ins that report version 0.0.0-sim, so the play has
 # something to move and the previous it keeps can be told from the pin. -e confirm=yes
 # answers its question, and -e ways_in_check=false skips the two checks a simulation cannot
@@ -662,7 +681,7 @@ INV
 	# --check first: it must read and report, and change nothing.
 	rc=0
 	( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
-		-i "$inv" playbooks/server-update-leap.yml -e "target=$host" -e "@$vars" --check \
+		-i "$inv" playbooks/hosts/update-leap.yml --limit "$host" -e "@$vars" --check \
 		-e "packages_file=$pkgs" ) > update-check.log 2>&1 || rc=$?
 	sed -i "s/$password/<password>/g" update-check.log
 	if [ "$rc" = 0 ] && grep -q 'DRY RUN' update-check.log &&
@@ -678,7 +697,7 @@ INV
 		echo "FAIL --check does not name tree, alone, as missing"
 	rc=0
 	( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
-		-i "$inv" playbooks/server-update-leap.yml -e "target=$host" -e confirm=yes \
+		-i "$inv" playbooks/hosts/update-leap.yml --limit "$host" -e confirm=yes \
 		-e ways_in_check=false -e "@$vars" -e "packages_file=$pkgs" ) > update.log 2>&1 || rc=$?
 	if grep -qF "$password" update.log; then
 		echo "FAIL the sudo password appeared in the update play's output"
@@ -697,7 +716,7 @@ INV
 		echo "PASS the play's report says the ways in were not checked" ||
 		echo "FAIL the play's report does not say the ways in were skipped"
 	if [ "$host" = three ] || [ "$host" = zero ]; then
-		grep -q "The array is locked; unlock it with server-unlock-arrays.yml -l $host -K" update.log &&
+		grep -q "The array is locked; unlock it with storage/unlock.yml -l $host -K" update.log &&
 			echo "PASS the play ends with the unlock command" ||
 			echo "FAIL the play does not end with the unlock command"
 	fi

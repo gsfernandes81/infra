@@ -1,6 +1,6 @@
 # shellcheck shell=sh
 # Finds, reads, unlocks and mounts the encrypted volumes a host keeps behind a typed
-# passphrase. Run on that host by server-unlock-arrays.yml, as `sh -c <this file>
+# passphrase. Run on that host by storage/unlock.yml, as `sh -c <this file>
 # unlock-volumes <verb> ...`, as root for unlock and mount; never by hand, and never with a
 # passphrase on its command line.
 #

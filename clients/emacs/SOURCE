@@ -1,5 +1,5 @@
 # <upstream-url> <pinned-sha>
-# Emacs Solo, the distribution this config is a private layer on. client-home-emacs.yml checks
+# Emacs Solo, the distribution this config is a private layer on. clients/emacs.yml checks
 # this commit out in ~/.emacs.d; it never pulls a newer one on its own. To move the pin: read
 # Solo's changes since this commit, try the new commit, then change
 # the sha here and re-run the play on each client.

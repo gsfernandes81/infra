@@ -1,5 +1,5 @@
 ;;; private.el --- loaded by Emacs Solo on its first idle  -*- lexical-binding: t; -*-
-;; Linked into ~/.emacs.d by ansible/playbooks/client-home-emacs.yml. Solo ignores this
+;; Linked into ~/.emacs.d by ansible/playbooks/clients/emacs.yml. Solo ignores this
 ;; file in git, so a pull of Solo never touches it. Python LSP needs no line here: Emacs 31's
 ;; eglot starts `rass python' (ty + ruff) by default. Solo loads this file after any file
 ;; named on the command line is open, hence the `dolist (buffer-list)' lines that switch

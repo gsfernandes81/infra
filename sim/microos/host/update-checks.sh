@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2016  # the checks are shell code for sh -c, quoted on purpose
-# Runs on the simulated host as root after server-update-leap.yml (run-host.sh), and prints
+# Runs on the simulated host as root after hosts/update-leap.yml (run-host.sh), and prints
 # PASS or FAIL per check: both pins moved off the stand-ins run-host.sh put in their place,
 # each stand-in kept as the previous, the update recipes installed, and the package the play
 # found missing installed.

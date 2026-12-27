@@ -1,0 +1,14 @@
+---
+# A pattern can match one host today and several after an inventory edit.
+- name: Require exactly one named host via --limit
+  tags: [always]
+  ansible.builtin.assert:
+    that:
+      - ansible_limit | default('') == inventory_hostname
+      - ansible_play_hosts_all | length == 1
+      - target is not defined and host is not defined
+      - deployment is not defined and services is not defined and only is not defined
+    fail_msg: >-
+      Use --limit with one literal inventory hostname and no extra target selectors.
+      Selected: {{ ansible_play_hosts_all | join(', ') }}.
+    quiet: true

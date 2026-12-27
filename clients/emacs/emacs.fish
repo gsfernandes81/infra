@@ -1,4 +1,4 @@
-# Emacs through its server, for fish. ansible/playbooks/client-home-emacs.yml links this
+# Emacs through its server, for fish. ansible/playbooks/clients/emacs.yml links this
 # file into ~/.config/fish/conf.d/, so an edit here is live in the next shell.
 #
 # `emacs FILE` opens FILE in the running Emacs server, in this terminal, so Emacs starts

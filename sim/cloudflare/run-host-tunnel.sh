@@ -1,7 +1,7 @@
 #!/bin/bash
 # pass and fail always succeed, so `A && pass || fail` can never run both.
 # shellcheck disable=SC2015
-# Runs ansible/playbooks/server-create-host-tunnel.yml end to end against mock_api.py, on a
+# Runs ansible/playbooks/cloudflare/host-tunnel.yml end to end against mock_api.py, on a
 # CI runner, with `simnew` as the runner itself: a dry run, a real run, a re-run, and the
 # adverse cases (no target, a host with a tracked tunnel config, a bad token, a refused
 # write, a dead tunnel, a CNAME pointed elsewhere). `simnew` is in this script's inventory
@@ -73,7 +73,7 @@ leaks() {
 	return 0
 }
 play() {
-	ansible-playbook -i inventory.sim playbooks/server-create-host-tunnel.yml \
+	ansible-playbook -i inventory.sim playbooks/cloudflare/host-tunnel.yml \
 		-e "cf_api=$api" "$@" > play.log 2>&1
 	local rc=$?
 	leaks play.log "the play's output"
@@ -83,7 +83,7 @@ play() {
 # Check full module results for leaks at -vv too.
 play_verbose() {
 	ansible-playbook -vv -i inventory.sim \
-		playbooks/server-create-host-tunnel.yml -e "cf_api=$api" "$@" > play-verbose.log 2>&1
+		playbooks/cloudflare/host-tunnel.yml -e "cf_api=$api" "$@" > play-verbose.log 2>&1
 	local rc=$?
 	leaks play-verbose.log "a -vv transcript"
 	rm -f play-verbose.log
@@ -95,38 +95,38 @@ says() {
 
 echo "== no target, a host not in the inventory, a group name, two hosts that have a tunnel"
 [ ! -e "$repo/hosts/simnew" ] || { echo "refusing: hosts/simnew exists, so simnew is not a new host" >&2; exit 1; }
-if play; then fail "ran with no -e target"; else
-	says 'Name the host: -e target=' && pass "refused without -e target, with its own message" || fail "no -e target failed, but not by its own check"
+if play; then fail "ran with no --limit"; else
+	says 'Use --limit' && pass "refused without --limit, with its own message" || fail "no --limit failed, but not by its own check"
 fi
-if play -e target=nonesuch; then fail "ran with an unknown target"; else
-	says 'Name the host: -e target=' && pass "refused an unknown target" || fail "an unknown target failed, but not by its own check"
+if play --limit nonesuch; then fail "ran with an unknown target"; else
+	says 'no hosts to target' && pass "refused an unknown target" || fail "an unknown target failed, but not by its own check"
 fi
-if play -e target=fleet; then fail "ran with a group as the target"; else
-	says 'Name the host: -e target=' && pass "refused a group as the target" || fail "a group target failed, but not by its own check"
+if play --limit fleet; then fail "ran with a group as the target"; else
+	says 'Use --limit' && pass "refused a group as the target" || fail "a group target failed, but not by its own check"
 fi
-if play -e target=zero; then fail "ran against zero, which has a tunnel"; else
+if play --limit zero; then fail "ran against zero, which has a tunnel"; else
 	says 'already has a tunnel' && pass "refused zero, which has a tracked tunnel config" || fail "zero failed, but not by the existing-tunnel check"
 fi
-if play -e target=three; then fail "ran against three, which has a tunnel"; else
+if play --limit three; then fail "ran against three, which has a tunnel"; else
 	says 'hosts/three has a cloudflared-config.yml' && pass "refused three, whose tunnel config is under leap/system/" || fail "three failed, but not by the existing-tunnel check"
 fi
 
 echo "== a bad token"
 printf 'not-the-token\n' > "$HOME/.config/cloudflare/api-token"
-if play -e target=simnew; then fail "ran with a rejected token"; else
+if play --limit simnew; then fail "ran with a rejected token"; else
 	says 'will not accept this token' && pass "stopped on a rejected token, by the token check" || fail "a rejected token failed, but not by the token check"
 fi
 [ -e "$creds" ] && fail "wrote credentials with a rejected token" || pass "no credentials after a rejected token"
 printf 'sim-token\n' > "$HOME/.config/cloudflare/api-token"
 
 echo "== --check"
-if play -e target=simnew --check; then pass "dry run exits 0"; else fail "dry run failed"; fi
+if play --limit simnew --check; then pass "dry run exits 0"; else fail "dry run failed"; fi
 [ "$(jq_state 'len(s["tunnels"])')" = 0 ] && pass "dry run created no tunnel" || fail "dry run created a tunnel"
 [ "$(jq_state 'len(s["records"])')" = 0 ] && pass "dry run wrote no DNS" || fail "dry run wrote DNS"
 [ -e "$creds" ] && fail "dry run wrote credentials" || pass "dry run wrote no credentials"
 
 echo "== the real run"
-if play_verbose -e target=simnew; then pass "real run exits 0 (a -vv transcript, searched for secrets)"; else fail "real run failed"; fi
+if play_verbose --limit simnew; then pass "real run exits 0 (a -vv transcript, searched for secrets)"; else fail "real run failed"; fi
 [ "$(jq_state 'len(s["tunnels"])')" = 1 ] && pass "one tunnel" || fail "tunnels: $(jq_state 'len(s["tunnels"])')"
 tid=$(jq_state 'next(iter(s["tunnels"]), "")')
 [ "$(jq_state 'next(iter(s["tunnels"].values()), {}).get("name")')" = simnew ] && pass "tunnel named simnew" || fail "tunnel name wrong"
@@ -143,27 +143,27 @@ fi
 sum1=$(sudo sha256sum "$creds" 2>/dev/null)
 
 echo "== a re-run, then the same with a -vv transcript"
-if play -e target=simnew; then pass "re-run exits 0"; else fail "re-run failed"; fi
+if play --limit simnew; then pass "re-run exits 0"; else fail "re-run failed"; fi
 says "simnew's tunnel is $tid" && pass "printed the tunnel id" || fail "did not print the tunnel id"
-if play_verbose -e target=simnew; then pass "a -vv re-run exits 0, searched for secrets"; else fail "a -vv re-run failed"; fi
+if play_verbose --limit simnew; then pass "a -vv re-run exits 0, searched for secrets"; else fail "a -vv re-run failed"; fi
 [ "$(jq_state 'len(s["tunnels"])')" = 1 ] && pass "re-run made no second tunnel" || fail "re-run made another tunnel"
 [ "$(jq_state 'len(s["records"])')" = 1 ] && pass "re-run made no second record" || fail "re-run made another record"
 [ "$(sudo sha256sum "$creds" 2>/dev/null)" = "$sum1" ] && pass "re-run left the credentials as they were" || fail "re-run changed the credentials"
 
 echo "== the CNAME pointed elsewhere, then a re-run"
 control '{"repoint_records": true}'
-if play -e target=simnew; then pass "re-run exits 0"; else fail "re-run failed"; fi
+if play --limit simnew; then pass "re-run exits 0"; else fail "re-run failed"; fi
 [ "$(jq_state 'next(iter(s["records"].values()))["content"]')" = "$tid.cfargotunnel.com" ] && pass "re-run pointed the CNAME back" || fail "CNAME not repaired"
 [ "$(jq_state 'len(s["records"])')" = 1 ] && pass "repaired in place, not duplicated" || fail "a second record was made"
 
 echo "== the CNAME unproxied, then a re-run"
 control '{"unproxy_records": true}'
-if play -e target=simnew; then pass "re-run exits 0"; else fail "re-run failed"; fi
+if play --limit simnew; then pass "re-run exits 0"; else fail "re-run failed"; fi
 [ "$(jq_state 'next(iter(s["records"].values()))["proxied"]')" = True ] && pass "re-run proxied the CNAME again" || fail "CNAME left unproxied"
 
 echo "== the tunnel deleted at Cloudflare, then a re-run"
 control '{"delete_tunnels": true}'
-if play -e target=simnew; then fail "ran on with credentials naming a dead tunnel"; else
+if play --limit simnew; then fail "ran on with credentials naming a dead tunnel"; else
 	says 'which this account does not have' && pass "stopped on a dead tunnel, by its check" || fail "a dead tunnel failed, but not by its check"
 fi
 [ "$(jq_state 'len(s["tunnels"])')" = 1 ] && pass "made no replacement tunnel by itself" || fail "made a replacement tunnel"
@@ -172,7 +172,7 @@ echo "== a refused write, from a clean start"
 control '{"reset": true}'
 sudo rm -f "$creds"
 control '{"refuse_writes": true}'
-if play -e target=simnew; then fail "ran on through a refused write"; else pass "stopped on a refused write"; fi
+if play --limit simnew; then fail "ran on through a refused write"; else pass "stopped on a refused write"; fi
 grep -q 'may not edit tunnels' play.log && pass "printed Cloudflare's reason" || fail "did not print Cloudflare's reason"
 [ -e "$creds" ] && fail "wrote credentials for a tunnel that was refused" || pass "no credentials after a refused write"
 
@@ -180,17 +180,17 @@ echo "== a partial failure: the tunnel made, the DNS refused, then a re-run"
 control '{"reset": true}'
 sudo rm -f "$creds"
 control '{"refuse_dns": true}'
-if play -e target=simnew; then fail "ran on through a refused DNS write"; else
+if play --limit simnew; then fail "ran on through a refused DNS write"; else
 	says 'does not point at this tunnel' && pass "stopped on a refused DNS write, by its check" || fail "a refused DNS write failed, but not by its check"
 fi
 [ "$(jq_state 'len(s["tunnels"])')" = 1 ] && sudo test -f "$creds" && pass "the tunnel and its credentials exist" || fail "the partial run did not leave a tunnel and credentials"
 control '{"refuse_dns": false}'
-if play -e target=simnew; then pass "the re-run finished the job"; else fail "the re-run after a partial failure failed"; fi
+if play --limit simnew; then pass "the re-run finished the job"; else fail "the re-run after a partial failure failed"; fi
 [ "$(jq_state 'len(s["tunnels"])')" = 1 ] && [ "$(jq_state 'len(s["records"])')" = 1 ] && pass "one tunnel, one record after finishing" || fail "the re-run duplicated something"
 
 echo "== the credentials lost after the tunnel was made, then a re-run"
 sudo rm -f "$creds"
-if play -e target=simnew; then fail "ran on with the name taken by its own lost tunnel"; else
+if play --limit simnew; then fail "ran on with the name taken by its own lost tunnel"; else
 	says 'already have a tunnel with this name' && pass "stopped on the name in use, and printed Cloudflare's reason" || fail "the name in use failed, but not by its check"
 fi
 [ "$(jq_state 'len(s["tunnels"])')" = 1 ] && pass "made no second tunnel" || fail "made a second tunnel"
@@ -199,7 +199,7 @@ echo "== a stale A record at the hostname, from a clean start"
 control '{"reset": true}'
 sudo rm -f "$creds"
 control '{"plant_a_record": "ssh-simnew.gsrpi.uk"}'
-if play -e target=simnew; then fail "ran on with an A record in the way"; else
+if play --limit simnew; then fail "ran on with an A record in the way"; else
 	says 'record with that host already exists' && pass "stopped on an A record in the way, and printed Cloudflare's reason" || fail "an A record in the way failed, but not by its check"
 fi
 

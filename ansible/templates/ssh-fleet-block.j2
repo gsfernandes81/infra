@@ -2,7 +2,7 @@
    where an em dash or a box-drawing rule becomes several characters of something else.
    The play refuses this file otherwise. A Jinja comment, so it renders to nothing. #}
 # The fleet. GENERATED: edit ansible/templates/ssh-fleet-block.j2 and re-run
-# playbooks/client-home-ssh-config.yml, not this.
+# playbooks/clients/ssh-config.yml, not this.
 #
 #   <host>                        the default path: today the same entry as <host>-cf
 #   <host>-cf                     via that box's own cloudflared tunnel
@@ -69,7 +69,7 @@ Host *-three
 # -- the default path, the tunnel, and the tailnet -----------------------------
 # <host>-cf is ssh-<host>.<dns_zone>, the ssh rule in each box's tracked
 # cloudflared-config.yml, behind an Access application that admits per-client service
-# tokens (server-create-fleet-ssh-access.yml). So the ProxyCommand is a script that loads
+# tokens (cloudflare/fleet-ssh-access.yml). So the ProxyCommand is a script that loads
 # this client's fleet token, when it has one, into the one cloudflared it runs. Without one
 # it warns and connects anyway: that works on a host not yet gated, and on a gated one the
 # warning names the fix.

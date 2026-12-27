@@ -32,6 +32,7 @@ standin_env() {
 	TZ) echo Europe/London ;;
 	SRC_ROOT) echo /home/gavin/src ;;
 	PUBLIC_BASE_URL) echo "https://$dep.sim.invalid" ;;
+	OR3_SECRETS) echo /home/gavin/.or3-dev-secrets ;;
 	*_SECRETS) echo "/home/gavin/.$dep-secrets" ;;
 	*) openssl rand -hex 16 ;;
 	esac

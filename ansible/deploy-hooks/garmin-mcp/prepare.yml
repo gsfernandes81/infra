@@ -1,11 +1,6 @@
 ---
-# garmin-mcp's host-side preparation, included by playbooks/_deploy-compose-one.yml AFTER the
-# question is answered y and BEFORE `up`, so nothing here is written for a change you
-# declined and nothing here runs under --check. Reads garmin_home, garmin_src, garmin_source,
-# garmin_url and garmin_consent_file from preflight.yml, which ran in the same pass.
-#
-# Two things: the .env values that change on purpose, and the source moved to SOURCE's sha,
-# which `up` then builds from when the tag in compose.yaml is absent.
+# After approval, update managed .env values and check out the revision pinned in SOURCE
+# before Compose builds the image.
 
 - name: Write the consent secret into .env
   # From the file on this control node, every run, so deleting that file rotates it. A

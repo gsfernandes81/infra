@@ -1,7 +1,7 @@
 #!/bin/bash
 # pass and fail always succeed, so `A && pass || fail` can never run both.
 # shellcheck disable=SC2015
-# Runs ansible/playbooks/server-create-fleet-ssh-access.yml against mock_api.py for `three`,
+# Runs ansible/playbooks/cloudflare/fleet-ssh-access.yml against mock_api.py for `three`,
 # a host whose leap/MOVED sends it to leap/system/: the refusals, a dry run, a real run to
 # the final message, a re-run, the undo, and a gate that never takes, which must be undone
 # by the play's rescue. Also `one`, and a stand-in with both directories, read without and
@@ -78,7 +78,7 @@ for _ in $(seq 1 20); do curl -fsS "http://127.0.0.1:$port/__state" >/dev/null 2
 curl -fsS "http://127.0.0.1:$port/__state" >/dev/null || { echo "the stand-in did not start" >&2; exit 1; }
 
 # The control node's side, in the temporary HOME: the API token, this client's fleet token,
-# and an ssh config whose fleet hosts run the access-ssh script, as client-home-ssh-config.yml
+# and an ssh config whose fleet hosts run the access-ssh script, as clients/ssh-config.yml
 # writes it. ssh reads its config from the passwd entry's home, not $HOME, so a shim on PATH
 # hands it this one with -F.
 export HOME="$sim_home"
@@ -118,7 +118,7 @@ cd "$repo/ansible" || exit 1
 export ANSIBLE_CONFIG="$repo/ansible/ansible.cfg"
 log="$sim_home/play.log"
 play() {
-	ansible-playbook -i inventory.fleet-sim playbooks/server-create-fleet-ssh-access.yml \
+	ansible-playbook -i inventory.fleet-sim playbooks/cloudflare/fleet-ssh-access.yml \
 		-e "cf_api=$api" -e client=sim -e "control_url=$probe/control" \
 		-e "fleet_url=$probe/{{ fleet_hostname }}" -e '{"ssh_probe": ["true"]}' \
 		-e '{"fleet_confirm": {"user_input": "yes"}}' "$@" > "$log" 2>&1

@@ -1,0 +1,70 @@
+---
+# In check mode verify the existing tree, even when called from a localhost
+# deployment loop. Real runs may advance main, only to the reviewed commit.
+- name: Fast-forward {{ host_checkout_target }} to the reviewed commit
+  when: not ansible_check_mode
+  delegate_to: "{{ host_checkout_target }}"
+  vars:
+    host_checkout_sync_dir: "{{ hostvars[host_checkout_target].infra_checkout }}"
+  block:
+    - name: Read the current branch
+      ansible.builtin.command:
+        cmd: git branch --show-current
+        chdir: "{{ host_checkout_sync_dir }}"
+      register: host_checkout_sync_branch
+      changed_when: false
+
+    - name: Read pending edits before updating
+      ansible.builtin.command:
+        argv: "{{ ['git', '--no-optional-locks', 'status', '--porcelain', '--'] + host_checkout_paths }}"
+        chdir: "{{ host_checkout_sync_dir }}"
+      register: host_checkout_sync_edits
+      changed_when: false
+
+    - name: Require main with clean deployment paths before fetching
+      ansible.builtin.assert:
+        that:
+          - host_checkout_sync_branch.stdout == 'main'
+          - host_checkout_sync_edits.stdout | length == 0
+        fail_msg: >-
+          {{ host_checkout_target }}: expected main, found {{ host_checkout_sync_branch.stdout or 'detached HEAD' }}.
+          Pending edits: {{ host_checkout_sync_edits.stdout_lines | join('; ') or 'none' }}. Checkout left in place.
+        quiet: true
+
+    - name: Fetch main without changing the working tree
+      ansible.builtin.command:
+        cmd: git fetch --quiet origin refs/heads/main
+        chdir: "{{ host_checkout_sync_dir }}"
+      changed_when: false
+
+    - name: Read the local and fetched commits
+      ansible.builtin.command:
+        cmd: git rev-parse HEAD FETCH_HEAD
+        chdir: "{{ host_checkout_sync_dir }}"
+      register: host_checkout_sync_commits
+      changed_when: false
+
+    - name: Refuse an unreviewed upstream commit
+      ansible.builtin.assert:
+        that: host_checkout_sync_commits.stdout_lines[1] == host_checkout_commit
+        fail_msg: >-
+          {{ host_checkout_target }}: origin/main is at {{ host_checkout_sync_commits.stdout_lines[1] }},
+          but the controller reviewed {{ host_checkout_commit }}. Reconcile the difference and retry.
+        quiet: true
+
+    - name: Refuse an ahead or diverged checkout
+      ansible.builtin.command:
+        argv: [git, merge-base, --is-ancestor, HEAD, "{{ host_checkout_commit }}"]
+        chdir: "{{ host_checkout_sync_dir }}"
+      changed_when: false
+      when: host_checkout_sync_commits.stdout_lines[0] != host_checkout_commit
+
+    - name: Fast-forward main without overwriting ignored files
+      ansible.builtin.command:
+        argv: [git, merge, --ff-only, --no-overwrite-ignore, "{{ host_checkout_commit }}"]
+        chdir: "{{ host_checkout_sync_dir }}"
+      when: host_checkout_sync_commits.stdout_lines[0] != host_checkout_commit
+      changed_when: true
+
+- name: Verify the checkout used for the preview or deployment
+  ansible.builtin.import_tasks: verify.yml

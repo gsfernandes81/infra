@@ -9,12 +9,19 @@ import unittest
 
 
 PLAYS = Path(__file__).resolve().parents[1] / "ansible/playbooks"
-INSTALL = "server-install-system-files.yml"
-SYNC = "server-sync-checkout.yml"
+INSTALL = "hosts/install-system-files.yml"
+SYNC = "hosts/sync.yml"
 
 
 def git(repo, *args):
     return subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+
+
+class Guide(unittest.TestCase):
+    def test_public_plays_are_linked(self):
+        guide = (PLAYS.parent / "README.md").read_text()
+        for play in PLAYS.rglob("[!_]*.yml"):
+            self.assertIn(f"](playbooks/{play.relative_to(PLAYS)})", guide, play.name)
 
 
 class Safety(unittest.TestCase):
@@ -59,7 +66,8 @@ fi
         variables = dict(control_checkout=str(self.control), ansible_become=False)
         result = subprocess.run(
             ["ansible-playbook", "-i", self.inventory, PLAYS / name, "-e", json.dumps(variables), *args],
-            cwd=self.root, env=dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_PIPELINING="1"),
+            cwd=self.root, env=dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_PIPELINING="1",
+                                    ANSIBLE_ROLES_PATH=str(PLAYS.parent / "roles")),
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
         if failure:
             self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -68,6 +76,10 @@ fi
         else:
             self.assertEqual(result.returncode, 0, result.stdout)
         return result.stdout
+
+    def test_fleet_scope(self):
+        for name in [INSTALL, SYNC, "storage/unlock.yml"]:
+            self.play("-e", "target=alpha", name=name, failure="Use --limit")
 
     def test_clean(self):
         self.play("--check")
@@ -100,8 +112,8 @@ fi
     def test_sync_before_preview(self):
         old = git(self.beta, "rev-parse", "HEAD")
         git(self.control, "commit", "--allow-empty", "-qm", "reviewed")
-        self.play("--check", failure="server-sync-checkout.yml")
-        self.play("--check", "--limit", "beta", name=SYNC, failure="server-sync-checkout.yml")
+        self.play("--check", failure="hosts/sync.yml")
+        self.play("--check", "--limit", "beta", name=SYNC, failure="hosts/sync.yml")
         self.assertEqual(git(self.beta, "rev-parse", "HEAD"), old)
         self.assertFalse((self.beta / ".git/FETCH_HEAD").exists())
         self.play("--limit", "beta", name=SYNC)
@@ -123,7 +135,7 @@ fi
 
     def test_inventory_preview(self):
         # Stop before data collection; only the controller Git checks are under test.
-        source = (PLAYS / "server-generate-fleet-inventory.yml").read_text()
+        source = (PLAYS / "hosts/inventory.yml").read_text()
         preflight, marker, _ = source.partition("    - name: Read the listening TCP sockets")
         self.assertTrue(marker)
         stub = self.root / "inventory.yml"
@@ -137,27 +149,29 @@ fi
 
     def test_limited_targets(self):
         with self.inventory.open("a") as inventory:
-            inventory.write("[leap:children]\nfleet\n[other]\ngamma ansible_connection=local\n")
+            inventory.write("[containerized:children]\nfleet\n[leap:children]\nfleet\n[other]\ngamma ansible_connection=local\n")
         # Only run always-tagged guards. No workload or secrets are needed.
-        def guard(play, target, limit, failure=None):
-            return self.play("--tags", "always", "--limit", limit, "-e", f"target={target}",
-                             "-e", "ntfy_url=stub ntfy_test=n", name=f"server-{play}.yml",
+        def guard(play, limit, failure=None, *args):
+            selection = ["--limit", limit] if limit else []
+            return self.play("--tags", "always", *selection, *args,
+                             "-e", "ntfy_url=stub ntfy_test=n", name=f"{play}.yml",
                              failure=failure)
 
-        refused = "Expected one permitted inventory hostname"
-        for play in ("setup-leap", "update-leap", "create-host-tunnel", "create-restore-key",
-                     "store-backup-ntfy-url", "start-dev-containers", "actions-runners"):
+        for play in ("hosts/setup-leap", "hosts/update-leap", "cloudflare/host-tunnel", "storage/create-restore-key",
+                     "storage/store-backup-ntfy-url", "dev/start", "containers/prune-images"):
             with self.subTest(play=play):
-                guard(play, "leap", "leap", refused)
-        guard("update-leap", "fleet", "alpha", refused)
-        guard("update-leap", "gamma", "gamma", refused)
-        guard("actions-runners", "alpha", "alpha", refused)
-        guard("setup-leap", "alpha", "alpha", "Missing hosts/alpha/leap/MOVED")
+                guard(play, "leap", "Use --limit")
+        guard("hosts/update-leap", "gamma", "Use --limit")
+        guard("hosts/update-leap", None, "Use --limit")
+        guard("hosts/update-leap", "alpha", "Use --limit", "-e", "target=beta")
+        guard("hosts/update-leap", "a*", "Use --limit")
+        guard("runners/server", "alpha", "Expected one permitted inventory hostname", "-e", "target=alpha")
+        guard("hosts/setup-leap", "alpha", "Missing hosts/alpha/leap/MOVED")
         moved = self.control / "hosts/alpha/leap/MOVED"
         moved.parent.mkdir(parents=True)
         moved.touch()
-        for play in ("setup-leap", "update-leap"):
-            self.assertIn("Require exactly one named", guard(play, "alpha", "alpha"))
+        for play in ("hosts/setup-leap", "hosts/update-leap"):
+            self.assertIn("Require exactly one named", guard(play, "alpha"))
 
 
 if __name__ == "__main__":

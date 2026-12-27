@@ -1,0 +1,84 @@
+---
+# Reconcile the proxied CNAME. Callers use cf_dns_q and cf_dns_w to distinguish an existing
+# record from a new write.
+
+- name: Read the CNAME record for {{ cf_hostname }}
+  # Filter by record type to avoid converting an unrelated A or AAAA record in place.
+  ansible.builtin.uri:
+    url: "{{ cf_api }}/zones/{{ cf_zone_id }}/dns_records?type=CNAME&name={{ cf_hostname }}"
+    headers: { Authorization: "Bearer {{ cf_token }}" }
+  register: cf_dns_q
+  delegate_to: localhost
+  check_mode: false
+  changed_when: false
+  no_log: true
+
+- name: Note whether the CNAME already points at the tunnel
+  # A matching target alone is insufficient: Access requires proxying.
+  ansible.builtin.set_fact:
+    cf_dns_ok: >-
+      {{ (cf_dns_q.json.result | length) > 0
+         and cf_dns_q.json.result[0].content == ((cf_tunnel_id | default('', true)) ~ '.cfargotunnel.com')
+         and (cf_dns_q.json.result[0].proxied | default(false) | bool) }}
+
+- name: "If correct: print that the CNAME is left as it is"
+  ansible.builtin.debug:
+    msg: "{{ cf_hostname }} already CNAMEs to this tunnel, proxied — leaving it"
+  when: cf_dns_ok
+
+- name: "If wrong or missing: check the comment fits"
+  # Cloudflare rejects comments longer than 100 characters (error 9313).
+  ansible.builtin.assert:
+    that: (cf_dns_comment | length) <= 100
+    fail_msg: >-
+      The DNS comment for {{ cf_hostname }} is {{ cf_dns_comment | length }} characters, and
+      Cloudflare takes at most 100: "{{ cf_dns_comment }}". Shorten cf_dns_comment in the
+      play that sets it. Nothing was written.
+    success_msg: The DNS comment for {{ cf_hostname }} fits.
+  delegate_to: localhost
+  when: not cf_dns_ok
+
+- name: "If wrong or missing: write the tunnel's CNAME"
+  # A stale CNAME can resolve successfully while pointing at a dead tunnel.
+  ansible.builtin.uri:
+    url: >-
+      {{ cf_api }}/zones/{{ cf_zone_id }}/dns_records{{
+         '/' ~ cf_dns_q.json.result[0].id if (cf_dns_q.json.result | length) > 0 else '' }}
+    method: "{{ 'PUT' if (cf_dns_q.json.result | length) > 0 else 'POST' }}"
+    status_code: [200, 201]
+    headers: { Authorization: "Bearer {{ cf_token }}" }
+    body_format: json
+    body:
+      type: CNAME
+      name: "{{ cf_hostname }}"
+      content: "{{ cf_tunnel_id | default(cf_unknown_id, true) }}.cfargotunnel.com"
+      proxied: true
+      comment: "{{ cf_dns_comment }}"
+  register: cf_dns_w
+  delegate_to: localhost
+  when: not cf_dns_ok
+  changed_when: cf_dns_w.json.success | default(false)
+  failed_when: false
+  no_log: true
+
+- name: "If the CNAME was refused: print why"
+  ansible.builtin.debug:
+    msg: >-
+      {{ cf_hostname }}: HTTP {{ cf_dns_w.status | default('?') }}:
+      {{ cf_dns_w.json.errors | default(cf_dns_w.msg) | default('no detail') }}
+  when:
+    - cf_dns_w is not skipped
+    - (cf_dns_w.status | default(0) not in [200, 201]) or not (cf_dns_w.json.success | default(false))
+
+- name: "If wrong or missing: check the CNAME was written"
+  ansible.builtin.assert:
+    that:
+      - cf_dns_w.status | default(0) in [200, 201]
+      - cf_dns_w.json.success | default(false)
+    fail_msg: >-
+      {{ cf_hostname }} does not point at this tunnel. {{ cf_dns_if_refused | default('The
+      tunnel and its credentials exist; a re-run picks them up and tries the record again.') }}
+      A 403 is a missing DNS : Edit; "record already exists" means an A/AAAA at that name to
+      remove first.
+    quiet: true
+  when: cf_dns_w is not skipped

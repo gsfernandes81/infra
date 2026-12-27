@@ -8,6 +8,7 @@
 # 2026-11-03: it has run on this same 1 GB board as one, and 2.1.5 to 2.1.7 can run out of
 # memory on a small box (#10913). Move it with torrents', once #10913 is fixed.
 name: syncthing-three
+x-required-mounts: [/media/backup]
 
 services:
   syncthing:
