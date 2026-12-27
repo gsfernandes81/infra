@@ -9,6 +9,8 @@ on:
       - 'dev/compose.yaml'
       - 'sim/test-ansible-safety.py'
       - 'sim/test-compose-plays.py'
+      - 'sim/test-inventory-report.py'
+      - 'sim/inventory-report/**'
       - '.github/workflows/ansible-safety.yml'
   workflow_dispatch:
 
@@ -30,3 +32,4 @@ jobs:
         working-directory: ansible
         run: ansible-playbook --syntax-check -e deployment=immich playbooks/*/[!_]*.yml
       - run: python3 sim/test-compose-plays.py -v
+      - run: python3 sim/test-inventory-report.py -v

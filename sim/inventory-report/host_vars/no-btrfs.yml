@@ -1,0 +1,29 @@
+---
+# btrfs-progs is not installed, which the report keeps distinct from "no btrfs
+# filesystem mounted".
+
+synthetic_facts:
+  distribution: "SL-Micro"
+  distribution_version: "16.1"
+  kernel: "6.12.0-160100.9-default"
+
+audit_sockets:
+  rc: 0
+  stdout: |
+    LISTEN 0      128      0.0.0.0:22   0.0.0.0:* users:(("sshd",pid=1469,fd=6))
+
+audit_containers:
+  rc: 0
+  stderr: ""
+  stdout: |
+    syncthing|syncthing/syncthing:2.0.14|running|unless-stopped|syncthing-three|host||aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+audit_volumes:
+  rc: 0
+  stdout: ""
+  stdout_lines: []
+
+audit_btrfs:
+  rc: 0
+  stdout_lines:
+    - "== no btrfs-progs"

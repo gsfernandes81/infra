@@ -1,0 +1,62 @@
+---
+# The "everything present" host: mixed container networking, listening sockets,
+# named volumes, and two btrfs filesystems that exercise ordering, path
+# stripping, id reuse across filesystems and a mounted top level.
+
+synthetic_facts:
+  distribution: "SL-Micro"
+  distribution_version: "16.1"
+  kernel: "6.12.0-160100.9-default"
+
+audit_sockets:
+  rc: 0
+  stdout: |
+    LISTEN 0      128      0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=1582,fd=6))
+    LISTEN 0      4096     0.0.0.0:2283  0.0.0.0:* users:(("docker-proxy",pid=27833,fd=8))
+    LISTEN 0      4096     *:22000        *:* users:(("syncthing",pid=9001,fd=32))
+    LISTEN 0      4096     *:8384         *:* users:(("syncthing",pid=9001,fd=22))
+
+audit_volumes:
+  rc: 0
+  stdout: |
+    immich_model-cache
+    immich_server-cache
+    syncthing-config
+  stdout_lines:
+    - immich_model-cache
+    - immich_server-cache
+    - syncthing-config
+
+audit_containers:
+  rc: 0
+  stderr: ""
+  stdout: |
+    immich_server|ghcr.io/immich-app/immich-server:v4.0.0|running|always|immich|default|0.0.0.0:2283->2283/tcp |1111111111111111111111111111111111111111111111111111111111111111
+    syncthing|syncthing/syncthing:2.1.1|running|unless-stopped|syncthing|host||2222222222222222222222222222222222222222222222222222222222222222
+    torrent|linuxserver/qbittorrent:5.1.4|running|always|torrents|container:4444444444444444444444444444444444444444444444444444444444444444||3333333333333333333333333333333333333333333333333333333333333333
+    torrents-gluetun-1|qmcgaw/gluetun:latest|running|always|torrents|bridge|0.0.0.0:8080->8080/tcp |4444444444444444444444444444444444444444444444444444444444444444
+    orphan|some/image:tag|exited|no||container:9999999999999999999999999999999999999999999999999999999999999999||5555555555555555555555555555555555555555555555555555555555555555
+    solo|some/other:tag|running|no||default||6666666666666666666666666666666666666666666666666666666666666666
+    edge|some/edge:tag|running|always|edge|service:gluetun||7777777777777777777777777777777777777777777777777777777777777777
+
+audit_btrfs:
+  rc: 0
+  stdout_lines:
+    - "== mount 259475b1-1221-909d-2c14-1bdfed4aba48 / rw,relatime,subvolid=284,subvol=/@/.snapshots/6/snapshot"
+    - "== filesystem 259475b1-1221-909d-2c14-1bdfed4aba48 /"
+    - "ID 256 gen 9 top level 5 path <FS_TREE>/@"
+    - "ID 257 gen 10 top level 5 path <FS_TREE>/@/.snapshots"
+    - "ID 258 gen 11 top level 5 path <FS_TREE>/@/.snapshots/1/snapshot"
+    - "ID 259 gen 12 top level 5 path <FS_TREE>/@/home"
+    - "ID 260 gen 13 top level 5 path <FS_TREE>/@/opt"
+    - "ID 265 gen 18 top level 5 path <FS_TREE>/@/usr/local"
+    - "ID 284 gen 24 top level 5 path <FS_TREE>/@/.snapshots/6/snapshot"
+    - "ID 285 gen 25 top level 5 path <FS_TREE>/@/.snapshots/6/snapshot/etc"
+    - "== mount 259475b1-1221-909d-2c14-1bdfed4aba48 /home rw,relatime,subvolid=259,subvol=/@/home"
+    - "== mount 259475b1-1221-909d-2c14-1bdfed4aba48 /opt rw,relatime,subvolid=260,subvol=/@/opt"
+    - "== mount 259475b1-1221-909d-2c14-1bdfed4aba48 /etc rw,relatime,subvolid=285,subvol=/@/.snapshots/6/snapshot/etc"
+    - "== mount 309b0353-9345-45aa-ab64-4a7adadebcd3 /media/backup rw,relatime,subvolid=5,subvol=/"
+    - "== filesystem 309b0353-9345-45aa-ab64-4a7adadebcd3 /media/backup"
+    - "ID 257 gen 3 top level 5 path <FS_TREE>/syncthing"
+    - "ID 260 gen 4 top level 5 path <FS_TREE>/immich/current"
+    - "ID 261 gen 5 top level 5 path <FS_TREE>/immich/current/.snapshots"
