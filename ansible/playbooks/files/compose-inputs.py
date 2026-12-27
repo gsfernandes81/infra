@@ -119,6 +119,15 @@ def inspect(dest, candidate, garmin_src, garmin_url):
             env[key] = value.strip()
     require(not {'COMPOSE_FILE', 'COMPOSE_PROJECT_NAME', 'COMPOSE_ENV_FILES', 'COMPOSE_DISABLE_ENV_FILE',
                  'COMPOSE_PROFILES'}.intersection(os.environ), 'Unexpected inherited Compose override')
+    # Compose gives inherited values precedence over the installed assignments.
+    protected = ['SRC_ROOT', 'PUBLIC_BASE_URL'] if name == 'garmin-mcp' else []
+    tunnel_key = None
+    if (candidate / 'cloudflared.yml').exists() and (name != 'dev' or env.get('COMPOSE_PROFILES')):
+        tunnel_key = 'HUB_TUNNEL_ID' if name == 'dev' else 'TUNNEL_ID'
+        protected.append(tunnel_key)
+    for key in protected:
+        require(key not in os.environ or os.environ[key] == env.get(key),
+                'Conflicting inherited Compose variable: ' + key)
     binds = {}
     if name == 'dev':
         # The workspace and its token helper both run as 1001:1001. Docker resolves
@@ -151,11 +160,10 @@ def inspect(dest, candidate, garmin_src, garmin_url):
         binds = storage_binds(name, env)
     if binds:
         check_rendered(dest, candidate, env, binds)
-    if (candidate / 'cloudflared.yml').exists() and (name != 'dev' or env.get('COMPOSE_PROFILES')):
+    if tunnel_key:
         tunnel = json.loads(private(dest / 'tunnel.json', 1001 if name == 'dev' else 65532))
-        key = 'HUB_TUNNEL_ID' if name == 'dev' else 'TUNNEL_ID'
         require(tunnel.get('TunnelSecret') and tunnel.get('AccountTag') and tunnel.get('TunnelID')
-                and tunnel['TunnelID'] == env.get(key), 'Stale or incomplete tunnel credentials')
+                and tunnel['TunnelID'] == env.get(tunnel_key), 'Stale or incomplete tunnel credentials')
     return dict(changed=sorted(changed), directories=directories, uid=uid, gid=gid, observed=observed)
 
 

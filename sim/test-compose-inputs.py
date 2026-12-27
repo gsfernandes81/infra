@@ -241,6 +241,18 @@ DB_USERNAME=sim
         (self.dest / 'compose.override.yaml').touch()
         self.inspect('Unexpected deployment files')
 
+    def test_inherited_sidecar_overrides(self):
+        for name in ('garmin-mcp', 'calibre-web', 'send2ereader', 'dev'):
+            with self.subTest(name=name):
+                self.project(name)
+                key = 'HUB_TUNNEL_ID' if name == 'dev' else 'TUNNEL_ID'
+                self.environment(f'{key}=installed-private-synthetic-sentinel\n' +
+                                 ('COMPOSE_PROFILES=tunnel\n' if name == 'dev' else ''))
+                self.inspect('Conflicting inherited Compose variable: ' + key,
+                             **{key: 'inherited-private-synthetic-sentinel'})
+                shutil.rmtree(self.candidate)
+                self.candidate.mkdir()
+
     def test_garmin(self):
         self.project('garmin-mcp')
         self.environment('GARMIN_PASSWORD=private-synthetic-sentinel\n')
@@ -248,6 +260,9 @@ DB_USERNAME=sim
         self.environment('SRC_ROOT=/other\nPUBLIC_BASE_URL=https://test.invalid\n')
         self.inspect('Stale Garmin')
         self.environment('SRC_ROOT=/home/sim/src\nPUBLIC_BASE_URL=https://test.invalid\nTUNNEL_ID=sim\n')
+        for key in ('SRC_ROOT', 'PUBLIC_BASE_URL'):
+            for value in ('', 'private-synthetic-sentinel'):
+                self.inspect('Conflicting inherited Compose variable: ' + key, **{key: value})
         self.inspect('Missing credential: tunnel.json')
         tunnel = self.dest / 'tunnel.json'
         tunnel.touch(mode=0o600)
@@ -262,7 +277,9 @@ DB_USERNAME=sim
                 with self.assertRaisesRegex(SystemExit, 'Stale or incomplete tunnel'):
                     inspect(*args)
             else:
-                self.assertEqual(inspect(*args)['changed'], ['cloudflared.yml', 'compose.yaml'])
+                with patch.dict(os.environ, SRC_ROOT='/home/sim/src', PUBLIC_BASE_URL='https://test.invalid',
+                                TUNNEL_ID='sim'):
+                    self.assertEqual(inspect(*args)['changed'], ['cloudflared.yml', 'compose.yaml'])
         self.assertIn('garmin-tokens:/data/garminconnect', (self.candidate / 'compose.yaml').read_text())
 
 
