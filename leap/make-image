@@ -79,9 +79,7 @@ out=$outdir/$(basename "$out")
 
 build_home=$(getent passwd "${SUDO_USER:-gavin}" | cut -d: -f6 || true)
 [ -n "$build_home" ] || build_home=/home/gavin
-[ -n "$authorized_keys" ] || authorized_keys=$build_home/.ssh/authorized_keys
 [ -n "$tunnel_credentials" ] || tunnel_credentials=$repo/tunnel.json
-[ -s "$authorized_keys" ] || die "no authorized_keys at $authorized_keys; pass --authorized-keys FILE"
 [ -s "$tunnel_credentials" ] || die "no tunnel credentials at $tunnel_credentials; pass --tunnel FILE"
 
 # Every tool named before the first write or download, so a missing package is a message
@@ -105,6 +103,38 @@ work=$(mktemp -d "$outdir/.make-image.XXXXXX")
 staging=$work/root
 fsimage=$work/combustion.ext4
 img=$work/image.img
+
+# There is no default key file: this WSL account's authorized_keys authorises login to
+# WSL, not necessarily to the fleet. Ask for the verified fleet file (or take an explicit
+# --authorized-keys), and prove it holds at least one public key before any password is
+# read or anything is downloaded. A tilde is expanded against the invoking user's home,
+# since the build itself runs under sudo.
+expand_home() {
+	local p=$1
+	case "$p" in
+	'~') p=$build_home ;;
+	'~/'*) p=$build_home/${p#'~/'} ;;
+	esac
+	printf '%s' "$p"
+}
+valid_authorized_keys() {
+	[ -f "$1" ] && [ -s "$1" ] && ! grep -q 'PRIVATE KEY-----' "$1" &&
+		ssh-keygen -l -f "$1" >/dev/null 2>&1
+}
+if [ -n "$authorized_keys" ]; then
+	authorized_keys=$(expand_home "$authorized_keys")
+	valid_authorized_keys "$authorized_keys" ||
+		die "--authorized-keys $authorized_keys is not an authorized_keys file containing at least one valid public key"
+else
+	while :; do
+		printf "Path to the authorized_keys file holding gavin's fleet public keys: "
+		IFS= read -r authorized_keys || die "no authorized_keys file chosen"
+		authorized_keys=$(expand_home "$authorized_keys")
+		if valid_authorized_keys "$authorized_keys"; then break; fi
+		printf 'Not an authorized_keys file with at least one valid public key: %s\n' \
+			"$authorized_keys" >&2
+	done
+fi
 
 # Record a password hash without keeping the typed text. The prompt deliberately writes
 # only its labels: neither the password nor its hash goes to the terminal or a log.
