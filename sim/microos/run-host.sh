@@ -319,7 +319,7 @@ setup_run() {
 	else
 		echo "PASS the setup play's output holds no sudo password ($label)"
 	fi
-	grep -E 'Tracked files changed|Restarted where|Reboot for|NOT REBOOTED|On no list|REFUSED by|Failed units|Error' \
+	grep -E 'Tracked files (changed|that would change)|Restarted where|Reboot for|Would ask to reboot for|NOT REBOOTED|On no list|REFUSED by|Failed units|Error' \
 		"setup-$label.log" | sed 's/^ */    | /'
 	[ "$setup_rc" = 0 ] || tail -n 40 "setup-$label.log" | sed 's/^/    ! /'
 }
@@ -452,7 +452,7 @@ setup_again() {
 	before=$(boot_id)
 	setup_run listcheck --check -e "packages_file=$PWD/setup-packages.sim"
 	[ "$setup_rc" = 0 ] && grep -q 'with a reboot into it at the end: package=strace\.' setup-listcheck.log &&
-		grep -q 'Reboot for:.*the missing packages' setup-listcheck.log &&
+		grep -q 'Would ask to reboot for:.*the missing packages' setup-listcheck.log &&
 		[ "$(boot_id)" = "$before" ] && ! root_sh 'rpm -q strace' > /dev/null &&
 		echo "PASS --check names the missing package and its reboot, and installs nothing" ||
 		echo "FAIL --check did not name strace and its reboot, or changed something (exit $setup_rc)"
