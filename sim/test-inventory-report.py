@@ -40,7 +40,7 @@ FILTERS = _load_filters()
 PUBLIC_FIELDS = ("name", "image", "state", "restart", "project", "network", "ports", "id")
 
 
-def _row(name, network="default", ports="", project="proj", restart="always", image="img"):
+def _row(name, network="default", ports="", project="proj", restart="always", image="img", id=None):
     return {
         "name": name,
         "image": image,
@@ -49,7 +49,7 @@ def _row(name, network="default", ports="", project="proj", restart="always", im
         "project": project,
         "network": network,
         "ports": ports,
-        "id": name,
+        "id": name if id is None else id,
     }
 
 
@@ -58,14 +58,14 @@ class ClassifyContainers(unittest.TestCase):
         rows = [
             _row("published", ports="0.0.0.0:2283->2283/tcp "),
             _row("hostnet", network="host"),
-            _row("torrent", network="container:gluetun"),
-            _row("gluetun", ports="0.0.0.0:8080->8080/tcp "),
+            _row("torrent", network="container:peer-abc-123"),
+            _row("gluetun", ports="0.0.0.0:8080->8080/tcp ", id="peer-abc-123"),
             _row("solo", project="", restart="no"),
         ]
         out = {c["name"]: c for c in FILTERS.classify_containers(rows)}
         self.assertEqual(out["published"]["published"], "0.0.0.0:2283->2283/tcp")
         self.assertEqual(out["hostnet"]["published"], "host net — see Listening")
-        # Shared namespace resolves the peer id to the peer's stable name.
+        # Shared namespace resolves the peer id to its stable name, not the id itself.
         self.assertEqual(out["torrent"]["published"], "net of `gluetun`")
         self.assertEqual(out["gluetun"]["published"], "0.0.0.0:8080->8080/tcp")
         self.assertEqual(out["solo"]["published"], "—")

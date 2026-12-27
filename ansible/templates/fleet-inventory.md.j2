@@ -49,9 +49,7 @@ None.
 {% else %}
 {% set containers = h.audit_containers.stdout | community.general.from_csv(
      delimiter='|', fieldnames=['name', 'image', 'state', 'restart', 'project', 'network', 'ports', 'id']) %}
-{# The Published column is resolved in a filter: host and shared networking can expose
-   services with no published ports, and the peer is shown by name, not by the id Docker
-   reports (an id changes on every recreate). See filter_plugins/fleet_inventory.py. #}
+{# The Published column is resolved in filter_plugins/fleet_inventory.py. #}
 {% set containers = containers | fleet_classify_containers %}
 | Container | Image | State | Restart | Compose project | Published |
 |---|---|---|---|---|---|

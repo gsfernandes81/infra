@@ -23,6 +23,5 @@
         dest: "{{ report_dest }}"
         mode: "0644"
       vars:
-        report_generated: "{{ report_generated }}"
         # A full run: every fleet host is asked, in inventory order.
         audited_hosts: "{{ groups['fleet'] }}"
