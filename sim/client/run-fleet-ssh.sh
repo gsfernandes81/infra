@@ -100,6 +100,22 @@ check_render() {
 			&& pass "$label: $box, with no address, has no -ts entry" \
 			|| fail "$label: $box has a -ts entry with no address recorded"
 	done
+	# four has a tunnel but no Access application yet: it must use cloudflared directly,
+	# not the fleet token wrapper, and keeps the same account and host-key alias.
+	local name proxy4 ok
+	for name in four four-cf; do
+		proxy4=$(resolved "$cfg" "$name" proxycommand)
+		ok=false
+		case "$proxy4" in
+		*'/access-ssh '*) ok=false ;;
+		*' access ssh --hostname %h') ok=true ;;
+		esac
+		[ "$(resolved "$cfg" "$name" hostname)" = ssh-four.gsrpi.uk ] && [ "$ok" = true ] &&
+			[ "$(resolved "$cfg" "$name" hostkeyalias)" = four ] &&
+			[ "$(resolved "$cfg" "$name" user)" = gavin ] &&
+			pass "$label: $name uses ungated cloudflared directly, HostKeyAlias four, User gavin" ||
+			fail "$label: $name resolves to hostname '$(resolved "$cfg" "$name" hostname)', proxycommand '$proxy4', hostkeyalias '$(resolved "$cfg" "$name" hostkeyalias)', user '$(resolved "$cfg" "$name" user)'"
+	done
 }
 
 echo "== a refused tailnet address writes nothing"

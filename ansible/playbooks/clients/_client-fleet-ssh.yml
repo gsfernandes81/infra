@@ -24,6 +24,11 @@
 
     fleet_boxes: [zero, one, two, three]
 
+    # A host with a tunnel but no Cloudflare Access application yet. It gets plain
+    # cloudflared proxies, not the fleet token wrapper; move it into fleet_boxes and the
+    # HostKeyAlias list below when its Access gate is created.
+    ungated_boxes: [four]
+
     # Set either Windows path to an empty string to opt out. Probe the home directory because
     # a new account may have no .ssh/config yet.
     windows_home: "/mnt/c/Users/gavin"
