@@ -243,10 +243,10 @@ cd ~/infra/ansible; and ansible-playbook playbooks/runners/laptop.yml -K
 
 `--check` runs preflight, reads GitHub state (read-only GETs), runs the local plan and
 prints what it would do; it makes no registrations, requests no short-lived token,
-writes no state/support files and changes nothing. On the server play the host
-checkout is checked read-only on every run and never pulled, including under
-`--check`. If `one` is behind, use the [checkout sync play](../ansible/README.md#deploy)
-with `--limit one` on the controller. Investigate local edits or divergence first.
+writes no persistent state or support files. Both plays require committed
+runner inputs on the controller. They transfer the helper and its four assets
+into a private temporary directory and remove it after use, including in
+preview. The server needs no infrastructure checkout.
 Every action uses `-e actions_runner_action=<name>`:
 
 | Action | What it does |

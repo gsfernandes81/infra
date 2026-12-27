@@ -188,18 +188,9 @@ for cmd in getent useradd usermod userdel chown mkfs.ext4 mount umount mountpoin
 done
 
 # ── inventory and control-node configuration ───────────────────────────────
-# The host play verifies its checkout against the controller; give one a clean clone seeded
-# with this commit as main, so the simulation never pulls the real checkout.
-one_checkout="$work/one-checkout"
-git init -q --bare "$work/origin.git"
-git -C "$repo" push -q "$work/origin.git" HEAD:refs/heads/main || { echo "could not seed origin" >&2; exit 1; }
-git clone -q -b main "$work/origin.git" "$one_checkout" || { echo "could not clone one checkout" >&2; exit 1; }
-one_behind="$work/one-behind"
-git clone -q -b main "$work/origin.git" "$one_behind" || { echo "could not clone behind fixture" >&2; exit 1; }
-git -C "$one_behind" reset -q --hard HEAD~1 || { echo "could not make behind fixture (need full history)" >&2; exit 1; }
 cat > "$repo/ansible/inventory.actions-sim" <<INV
 [fleet]
-one ansible_connection=local infra_checkout=$one_checkout
+one ansible_connection=local
 
 [control]
 localhost ansible_connection=local
@@ -257,11 +248,14 @@ play_machine() { # <one|g14> <playbook> <logfile> <path-extra...> <-- ansible ar
 	local log="$work/$logname"
 	local run_path="$fakebin:$PATH"
 	if [ -n "${SIM_BIN_OVERRIDE:-}" ]; then run_path="$SIM_BIN_OVERRIDE"; fi
-	env "${envs[@]}" PATH="$run_path" ansible-playbook -i inventory.actions-sim "$book" \
+	env "${envs[@]}" TMPDIR="$work" PATH="$run_path" ansible-playbook -i inventory.actions-sim "$book" \
 		"${common_args[@]}" "${extra[@]}" -e actions_runner_version=2.339.1 \
 		-e actions_runner_sha256_arm64="$arm1" -e actions_runner_sha256_x64="$x641" \
 		"$@" > "$log" 2>&1
 	local rc=$?
+	if compgen -G "$work/infra-runner-*" >/dev/null; then
+		fail "$machine left temporary runner tools behind"
+	fi
 	leaks "$log"
 	tail -n 18 "$log" | sed 's/^/    | /'
 	return $rc
@@ -520,19 +514,19 @@ if one --check; then pass "--check exits 0"; else fail "--check failed"; fi
 [ ! -e "$one_root/state.json" ] && [ ! -e "$one_libexec" ] && pass "--check wrote no state or support files" || fail "--check wrote files"
 says "$work/one-play.log" "register compute-one-101" && pass "--check reported the planned registration" || fail "--check did not report plan"
 
-echo "== server check mode does not pull a behind checkout"
-head_before=$(git -C "$one_behind" rev-parse HEAD)
-tree_before=$(cd "$one_behind" && git ls-files -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')
-if one --check -e infra_checkout="$one_behind"; then
-	fail "server check accepted a behind checkout"
-else
-	says "$work/one-play.log" "hosts/sync.yml --limit one" \
-		&& pass "refused behind checkout with guidance" || fail "behind checkout not refused by its check"
-fi
-[ "$(git -C "$one_behind" rev-parse HEAD)" = "$head_before" ] \
-	&& [ "$(cd "$one_behind" && git ls-files -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')" = "$tree_before" ] \
-	&& pass "behind checkout HEAD and contents stayed unchanged" || fail "check mode changed the checkout"
-[ "$(git -C "$one_behind" rev-parse HEAD)" != "$(git -C "$one_checkout" rev-parse HEAD)" ] && pass "behind fixture is genuinely behind the review anchor" || fail "behind fixture is not behind"
+
+echo "== both platforms refuse dirty controller inputs"
+git init -q "$work/dirty"
+mkdir -p "$work/dirty/bin"
+touch "$work/dirty/bin/actions-runner"
+for machine in one g14; do
+	if "$machine" --check -e control_checkout="$work/dirty"; then
+		fail "$machine accepted a dirty controller"
+	else
+		says "$work/$machine-play.log" '?? bin/' && pass "$machine refused uncommitted tools" ||
+			fail "$machine failed outside the controller check"
+	fi
+done
 
 echo "== failed cold self-test still accounts for its user and instance"
 if (export SIM_FAIL_BUILD=1; one -e actions_runner_action=self-test); then

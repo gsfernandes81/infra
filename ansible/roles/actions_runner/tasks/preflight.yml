@@ -20,7 +20,7 @@
       runtime_root: "{{ actions_runner_runtime_root }}"
       libexec: "{{ actions_runner_libexec }}"
       systemd_dir: "{{ actions_runner_systemd_dir }}"
-      assets_dir: "{{ actions_runner_repo_root }}/ansible/playbooks/files/actions-runner"
+      assets_dir: "{{ _runner_stage.path }}"
       runner_version: "{{ actions_runner_version }}"
       runner_sha256_arm64: "{{ actions_runner_sha256_arm64 }}"
       runner_sha256_x64: "{{ actions_runner_sha256_x64 }}"
@@ -43,7 +43,7 @@
   ansible.builtin.command:
     argv:
       - python3
-      - "{{ actions_runner_repo_root }}/bin/actions-runner"
+      - "{{ _runner_stage.path }}/actions-runner"
       - preflight
     stdin: "{{ _actions_runner_common_ctx | to_json }}"
   become: "{{ actions_runner_become }}"

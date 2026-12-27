@@ -67,7 +67,7 @@
   ansible.builtin.command:
     argv:
       - python3
-      - "{{ actions_runner_repo_root }}/bin/actions-runner"
+      - "{{ _runner_stage.path }}/actions-runner"
       - apply
     stdin: >-
       {{ _actions_runner_context | combine({'tokens': _actions_runner_apply_tokens | default({})}) | to_json }}

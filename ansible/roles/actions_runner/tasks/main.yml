@@ -1,13 +1,60 @@
 ---
-- name: Check host prerequisites and controller credentials
-  ansible.builtin.import_tasks: preflight.yml
+- name: Require committed controller runner inputs on both platforms
+  ansible.builtin.command:
+    argv: [git, --no-optional-locks, status, --porcelain, --, bin/, ansible/playbooks/files/actions-runner/]
+    chdir: "{{ control_checkout }}"
+  delegate_to: localhost
+  become: false
+  register: _runner_edits
+  changed_when: false
+  failed_when: _runner_edits.rc != 0 or _runner_edits.stdout | length > 0
+  check_mode: false
 
-- name: Compare the allowlist with GitHub and local state
-  ansible.builtin.import_tasks: plan.yml
+# Like Ansible module transfer, this private staging area also serves read-only plans.
+- name: Allocate a private runner tool directory
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: infra-runner-
+  become: "{{ actions_runner_become }}"
+  register: _runner_stage
+  check_mode: false
+  changed_when: false
 
-# Registration and removal tokens travel only on stdin under no_log.
-- name: Request any necessary tokens and apply the plan
-  ansible.builtin.import_tasks: apply.yml
-  when:
-    - not ansible_check_mode
-    - actions_runner_action != 'status'
+- name: Use only the controller's helper and four public build and service inputs
+  block:
+    - name: Transfer the runner tools
+      ansible.builtin.copy:
+        src: "{{ control_checkout }}/{{ item }}"
+        dest: "{{ _runner_stage.path }}/{{ item | basename }}"
+        mode: '0600'
+      loop:
+        - bin/actions-runner
+        - ansible/playbooks/files/actions-runner/Containerfile
+        - ansible/playbooks/files/actions-runner/entrypoint.sh
+        - ansible/playbooks/files/actions-runner/actions-runners.slice
+        - ansible/playbooks/files/actions-runner/infra-actions-runners.service
+      become: "{{ actions_runner_become }}"
+      check_mode: false
+      changed_when: false
+      diff: false
+
+    - name: Check host prerequisites and controller credentials
+      ansible.builtin.import_tasks: preflight.yml
+
+    - name: Compare the allowlist with GitHub and local state
+      ansible.builtin.import_tasks: plan.yml
+
+    # Registration and removal tokens travel only on stdin under no_log.
+    - name: Request any necessary tokens and apply the plan
+      ansible.builtin.import_tasks: apply.yml
+      when:
+        - not ansible_check_mode
+        - actions_runner_action != 'status'
+  always:
+    - name: Discard the temporary runner tools
+      ansible.builtin.file:
+        path: "{{ _runner_stage.path }}"
+        state: absent
+      become: "{{ actions_runner_become }}"
+      check_mode: false
+      changed_when: false
