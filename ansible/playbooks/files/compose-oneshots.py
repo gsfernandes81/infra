@@ -19,12 +19,7 @@
 # resets `build.ssh` on every service, which makes 5.6.1 serialise. The reset gives an image-only
 # service an empty `build` section in the read, which this script never looks at. The override
 # is written to a 0600 file in a fresh temp directory and removed afterwards; it holds service
-# names and nothing else. It is passed as the second `-f` after `compose.yaml`, the name every
-# deployment here uses.
-#
-# When both reads fail, Compose's stderr (never its stdout) goes to this script's stderr and the
-# exit is non-zero, because a `CalledProcessError` traceback shows the exit status and not the
-# reason, and the play that ran this printed no cause at all.
+# names and nothing else. Pass it after all the project files, including Immich’s override.
 #
 # A retry that succeeds prints nothing. The play's `-tt` channel merges stderr into stdout, and
 # every line of output is read as a container name, so a note on the success path became a
@@ -39,17 +34,16 @@ import sys
 import tempfile
 
 CONFIG = ["docker", "compose"]
+if sys.argv[1:]:
+    CONFIG.extend(["--project-directory", os.getcwd()])
+    for file in sys.argv[1:]:
+        CONFIG.extend(["-f", file])
 
 
 def compose(*args):
     return subprocess.run(
         CONFIG + list(args), capture_output=True, text=True, check=False,
     )
-
-
-def last_line(text):
-    lines = [l for l in text.strip().splitlines() if l.strip()]
-    return lines[-1] if lines else "no message"
 
 
 def read_config():
@@ -59,7 +53,7 @@ def read_config():
 
     listed = compose("config", "--services")
     if listed.returncode != 0:
-        sys.stderr.write(listed.stderr)
+        sys.stderr.write("Cannot list Compose services")
         sys.exit(1)
     override = "services:\n" + "".join(
         f"  {name}:\n    build:\n      ssh: !reset []\n"
@@ -71,14 +65,14 @@ def read_config():
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as f:
             f.write(override)
-        retry = compose("-f", "compose.yaml", "-f", path, "config", "--format", "json")
+        base = [] if sys.argv[1:] else ["-f", "compose.yaml"]
+        if base and os.path.isfile("compose.override.yaml"):
+            base.extend(["-f", "compose.override.yaml"])
+        retry = compose(*base, "-f", path, "config", "--format", "json")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     if retry.returncode != 0:
-        sys.stderr.write(
-            f"compose-oneshots: plain config read failed: {last_line(plain.stderr)}\n"
-            f"compose-oneshots: retry with build.ssh reset failed:\n{retry.stderr}"
-        )
+        sys.stderr.write("Cannot read Compose configuration")
         sys.exit(1)
     return json.loads(retry.stdout)
 

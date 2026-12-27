@@ -43,7 +43,7 @@ start preview will still refuse it.
 | Resume existing containers | [Start](playbooks/containers/start.yml) | Shows the selection and asks once. Preserves container IDs. Missing containers need investigation. |
 | Pause a deployment for maintenance | [Stop](playbooks/containers/stop.yml) | Shows what will stop and what stays running. Asks once. Leaves containers and volumes in place. |
 | Apply a reviewed Compose edit or image pin, or create missing containers | [Deploy](playbooks/containers/deploy.yml) | Plans Compose `up`. Can pull, build, start, create or recreate containers. Asks for each changed deployment. A stopped service may start. |
-| Provision a deployment with its own Cloudflare tunnel for the first time | [Bring up](playbooks/containers/bring-up.yml) | Runs tunnel provisioning **before** the deploy prompt. Can change DNS, Access, credentials and host `.env` even if you decline the deploy. |
+| Reconcile a tunnel and deploy with installed credentials | [Bring up](playbooks/containers/bring-up.yml) | Runs tunnel provisioning **before** the deploy prompt. Can change DNS and Access even if you decline the deploy. |
 
 Use `-e deployment=<name>` for one deployment. Its [placement](host_vars/)
 selects the host. **Omit `--limit` when naming a deployment**: discovery runs on
@@ -70,7 +70,7 @@ writes; it isn't a confirmation prompt.
   names. Check them in the deployment's `compose.yaml`. Start Immich as a unit.
 - **All deployments on one host:** replace `-e deployment=…` with `--limit one`.
   This can interrupt the dev workspace. Check for active sessions first.
-- Neither play syncs Git. Both use the existing host checkout. Start verifies
+- Both use the installed `/opt/infra/<name>/` files. Start verifies
   required mounts for Immich, Syncthing, Samba and torrents, and skips completed
   one-shots. A failure may leave part of the selection changed; preview again
   to inspect it.
@@ -81,22 +81,32 @@ writes; it isn't a confirmation prompt.
 Commit, review and push the intended changes to `main` first. To change a
 pinned image, update its reference in Git. Deploy doesn't select a newer pin.
 
-1. `--check` verifies the existing checkout at the reviewed commit without
-   fetching. If behind, [sync](playbooks/hosts/sync.yml) just that
-   host and repeat the preview. If dirty or diverged, investigate first.
-2. A real run can fast-forward Git, prepare missing prerequisites and pull
-   images **before** you answer. Declining leaves those changes in place.
-   Missing images can make the preview incomplete.
-3. On approval the play runs preparation, Compose `up`, health checks and
-   any deployment probe. A failure stops later deployments. It does not
-   roll back earlier changes. Inspect the failed step before retrying.
+1. `--check` stages only selected public inputs in private scratch space. Compose
+   reads these against the installed environment and project directory. It cannot
+   fully plan past missing images. Scratch files are removed on exit.
+2. A real run can pull missing images before confirmation. Check the file list,
+   project, planned actions and outage risk. Declining leaves the installed files
+   and containers alone. Use `-e files_only=true` for one deployment to install
+   approved public files without pulling, building or activating. Bind changes
+   can affect live processes even without `up`.
+3. Approval installs the displayed files and runs the displayed activation, if
+   any. A changed Samba or ingress file forces recreation during normal deploy:
+   a running bind can retain the old inode. Dev builds after approval, so the
+   final image may change more containers than a dry run predicts. Health and
+   deployment probes follow `up`. A failure stops subsequent deployments.
 
-On the phone or laptop, in `infra/ansible/`, if zero is behind:
-
-```fish
-ansible-playbook playbooks/hosts/sync.yml --limit zero
-ansible-playbook playbooks/containers/deploy.yml -e deployment=immich --check -K
-```
+**Before changing paths**, check active project labels against the explicit
+`name:`, overrides, absolute `/media` paths and mount state, existing named
+volumes, stopped services, and any uncommitted repairs. Preserve independent
+access, the previous controller and old definitions, and private copies of
+credentials and file metadata outside Git. Do not run competing operations.
+The play overwrites approved files individually; an interruption can leave
+mixed versions. Restore the previous files, modes, ownership and SELinux labels
+before explicitly recovering service with the matching controller and project.
+Retain data and volumes. After file-only delivery, a credential rotation or a
+partial run, use an explicit reviewed recreation to replace old bind mounts.
+Never start an intentionally stopped workload just to update its definition.
+Ionic Traces remains unassigned and excluded. See [credential delivery](../docs/service-vault.md).
 
 **Immich:** unlock and start the existing database first. After approval,
 the [preparation hook](deploy-hooks/immich/prepare.yml) saves a database dump
@@ -250,7 +260,7 @@ local credential files before retrying.
 | Play | Selection and effects |
 | --- | --- |
 | [Create host tunnel](playbooks/cloudflare/host-tunnel.yml) | `--limit <new-host> -K`. Creates tunnel credentials and DNS for a new host. Follow the printed setup steps. |
-| [Create deployment tunnel](playbooks/cloudflare/deployment-tunnel.yml) | `-e deployment=calibre-web -K`. Syncs the checkout, provisions the tunnel, DNS and any requested Access rules, and writes host credentials and `.env`. Does not run Compose. |
+| [Create deployment tunnel](playbooks/cloudflare/deployment-tunnel.yml) | `-e deployment=calibre-web -K`. Reconciles tunnel, DNS and requested Access rules. For a new sidecar see [credential delivery](../docs/service-vault.md). |
 | [Create browser login](playbooks/cloudflare/browser-login.yml) | `-e host=three -e subdomain=syncthing-three`. Configures Access and DNS for a hostname on an existing host tunnel. |
 | [Create fleet SSH access](playbooks/cloudflare/fleet-ssh-access.yml) | `-e host=one`. Manages Cloudflare Access for that host. `-e remove=true` removes access; review the play first. |
 | [Create restore key](playbooks/storage/create-restore-key.yml) | `--limit zero -K`. Requires the tailnet. Creates a missing restore key and reports public details for three. |
@@ -261,7 +271,7 @@ local credential files before retrying.
 | Play | Selection and effects |
 | --- | --- |
 | [Provision dev container](playbooks/dev/provision.yml) | Defaults to `dev`. Configures the edge and host files. Deploy `dev` separately. |
-| [Start dev workspace](playbooks/dev/start.yml) | `--limit one -K`. Runs `make up` from the host checkout. For existing containers only, use general start; for reviewed changes, deploy. |
+| [Start dev workspace](playbooks/dev/start.yml) | `--limit one -K`. Runs `make up` from `/opt/infra/dev`. For existing containers only, use general start; for reviewed changes, deploy. |
 | [Add authorised keys](playbooks/dev/add-authorized-keys.yml) | `-e client_pubkey_file=~/laptop.pub`. Appends a public key to selected dev listeners on one. |
 | [Configure client SSH](playbooks/clients/ssh-config.yml) | Run on each client. `--tags ssh` selects configuration, `--tags access` selects tokens. The full play can change local files and Cloudflare. |
 | [Set up Emacs](playbooks/clients/emacs.yml) | Run locally on Termux or Arch (`-K` on Arch). Installs packages and configures the client. |
@@ -306,8 +316,7 @@ lifecycle tasks, runner management and Cloudflare API operations. Their
 
 [Deployment hooks](deploy-hooks/) run once per deployment on the controller
 with `dep.host`, `dep.name` and `dep_dir`. Delegate host work explicitly.
-`preflight.yml` runs before the plan and may create missing prerequisites on
-real runs only. The Samba storage check also runs before a general start.
+`preflight.yml` checks prerequisites before the plan. The Samba storage check also runs before a general start.
 `prepare.yml` runs after approval, before `up`. `probe.yml`
 checks the running deployment after health checks. Keep hooks specific to the
 deployment and avoid logging interpolated Compose configuration.

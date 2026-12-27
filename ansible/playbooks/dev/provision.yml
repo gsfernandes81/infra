@@ -1,5 +1,5 @@
 ---
-# Provision the edge before writing its tunnel ID to dev/.env on one. Use -e container=or3-dev
+# Provision the edge before separate Vault delivery. Use -e container=or3-dev
 # -e via_dev=true to share the dev tunnel. Deploy dev separately, then run
 # clients/ssh-config.yml on each client to admit its service token. A new Access application
 # starts without an admission policy.

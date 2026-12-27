@@ -20,6 +20,7 @@
   ansible.builtin.uri:
     url: "https://ghcr.io/token?scope=repository:{{ s2e_repo }}:pull"
     return_content: true
+  no_log: true
   register: s2e_ghcr_token
   check_mode: false
 
@@ -30,6 +31,7 @@
     headers:
       Authorization: "Bearer {{ s2e_ghcr_token.json.token | default('') }}"
       Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json
+  no_log: true
   register: s2e_ghcr
   check_mode: false
   failed_when: false

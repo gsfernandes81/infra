@@ -66,6 +66,15 @@
   when: cf_creds_existing.content is defined
   no_log: true
 
+- name: Require a valid sidecar identity for this account
+  ansible.builtin.assert:
+    that:
+      - cf_tunnel_id is match('^[0-9A-Fa-f-]{36}$')
+      - (cf_creds_existing.content | b64decode | from_json).AccountTag == cf_account_id
+      - (cf_creds_existing.content | b64decode | from_json).TunnelSecret | length > 0
+  no_log: true
+  when: cf_sidecar | default(false) and cf_creds_existing.content is defined
+
 - name: "Existing tunnel only: read the tunnel at Cloudflare"
   # A local credentials file can outlive the tunnel it names.
   ansible.builtin.uri:
@@ -90,10 +99,24 @@
     fail_msg: >-
       {{ cf_creds_path }} on {{ inventory_hostname }} names tunnel
       {{ cf_tunnel_id }}, which this account does not have (deleted, or created on
-      another account). Move that file aside and re-run to mint a fresh one.
+      another account). Reconcile the installed credential with recovery material.
       {{ cf_dead_tunnel_hint }}
     success_msg: "tunnel {{ cf_tunnel_id }} already exists and is live"
   when: cf_tunnel_id is defined
+
+- name: Refuse a sidecar credential belonging to a different tunnel
+  ansible.builtin.assert:
+    that: cf_tunnel_q.json.result.name == ('dev' if cf_name == 'or3-dev' else cf_name)
+    fail_msg: Unexpected sidecar tunnel name. Reconcile credentials before changing DNS.
+  when: cf_sidecar | default(false) and cf_tunnel_id is defined
+
+- name: Require an explicit new sidecar request if the installed credential is absent
+  ansible.builtin.assert:
+    that: new_tunnel | default(false) is sameas true and not bringup | default(false)
+    fail_msg: >-
+      Missing installed tunnel.json. Recover through Vault first. For a genuinely new tunnel
+      use the standalone provisioning play with a boolean new_tunnel after reconciling both controllers.
+  when: cf_sidecar | default(false) and cf_tunnel_id is not defined and not ansible_check_mode
 
 - name: "New tunnel only: create a tunnel secret"
   # Cloudflare cannot return the tunnel secret later. Save it as soon as creation succeeds.
@@ -101,6 +124,29 @@
     cf_tunnel_secret: "{{ lookup('password', '/dev/null length=32 chars=ascii_letters,digits') | b64encode }}"
   when: cf_tunnel_id is not defined
   no_log: true
+
+- name: Preserve a new sidecar secret privately before contacting the provider
+  when: cf_sidecar | default(false) and cf_tunnel_id is not defined and not ansible_check_mode
+  delegate_to: localhost
+  block:
+    - name: Allocate a private recovery directory outside Git
+      ansible.builtin.tempfile:
+        path: "{{ lookup('env', 'HOME') }}/.config/infra"
+        state: directory
+        prefix: "{{ cf_name }}-"
+      register: cf_recovery
+
+    - name: Save the one-time secret before creation
+      ansible.builtin.copy:
+        dest: "{{ cf_recovery.path }}/secret"
+        content: "{{ cf_tunnel_secret }}"
+        mode: '0600'
+      no_log: true
+      diff: false
+
+    - name: Identify the recovery directory in case of interruption
+      ansible.builtin.debug:
+        msg: "Retain {{ cf_recovery.path }} privately until the tunnel is verified and encrypted."
 
 - name: "New tunnel only: create the {{ cf_name }} tunnel"
   ansible.builtin.uri:
@@ -126,7 +172,7 @@
   ansible.builtin.debug:
     msg: >-
       tunnel {{ cf_name }}: HTTP {{ cf_tunnel_new.status | default('?') }}:
-      {{ cf_tunnel_new.json.errors | default(cf_tunnel_new.msg) | default('no detail') }}
+      {{ 'provider response withheld' if cf_sidecar | default(false) else cf_tunnel_new.json.errors | default(cf_tunnel_new.msg) | default('no detail') }}
   when:
     - cf_tunnel_new is not skipped
     - (cf_tunnel_new.status | default(0) not in [200, 201]) or not (cf_tunnel_new.json.success | default(false))
@@ -139,8 +185,7 @@
     fail_msg: >-
       No tunnel was created, so nothing was written to {{ cf_creds_path }}. If the reason
       above is that the name is in use, a tunnel called {{ cf_name }} exists whose
-      credentials are no longer on {{ inventory_hostname }} — delete it in the dashboard
-      (Networks -> Tunnels) and re-run. A 403 is a missing Cloudflare Tunnel : Edit.
+      credentials are no longer on {{ inventory_hostname }} — reconcile the provider and recovery copies before retrying. A 403 is a missing Cloudflare Tunnel : Edit.
     quiet: true
   when: cf_tunnel_new is not skipped
 
@@ -149,21 +194,19 @@
     cf_tunnel_id: "{{ cf_tunnel_new.json.result.id }}"
   when: cf_tunnel_new is not skipped
 
-- name: "New tunnel only: write the credentials on {{ inventory_hostname }}"
-  # Keep credentials private but readable by the connector. The dev sidecar needs group 1001
-  # and mode 0640; other callers default to 0600.
+- name: Save the new tunnel JSON for explicit Vault capture or host installation
   ansible.builtin.copy:
     content: >-
-      {{ {'AccountTag': cf_account_id,
-          'TunnelID': cf_tunnel_id,
-          'TunnelSecret': cf_tunnel_secret} | to_json }}
-    dest: "{{ cf_creds_path }}"
+      {{ {'AccountTag': cf_account_id, 'TunnelID': cf_tunnel_id, 'TunnelSecret': cf_tunnel_secret} | to_json }}
+    dest: "{{ cf_recovery.path ~ '/tunnel.json' if cf_sidecar | default(false) else cf_creds_path }}"
     mode: "{{ cf_creds_mode | default('0600') }}"
     owner: "{{ cf_creds_owner | default(omit) }}"
     group: "{{ cf_creds_group | default(omit) }}"
-  become: "{{ cf_creds_become | default(false) }}"
+  delegate_to: "{{ 'localhost' if cf_sidecar | default(false) else inventory_hostname }}"
+  become: "{{ cf_creds_become | default(false) and not cf_sidecar | default(false) }}"
   when: cf_tunnel_new is not skipped
   no_log: true
+  diff: false
 
 - name: Write the CNAME for {{ cf_hostname }}
   ansible.builtin.import_tasks: dns.yml

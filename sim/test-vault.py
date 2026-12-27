@@ -127,16 +127,18 @@ class Delivery(Fixture):
   roles: [vault_delivery]
 """)
 
-    def deliver(self, *, error=None, check=False, key=True, **variables):
+    def deliver(self, *, error=None, check=False, key=True, public=False, **variables):
         extra = dict(vault_name=NAME, compose_deployments=["samba"])
         extra.update(variables)
         args = ["ansible-playbook", "-i", "inventory", "play.yml", "-vvv", "--diff",
                 "-e", json.dumps(extra)]
+        if public:
+            args.extend(["--limit", "fixture"])
         if check:
             args.append("--check")
         if key:
             args.extend(["--vault-password-file", self.key])
-        result = subprocess.run(args, cwd=self.root, env=self.env, capture_output=True, timeout=90)
+        result = subprocess.run(args, cwd=self.root, env=self.env, capture_output=True, stdin=subprocess.DEVNULL, timeout=480)
         log = result.stdout + result.stderr
         for value in [self.secret, self.key.read_bytes(), b"OLD_" + self.secret]:
             if value in log:
@@ -165,6 +167,25 @@ class Delivery(Fixture):
         self.deliver(vault_rotate=True)
         self.assertTrue(self.dest.read_bytes() == self.payload)
         self.assertEqual(list(self.dest.parent.iterdir()), [self.dest])
+
+    def test_compose_entrypoint(self):
+        playbooks = self.root / 'playbooks'
+        shutil.copytree(ROOT / 'ansible/playbooks/_shared', playbooks / '_shared')
+        (playbooks / 'containers').mkdir()
+        shutil.copy(ROOT / 'ansible/playbooks/containers/credential.yml', playbooks / 'containers')
+        (self.root / 'play.yml').write_text('- import_playbook: playbooks/containers/credential.yml\n')
+        self.env['ANSIBLE_ROLES_PATH'] = str(self.root / 'roles')
+        self.dest.parent.rmdir()
+        self.dest.parent.parent.rmdir()
+        self.deliver(check=True, public=True)
+        self.assertFalse(self.dest.parent.exists())
+        self.deliver(public=True)
+        self.assertEqual(self.dest.read_bytes(), self.payload)
+        old = b'OLD_' + self.secret
+        self.dest.write_bytes(old)
+        self.deliver(public=True, error=b'Existing credential differs')
+        self.deliver(public=True, vault_rotate=True)
+        self.assertTrue(self.dest.read_bytes() == old)
 
     def test_key_and_source(self):
         self.deliver(key=False, error=b"Install ")

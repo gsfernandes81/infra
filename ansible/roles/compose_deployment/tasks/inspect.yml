@@ -1,8 +1,9 @@
 ---
 - name: Read the containers of each deployment
+  no_log: true
   ansible.builtin.command:
     argv: "{{ ['docker', 'compose', 'ps', '-a', '--format', sd_format] }}"
-    chdir: "{{ hostvars[item.host].infra_checkout }}/deployments/{{ item.name }}"
+    chdir: "{{ compose_root | default('/opt/infra') }}/{{ item.name }}"
   loop: "{{ sd_run }}"
   loop_control:
     label: "{{ item.host }}/{{ item.name }}"
@@ -16,7 +17,7 @@
   # Completed one-shots must stay exited even when other services need starting.
   ansible.builtin.script:
     cmd: "{{ ansible_root }}/playbooks/files/compose-oneshots.py"
-    chdir: "{{ hostvars[item.host].infra_checkout }}/deployments/{{ item.name }}"
+    chdir: "{{ compose_root | default('/opt/infra') }}/{{ item.name }}"
     executable: /usr/bin/python3
   loop: "{{ sd_run }}"
   loop_control:
@@ -85,9 +86,10 @@
   when: sd_start
 
 - name: Read active service names without exposing interpolated configuration
+  no_log: true
   ansible.builtin.command:
     argv: [docker, compose, config, --services]
-    chdir: "{{ hostvars[item.host].infra_checkout }}/deployments/{{ item.name }}"
+    chdir: "{{ compose_root | default('/opt/infra') }}/{{ item.name }}"
   loop: "{{ sd_run }}"
   register: sd_expected
   changed_when: false

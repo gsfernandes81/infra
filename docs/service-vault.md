@@ -9,19 +9,23 @@ Review the decrypted payload privately: neither check validates service settings
 
 ## Current sources and consumers
 
-Existing plays still use host files. No deployment invokes the new role.
+Routine deploys read installed credentials. Only explicit credential operations decrypt Vault files.
 
 | Payload | Where it comes from and where it goes today |
 | --- | --- |
-| `deployments/<name>/env.vault` | Complete Compose `.env`, including paths and nonsecret settings. The host checkout supplies Compose interpolation and `env_file`; `bin/check-sources` reads `SRC_ROOT`. Operator inputs include Immich DB credentials, Samba password, ProtonVPN credentials, Calibre settings and inactive Ionic Traces tokens and DB credentials. |
-| Deployment tunnel JSON | `cloudflare/deployment-tunnel.yml` uses the Cloudflare role to create `~/.<name>-secrets/tunnel.json` and writes tunnel references in `.env` after Access checks (Calibre, Garmin, Send2ereader). Dev provisioning manages its own tunnel and settings. Sidecars bind the JSON. |
+| `deployments/<name>/env.vault` | Complete Compose `.env`, including paths and nonsecret settings. Compose reads the installed environment as root for interpolation and `env_file`. Operator inputs include Immich DB credentials, Samba password, ProtonVPN credentials, Calibre settings and inactive Ionic Traces tokens and DB credentials. |
+| Deployment tunnel JSON | Calibre, Garmin, Send2ereader and dev bind `./tunnel.json` read-only with SELinux sharing (`z`). Match `TUNNEL_ID` (dev: `HUB_TUNNEL_ID`) to the JSON. Retire the obsolete `TUNNEL_CREDENTIALS` assignment when capturing the environment. |
 | Host tunnel JSON | `cloudflare/host-tunnel.yml` uses the same role. Host cloudflared reads `/etc/cloudflared/<host>.json` on all four hosts. Both JSON formats contain `AccountTag`, `TunnelID`, `TunnelSecret`. |
 | `notifications/backup-ntfy-url.vault` | One topic URL plus newline. `storage/store-backup-ntfy-url.yml` prompts, stores it on zero and optionally sends a test. No backup-age check currently consumes it. |
 
-Garmin preflight can generate a host bearer token and controller consent file;
-prepare can overwrite consent on redeploy. Reconcile controller copies before
-conversion. Preserve the ban on Garmin login credentials in `.env`. Leap
-carry-over also reads host JSON, assigned environments and secrets directories.
+Garmin requires the SSH user's absolute `src` directory as `SRC_ROOT` and the
+public HTTPS origin as `PUBLIC_BASE_URL`. Preserve the existing bearer token
+and consent secret; reconcile older controller consent files first. For new
+credentials, generate independent random values privately on the controller
+(32 bytes for bearer, 24 for consent, lower-case hex). Keep the consent value
+available privately for the consent page. Never put Garmin login credentials in
+`.env`. The external checkout follows `SOURCE` after approval; unexpected local
+or ignored files block the build. Preserve the `garmin-mcp_garmin-tokens` volume.
 
 Keep private SSH and restore keys, node identity, LUKS material, sessions,
 runner state, token volumes, qBittorrent config and databases outside this
@@ -78,14 +82,38 @@ privilege and matching numeric owner/group, mode `0600`.
 Preview with `--check`. Existing differences require a reviewed rotation
 (`vault_rotate` boolean true), including permission changes. No backups or
 restarts. Trust only reviewed code, inventory, variables and callbacks; keep
-controller checkout and target stable during delivery. Precreate root-owned
-directories without group or other write access. Native copy stages plaintext
+controller checkout and target stable during delivery. Compose delivery can create missing deployment directories under `/opt`.
+All parents must be root-owned without group or other write access. Native copy stages plaintext
 temporarily: protect both Ansible temp areas, trust the SSH account, disable
 debug logging and retained remote files, and inspect for leftovers after
 interruption.
 
-Before wiring backup and Compose operations, verify privilege transitions,
-SELinux, bind mounts, container access, Access checks and root-only Compose
-reads. Separate routine deployments from credential generation. Live capture,
-independent access checks, service activation and rollback from owner-held
-copies require a separate migration rehearsal and approval.
+### Compose operations
+
+Use one literal host and one designated credential per invocation. Example
+preview on the phone or laptop, in `infra/ansible/`:
+
+```fish
+ansible-playbook playbooks/containers/credential.yml --limit three -K --check --vault-password-file ~/.config/infra/vault-password -e vault_name=deployments/samba/env.vault
+```
+
+Remove `--check` only after verifying the destination. A differing installed
+file stops delivery. After reconciling controller and host copies, add
+`-e '{"vault_rotate":true}'` to preview or explicitly confirm replacement.
+A live bind can see a change immediately or retain the previous inode. Review
+recreation separately. No deployment role reads a controller consent file or
+replaces credentials during `up`.
+
+For a genuinely new sidecar, first verify the account, DNS, independent access,
+absence of an existing tunnel and recovery copies. Run the standalone
+`cloudflare/deployment-tunnel.yml` or `dev/provision.yml` with the normal
+selectors, `-K` and `-e '{"new_tunnel":true}'`. The controller preserves the
+one-time secret before the API request and the resulting JSON under a fresh
+private directory in `~/.config/infra/`. If interrupted, reconcile this material
+with the provider before retrying. Encrypt and verify the JSON and full `.env`
+privately. Install the JSON through `containers/credential.yml`, rerun edge
+verification and check Access before installing the environment and deploying.
+For an existing tunnel recover its credential first. Keep dev identity files
+in their original directories; `COMPOSE_PROFILES=tunnel` enables its connector.
+The dev build uses the reviewed `.dockerignore` allowlist. Check container
+access and SELinux labels on the installed host during the migration rehearsal.

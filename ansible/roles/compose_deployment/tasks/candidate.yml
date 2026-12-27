@@ -1,0 +1,47 @@
+---
+- name: Stage only public controller inputs outside the project
+  ansible.builtin.copy:
+    src: "{{ control_checkout }}/deployments/{{ dep.name }}/{{ item }}"
+    dest: "{{ dep_temp.path }}/{{ item }}"
+    decrypt: false
+    mode: '0644'
+  loop: "{{ dep_inputs }}"
+  check_mode: false
+  changed_when: false
+  diff: false
+  become: true
+  delegate_to: "{{ dep.host }}"
+
+- ansible.builtin.import_tasks: inspect_inputs.yml
+
+- name: Refuse old dev workspace writers before asking about a build
+  ansible.builtin.command:
+    argv: [make, --no-print-directory, -C, "{{ dep_temp.path }}", check-names]
+  check_mode: false
+  changed_when: false
+  become: true
+  delegate_to: "{{ dep.host }}"
+  when: dep.name == 'dev'
+
+- name: Resolve the candidate against the installed environment and final bind paths
+  ansible.builtin.set_fact:
+    dep_delivery: "{{ dep_input_check.stdout | from_json }}"
+    dep_files: >-
+      {{ dep_inputs | select('match', '^compose.*yaml$') | map('regex_replace', '^', dep_temp.path ~ '/') | list }}
+
+- name: Plan public file delivery independently of container changes
+  ansible.builtin.set_fact:
+    dep_project: "{{ dep_temp.path if dep_dir in dep_delivery.directories else dep_dir }}"
+    dep_recreate: >-
+      {{ 'always' if recreate | default(false) | bool or dep_delivery.changed | intersect(['smb.conf', 'cloudflared.yml'])
+         else 'auto' }}
+    dep_write: "{{ (dep_delivery.changed + dep_delivery.directories) | length > 0 }}"
+  changed_when: ansible_check_mode and (dep_delivery.changed + dep_delivery.directories) | length > 0
+
+- name: Show files and possible live effects before approval
+  ansible.builtin.debug:
+    msg:
+      - "{{ dep_dir }}: directories {{ dep_delivery.directories }}, files {{ dep_delivery.changed }}"
+      - >-
+        Replacing bind inputs can affect running processes immediately. Recreate: {{ 'disabled' if dep_files_only else dep_recreate }}.
+        {{ 'Dev will build before up; a new image can recreate workspace containers.' if dep.name == 'dev' and not dep_files_only else '' }}

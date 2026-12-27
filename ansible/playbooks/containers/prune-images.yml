@@ -32,25 +32,42 @@
       ansible.builtin.set_fact:
         pi_dep_dirs: >-
           {{ compose_deployments
-             | map('regex_replace', '^', infra_checkout ~ '/deployments/') | list }}
+             | map('regex_replace', '^', (compose_root | default('/opt/infra')) ~ '/') | list }}
+
+    - name: Protect pending controller pins as well as installed definitions
+      vars:
+        base: "{{ control_checkout }}/deployments/{{ item }}/"
+        project: "{{ lookup('file', base ~ 'compose.yaml') | from_yaml }}"
+        override: "{{ lookup('file', base ~ 'compose.override.yaml') | from_yaml if item == 'immich' else {} }}"
+        active: "{{ project.services | combine(override.services | default({}), recursive=true) }}"
+        images: "{{ active | dict2items | map(attribute='value.image') | list }}"
+      ansible.builtin.set_fact:
+        pi_pending: "{{ pi_pending | default([]) + images }}"
+      failed_when: images | select('search', '[$]') | list | length > 0
+      loop: "{{ compose_deployments }}"
 
     - name: Read every image on {{ inventory_hostname }} and who uses it
       # One line per image: short id, repository, tag, size, then 1/0 for "a container was
-      # made from it" and "a tracked compose file names it". Names and sizes only; nothing
+      # made from it" and "an installed compose file names it". Names and sizes only; nothing
       # from any .env reaches the output, because `config --images` prints image references.
       ansible.builtin.shell:
         executable: /bin/sh
         cmd: |
           compose_ids=
+          protect() {
+            id=$(docker image inspect --format '{% raw %}{{.Id}}{% endraw %}' "$1" 2>/dev/null) || return 0
+            compose_ids="$compose_ids $(echo "${id#sha256:}" | cut -c1-12)"
+          }
+          for ref in {{ pi_pending | default([]) | unique | map('quote') | join(' ') }}; do protect "$ref"; done
           for d in {{ pi_dep_dirs | map('quote') | join(' ') }}; do
             [ -f "$d/compose.yaml" ] || { echo "Missing $d/compose.yaml" >&2; exit 1; }
+            if [ "${d##*/}" = immich ] && [ ! -f "$d/compose.override.yaml" ]; then
+              echo "Missing Immich override; refusing to prune" >&2; exit 1
+            fi
             refs=$(cd "$d" && docker compose config --images 2>/dev/null) || {
               echo "Cannot determine images for $d; refusing to prune" >&2; exit 1;
             }
-            for ref in $refs; do
-              id=$(docker image inspect --format '{% raw %}{{.Id}}{% endraw %}' "$ref" 2>/dev/null) || continue
-              compose_ids="$compose_ids $(echo "${id#sha256:}" | cut -c1-12)"
-            done
+            for ref in $refs; do protect "$ref"; done
           done
           docker images --no-trunc --format '{% raw %}{{.ID}} {{.Repository}} {{.Tag}} {{.Size}}{% endraw %}' |
           while read -r id repo tag size; do

@@ -95,7 +95,7 @@ class Compose(unittest.TestCase):
         self.inventory.write_text(
             "[fleet]\n[containerized]\n" + "".join(
                 f"{host} ansible_connection=local ansible_python_interpreter={sys.executable} "
-                f"infra_checkout={self.root}\n" for host in ("zero", "one")) +
+                "\n" for host in ("zero", "one")) +
             "[fleet:children]\ncontainerized\n")
         self.placements = {}
         self.place("one", "books")
@@ -103,6 +103,17 @@ class Compose(unittest.TestCase):
         for tool, body in {
             "mountpoint": 'test -e "$ROOT/mounted"',
             "docker": r'''
+if [ -e "$ROOT/prune" ]; then
+  case "$*" in
+    'compose config --images') test "$PWD" = "$ROOT/live/books"; echo installed ;;
+    'image inspect '*pending) echo sha256:aaaaaaaaaaaa ;;
+    'image inspect '*installed) echo sha256:bbbbbbbbbbbb ;;
+    'images --no-trunc '*) printf 'sha256:aaaaaaaaaaaa pending latest 5MB\nsha256:bbbbbbbbbbbb installed latest 4MB\nsha256:cccccccccccc unused latest 2MB\n' ;;
+    'ps -aq '*|'system df') : ;;
+    *) echo "$*" >> "$ROOT/writes"; exit 1 ;;
+  esac
+  exit 0
+fi
 if [ -e "$ROOT/deploy" ]; then
   case " $* " in
     *" compose version --short "*) echo 5.6.1 ;;
@@ -110,8 +121,14 @@ if [ -e "$ROOT/deploy" ]; then
     *" version "*) echo '{"Server":{"ApiVersion":"1.47"}}' ;;
     *" config --images "*) echo books ;;
     *" image inspect "*) echo present ;;
-    *" config "*) echo '{"services":{}}' ;;
+    *" config "*)
+      if [ -e "$ROOT/config-error" ]; then echo private-synthetic-sentinel >&2; exit 1; fi
+      if [ -e "$ROOT/oneshot" ]; then
+        echo '{"services":{"web":{"depends_on":{"init":{"condition":"service_completed_successfully"}}},"init":{"container_name":"books-init"}}}'
+      else echo '{"services":{}}'; fi ;;
+    *" inspect "*FinishedAt*) echo yesterday ;;
     *" up "*)
+      test ! -e "$ROOT/noop" || exit 0
       echo '{"id":"Container books-web","status":"working","text":"Recreate"}' >&2
       case "$*" in *--dry-run*) ;; *) echo up >> "$ROOT/writes" ;; esac ;;
     *" images "*) echo '[]' ;;
@@ -121,7 +138,10 @@ if [ -e "$ROOT/deploy" ]; then
       echo "{\"Name\":\"books-web\",\"ID\":\"$id\"}"
       echo '{"Name":"books-db","ID":"same"}' ;;
     *" ps "*"--no-trunc "*"{{.ID}}"*) printf 'old\nsame\n' ;;
-    *" ps "*"{{.Status}}"*) printf 'books-web Up 1 minute\nbooks-db Up 1 minute\n' ;;
+    *" ps "*"{{.Status}}"*)
+      if [ -e "$ROOT/unhealthy" ]; then echo 'books-web Up 2 minutes (unhealthy)'; exit 0; fi
+      if [ -e "$ROOT/oneshot" ]; then echo 'books-init Exited (0)'; fi
+      printf 'books-web Up 1 minute\nbooks-db Up 1 minute\n' ;;
     *) echo "unexpected $*" >&2; exit 1 ;;
   esac
   exit 0
@@ -156,7 +176,8 @@ case "$1 $2" in
       echo '{"services":{"web":{"depends_on":{"init":{"condition":"service_completed_successfully"}}},"init":{"container_name":"books-init"}}}'
     fi ;;
   "compose start"|"compose stop")
-    test "$PWD" = "$ROOT/deployments/books"
+    if [ -e "$ROOT/fail-start" ]; then echo "failed ${PWD##*/}" >> "$ROOT/writes"; exit 1; fi
+    test "$PWD" = "$ROOT/live/books"
     echo "$*" >> "$ROOT/writes"
     if [ "$2" = start ]; then touch "$ROOT/running"; else rm "$ROOT/running"; fi ;;
   "ps "*) : ;;
@@ -181,18 +202,19 @@ esac
         folder = self.root / "deployments" / name
         folder.mkdir(parents=True, exist_ok=True)
         mounts = ["/media/immich"] if name == "immich" else []
-        (folder / "compose.yaml").write_text(json.dumps({"x-required-mounts": mounts}))
+        (folder / "compose.yaml").write_text(json.dumps({"name": name, "x-required-mounts": mounts}))
+        (self.root / "live" / name).mkdir(parents=True, exist_ok=True)
         variables = self.root / "host_vars"
         variables.mkdir(exist_ok=True)
         self.placements.setdefault(host, []).append(name)
         (variables / f"{host}.yml").write_text(json.dumps({"compose_deployments": self.placements[host]}))
 
     def play(self, action, *args, failure=None, expected_write="", **options):
-        variables = dict(ansible_root=str(ANSIBLE), control_checkout=str(self.root), ansible_become=False, **options)
+        variables = dict(ansible_root=str(ANSIBLE), control_checkout=str(self.root), ansible_become=False, compose_root=str(self.root / "live"), **options)
         before = self.log.read_text()
         run = subprocess.run(
             ["ansible-playbook", "-i", self.inventory, f"playbooks/containers/{action}.yml",
-             "-e", json.dumps(variables), *args], cwd=ANSIBLE, text=True, timeout=90,
+             "-e", json.dumps(variables), *args], cwd=ANSIBLE, text=True, timeout=480,
             env=dict(os.environ, ROOT=str(self.root), PATH=f"{self.root}:{os.environ['PATH']}"),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if failure:
@@ -212,6 +234,12 @@ esac
         self.play("start", deployment="books", assume_yes=True)
         self.play("stop", deployment="books", services="web", assume_yes=True)
         self.assertEqual(self.log.read_text(), "compose start web\ncompose stop web\n")
+
+    def test_stop_after_first_failure(self):
+        self.place('one', 'later')
+        (self.root / 'fail-start').touch()
+        self.play('start', '--limit', 'one', assume_yes=True,
+                  failure='Start the selected services in books', expected_write='failed books\n')
 
     def test_selection(self):
         self.play("stop", "--limit", "containerized", failure="Use --limit")
@@ -233,12 +261,58 @@ esac
                   failure="missing, recreated", expected_write="compose start web\n")
 
     def test_deploy_reports_module_containers(self):
-        self.git("branch", "-M", "main")
-        self.git("remote", "add", "origin", str(self.root))
         (self.root / "deploy").touch()
         output = self.play("deploy", deployment="books", assume_yes=True)
         self.assertEqual(self.log.read_text(), "up\n", output)
         self.assertIn("recreated ['books-web']; unchanged ['books-db']", " ".join(output.split()))
+
+    def test_preview_decline_and_rerun(self):
+        (self.root / 'deploy').touch()
+        live = self.root / 'live/books/compose.yaml'
+        live.write_text('old')
+        for flags in [('--check', '--diff'), ()]:
+            output = self.play('deploy', *flags, deployment='books')
+            self.assertIn('Replacing bind inputs', output)
+            self.assertEqual(live.read_text(), 'old')
+            self.assertEqual(self.log.read_text(), '')
+        (self.root / 'noop').touch()
+        self.play('deploy', deployment='books', assume_yes=True)
+        self.assertEqual(live.read_bytes(), (self.root / 'deployments/books/compose.yaml').read_bytes())
+        self.assertIn('changed=0', self.play('deploy', deployment='books', assume_yes=True))
+        self.assertEqual(self.log.read_text(), '')
+
+    def test_prune_pending_and_installed(self):
+        (self.root / 'prune').touch()
+        (self.root / 'deployments/books/compose.yaml').write_text('name: books\nservices: {web: {image: pending}}\n')
+        self.play('prune-images', '--limit', 'one', '--check', failure='Missing ')
+        (self.root / 'live/books/compose.yaml').touch()
+        output = self.play('prune-images', '--limit', 'one', '--check')
+        for image in ('pending', 'installed'):
+            self.assertIn(image + ':latest', output)
+        self.assertEqual(output.count('(compose)'), 2, output)
+        self.assertIn('unused:latest', output)
+
+    def test_files_only_preserves_stopped(self):
+        (self.root / 'deploy').touch()
+        (self.root / 'live/books').rmdir()
+        output = self.play('deploy', deployment='books', files_only=True, assume_yes=True)
+        self.assertIn('files delivered', output)
+        self.assertTrue((self.root / 'live/books/compose.yaml').is_file())
+        self.assertEqual(self.log.read_text(), '')
+
+    def test_deploy_validation_and_health(self):
+        (self.root / 'deploy').touch()
+        bad = self.root / 'config-error'
+        bad.touch()
+        output = self.play('deploy', '--diff', '-v', deployment='books', assume_yes=True,
+                           failure='Cannot list Compose services')
+        self.assertNotIn('private-synthetic-sentinel', output)
+        self.assertFalse((self.root / 'live/books/compose.yaml').exists())
+        bad.unlink()
+        for flag, failure in [('unhealthy', 'Not up after the redeploy'), ('oneshot', 'did not run in this up')]:
+            (self.root / flag).touch()
+            self.play('deploy', deployment='books', assume_yes=True, failure=failure, expected_write='up\n')
+            (self.root / flag).unlink()
 
     def test_deploy_scope(self):
         self.play("deploy", deployment="books", services="web", failure="Omit --limit")

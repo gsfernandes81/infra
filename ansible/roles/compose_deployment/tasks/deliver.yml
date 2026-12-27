@@ -1,0 +1,38 @@
+---
+- ansible.builtin.import_tasks: inspect_inputs.yml
+
+- name: Refuse a changed delivery plan after approval
+  ansible.builtin.assert:
+    that: dep_delivery == dep_input_check.stdout | from_json
+    fail_msg: Deployment inputs changed during planning. Review again.
+
+- name: Create missing deployment directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: '0755'
+  loop: "{{ dep_delivery.directories }}"
+  become: true
+  delegate_to: "{{ dep.host }}"
+
+- name: Install the public files used in the approved plan
+  ansible.builtin.copy:
+    src: "{{ dep_temp.path }}/{{ item }}"
+    remote_src: true
+    dest: "{{ dep_dir }}/{{ item }}"
+    owner: "{{ dep_delivery.uid }}"
+    group: "{{ dep_delivery.gid }}"
+    mode: '0644'
+    follow: false
+  loop: "{{ dep_delivery.changed }}"
+  diff: false
+  become: true
+  delegate_to: "{{ dep.host }}"
+
+- ansible.builtin.import_tasks: inspect_inputs.yml
+  when: dep_write
+
+- name: Require the installed public inputs and metadata to match the approved files
+  ansible.builtin.assert:
+    that: (dep_input_check.stdout | from_json).changed | length == 0
+  when: dep_write

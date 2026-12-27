@@ -1,7 +1,7 @@
 ---
 # Apply a reviewed Compose change: -e deployment=<name> --check -K, then omit --check.
 # To resume existing containers use containers/start.yml. No --limit.
-# Real runs may sync Git, prepare missing files and pull images before asking to
+# Real runs stage public inputs privately and may pull images before asking to
 # create, start or recreate containers. deployment=all asks separately for each.
 # See ansible/README.md for scope, overrides and deployment hooks.
 
@@ -30,6 +30,8 @@
           - target is not defined and services is not defined and start is not defined
           - only is not defined and host is not defined
           - deployment is match('^[a-z0-9][a-z0-9-]*$')
+          - files_only | default(false) | string | lower in ['true', 'false']
+          - not (files_only | default(false) | bool and (deployment == 'all' or recreate | default(false) | bool))
           - not (deployment == 'all' and (assume_yes | default(false) | bool))
           - not (deployment == 'all' and (recreate | default(false) | bool))
         fail_msg: >-
@@ -37,7 +39,7 @@
           Use -e deployment=<name> (a directory under deployments/), or -e deployment=all
           to go through every one in turn. -e assume_yes=true skips the question and
           -e recreate=true recreates every container, each for one named deployment, and both
-          are refused with all.
+          are refused with all. files_only=true requires a single deployment without recreate.
         success_msg: "deployment {{ deployment | default('?') }}"
 
     - name: Find Compose deployments
@@ -61,24 +63,21 @@
           Check compose_deployments in host_vars. Eligible: {{ deploy_targets | map(attribute='name') | join(', ') }}.
         success_msg: "{{ deploy_run | map(attribute='name') | join(', ') }}"
 
-    - name: Check this checkout is committed and note its commit
+    - name: Require committed controller inputs
       ansible.builtin.import_role:
-        name: host_checkout
+        name: compose_deployment
         tasks_from: review
-      vars:
-        host_checkout_paths: [deployments, ansible/host_vars/]
-        host_checkout_untouched: Nothing has been touched on any host.
 
     - name: Show the scope and effects before touching hosts
       ansible.builtin.debug:
         msg:
           - "Deploy: {{ deploy_run }}"
           - >-
-            {{ 'Preview only. Missing images can prevent a complete plan.' if ansible_check_mode else
-               'Before confirmation: may advance Git, prepare missing files and pull images.' }}
+            {{ 'Only public files. No image or container operations.' if files_only | default(false) | bool else 'Preview only. Missing images can prevent a complete plan.' if ansible_check_mode else
+               'Before confirmation: may pull missing images. Approval covers file delivery and the displayed activation.' }}
           - >-
             {{ 'Confirmation disabled.' if assume_yes | default(false) | bool and not ansible_check_mode
-               else 'Compose up may start, create or recreate containers.' }}
+               else 'No activation.' if files_only | default(false) | bool else 'Compose up may start, create or recreate containers.' }}
 
     - name: Print the order, and what is left alone
       ansible.builtin.debug:
@@ -96,8 +95,8 @@
     - name: Go through the deployments one at a time
       ansible.builtin.include_tasks: _deploy-compose-one.yml
       vars:
-        dep_dir: "{{ hostvars[dep.host].infra_checkout }}/deployments/{{ dep.name }}"
-        dep_recreate: "{{ 'always' if (recreate | default(false) | bool) else 'auto' }}"
+        dep_files_only: "{{ files_only | default(false) | bool }}"
+        dep_dir: "{{ compose_root | default('/opt/infra') }}/{{ dep.name }}"
       loop: "{{ deploy_run }}"
       loop_control:
         loop_var: dep

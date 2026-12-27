@@ -41,7 +41,7 @@ placements=$(sh "$repo/leap/read-carry" deployments "$repo/ansible/host_vars/$ho
 expect_creds=0
 for dep in $placements; do
 	[ -f "$repo/deployments/$dep/compose.yaml" ] || exit 1
-	if grep -q TUNNEL_CREDENTIALS "$repo/deployments/$dep/compose.yaml"; then
+	if [ -f "$repo/deployments/$dep/edge.yml" ]; then
 		expect_creds=$((expect_creds + 1))
 	fi
 done
@@ -102,7 +102,14 @@ for dep in "${deployments[@]}" "${carried[@]}"; do
 	done > "$c/env/$dep.env"
 	printf 'SIM_STANDIN=1\n' >> "$c/env/$dep.env"
 	mkdir -p "$c/home/.$dep-secrets"
-	printf '{}\n' > "$c/home/.$dep-secrets/tunnel.json"
+	if [ -f "$repo/deployments/$dep/edge.yml" ]; then
+		# Exercise legacy carry-over before staging the synthetic credentials in /opt.
+		printf 'TUNNEL_CREDENTIALS=%s\n' "$(standin_env "$dep" TUNNEL_CREDENTIALS)" >> "$c/env/$dep.env"
+		printf '{"AccountTag":"sim","TunnelSecret":"c2lt","TunnelID":"%s"}\n' \
+			"$(standin_env "$dep" TUNNEL_ID)" > "$c/home/.$dep-secrets/tunnel.json"
+	else
+		printf '{}\n' > "$c/home/.$dep-secrets/tunnel.json"
+	fi
 	if [ "$dep" = dev ]; then
 		mkdir -p "$c/home/.or3-dev-secrets"
 		printf 'stand-in\n' > "$c/home/.or3-dev-secrets/authorized_keys"
@@ -496,14 +503,14 @@ fi
 
 # ── the deploy play plans each deployment ────────────────────────────────────
 # containers/deploy.yml, run from the runner as the control node, in --check: for each
-# of the host's deployments it pulls and checks the host's checkout, reads Compose's
+# of the host's deployments it stages controller inputs, reads Compose's
 # version, runs the preflight hook, checks .env, reads the one-shots, asks the registries
 # for every image and has Compose plan `up`. Only --check, because a real `up` needs what a
 # stand-in cannot give: each cloudflared sidecar is healthy only once its tunnel connects.
 # Needs ansible-playbook and the collections in ansible/requirements.yml; without them the
 # section says so and is skipped.
 deploy_plans() {
-	local sha guest dep rc line
+	local dep rc line
 	local inv=$repo/ansible/inventory.sim-host vars=$PWD/become.yml
 	# Removed however the stage ends: the vars file holds the sudo password, and a stale
 	# inventory in ansible/ would be read by the next local run.
@@ -513,33 +520,32 @@ deploy_plans() {
 		skip "no ansible-playbook here"
 		return 0
 	fi
-	# The box's checkout must be on exactly the commit this run tests, as the play requires
-	# of a host. It is fetched by its sha, or for a pull request by the ref GitHub tests,
-	# whose merge commit is on no branch. The preview verifies that commit without fetching.
-	sha=$(git -C "$repo" rev-parse HEAD)
-	# gavin's login shell is fish, so each step on the box goes to bash on stdin, and a
-	# failed one is printed rather than ending the run under set -e.
-	guest=$(ssh_as gavin@127.0.0.1 bash -s <<STEP 2>&1 || true
-set -e
-cd ~/infra
-git fetch -q origin '$sha' 2>/dev/null || git fetch -q origin '${GITHUB_REF:-refs/heads/main}'
-git checkout -q -B sim-under-test FETCH_HEAD
-git rev-parse HEAD
-STEP
-)
-	if [ "$(printf '%s\n' "$guest" | tail -n 1)" != "$sha" ]; then
-		skip "the box cannot be put on the commit under test, $sha:"
-		printf '%s\n' "$guest" | sed 's/^/    /'
-		return 0
-	fi
+	# Install only stand-ins under /opt. The preview must resolve controller files even
+	# when the host has no public Compose files in its deployment directory.
+	for dep in "${deployments[@]}"; do
+		printf '%s\n' "$password" | ssh_as gavin@127.0.0.1 "sudo -S -p '' sh -ec '
+			install -d -m 755 /opt/infra/$dep
+			if test -f /home/gavin/infra/deployments/$dep/.env; then
+				install -m 600 /home/gavin/infra/deployments/$dep/.env /opt/infra/$dep/.env
+			fi
+			if grep -qs ^TUNNEL_ID= /opt/infra/$dep/.env; then
+				install -m 600 -o 65532 -g 65532 /home/gavin/.$dep-secrets/tunnel.json /opt/infra/$dep/tunnel.json
+			fi'" || { echo "FAIL staging $dep inputs"; return 1; }
+	done
 	if declare -F sim_before_deploy >/dev/null; then sim_before_deploy; fi
 	# The images first, as a deploy's own pull would leave them, so the plan reaches
 	# Compose's dry run: the play stops short of it while any image is missing. A pull that
 	# fails is noted, not failed (an arm64-only image cannot be pulled on this x86 VM), and
 	# built images are left out, as the play leaves them to `up`.
 	for dep in "${deployments[@]}"; do
+		local files=(-f /tmp/sim-compose.yaml)
+		ssh_as gavin@127.0.0.1 'cat > /tmp/sim-compose.yaml' < "$repo/deployments/$dep/compose.yaml" || return 1
+		if [ -f "$repo/deployments/$dep/compose.override.yaml" ]; then
+			ssh_as gavin@127.0.0.1 'cat > /tmp/sim-override.yaml' < "$repo/deployments/$dep/compose.override.yaml" || return 1
+			files+=(-f /tmp/sim-override.yaml)
+		fi
 		if printf '%s\n' "$password" | ssh_as gavin@127.0.0.1 \
-			"sudo -S -p '' docker compose --project-directory ~/infra/deployments/$dep pull --quiet --ignore-buildable" \
+			"sudo -S -p '' docker compose --project-directory /opt/infra/$dep ${files[*]} pull --quiet --ignore-buildable" \
 			> "pull-$dep.log" 2>&1; then
 			echo "pulled $dep's images"
 		else
@@ -585,7 +591,7 @@ INV
 	for dep in "${deployments[@]}"; do
 		rc=0
 		( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
-			-i "$inv" playbooks/containers/deploy.yml -e "deployment=$dep" -e "@$vars" --check \
+			-i "$inv" playbooks/containers/deploy.yml -e dns_zone=sim.invalid -e "deployment=$dep" -e "@$vars" --check \
 			) > "deploy-$dep.log" 2>&1 || rc=$?
 		if grep -qF "$password" "deploy-$dep.log"; then
 			echo "FAIL the sudo password appeared in $dep's play output"
@@ -594,8 +600,8 @@ INV
 		tail -n 30 "deploy-$dep.log" | sed 's/^/    | /'
 		[ "$rc" = 0 ] && echo "PASS the deploy play plans $dep" || echo "FAIL the deploy play could not plan $dep"
 		# Look for the plan itself, since skipped tasks also have headings.
-		line=$(grep -m1 -oE "$dep on $host: (would change|nothing to change)[^|]*" "deploy-$dep.log" || true)
-		echo "    plan: ${line:-no plan sentence in the log}"
+		line=$(grep -m1 -oE "$dep on $host: (would change|no actions reported)[^|]*" "deploy-$dep.log" || true)
+		[ -n "$line" ] && echo "    plan: $line" || echo "FAIL missing plan for $dep"
 	done
 }
 # A stage that cannot run is a FAIL in CI, where it always should, and a SKIP elsewhere.

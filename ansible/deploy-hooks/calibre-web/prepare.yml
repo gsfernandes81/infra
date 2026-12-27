@@ -10,6 +10,8 @@
     cmd: sed -nE 's/^[[:space:]]*(export[[:space:]]+)?CALIBRE_CONFIG[[:space:]]*=[[:space:]]*(.*)$/\2/p' .env
     chdir: "{{ dep_dir }}"
   register: cw_config_raw
+  become: true
+  no_log: true
   changed_when: false
   check_mode: false
   delegate_to: "{{ dep.host }}"

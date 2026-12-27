@@ -25,8 +25,20 @@
       loop: "{{ _credential.parents }}"
       register: _parent
       failed_when: >-
-        _parent is failed or not _parent.stat.isdir | default(false)
-        or _parent.stat.uid != 0 or _parent.stat.wgrp or _parent.stat.woth
+        _parent is failed or
+        (not _parent.stat.exists and not (vault_name.startswith('deployments/') and item in _credential.parents[-2:])) or
+        (_parent.stat.exists and (not _parent.stat.isdir | default(false)
+        or _parent.stat.uid != 0 or _parent.stat.wgrp or _parent.stat.woth))
+
+    - name: Create missing Compose directories after validating the parent chain
+      ansible.builtin.file:
+        path: "{{ item.item }}"
+        state: directory
+        mode: '0755'
+      loop: "{{ _parent.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: not item.stat.exists
 
     - name: Require a missing or single-link regular file
       ansible.builtin.stat:
