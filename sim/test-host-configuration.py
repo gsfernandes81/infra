@@ -293,21 +293,34 @@ esac
         key.parent.mkdir(mode=0o700)
         key.touch(mode=0o600)
         self.play("zero", "--check", play=play, failure="Review the installed restore key pair")
-        key.with_suffix(".pub").write_text("ssh-ed25519 fixture zero restore\n")
-        (self.root / "host.pub").write_text("ssh-ed25519 fixture-host\n")
+        public = key.with_suffix(".pub")
+        public.write_text("ssh-ed25519 fixture LOCAL-COMMENT\n")
+        (self.root / "host.pub").write_text("ssh-ed25519 fixtureHost HOST-COMMENT\n")
         stub = self.root / "usr/bin/ssh-keygen"
         stub.write_text("""#!/bin/sh
 case $1 in
   -y) echo ssh-ed25519 fixture ;;
-  -lf) echo 256 fixture-fingerprint ;;
+  -lf) read -r kind blob
+       test "$kind" = ssh-ed25519 && test "$blob" != badHost || exit 1
+       echo '256 SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG no comment (ED25519)' ;;
   *) exit 1 ;;
 esac
 """)
         stub.chmod(0o755)
-        output = self.play("zero", "--check", play=play)
+        output = self.play("zero", "--check", "-vvv", play=play)
         self.assertIn("Already there, not touched", output)
-        self.assertIn("fixture-host", output)
+        self.assertIn("ssh-ed25519 fixture zero restore", output)
+        self.assertIn("fixtureHost", output)
+        self.assertNotIn("LOCAL-COMMENT", output)
+        self.assertNotIn("HOST-COMMENT", output)
         self.assertIn("changed=0", output)
+        for restore, host in [("wrongPair", "fixtureHost"), ("fixture", "badHost")]:
+            public.write_text(f"ssh-ed25519 {restore} LOCAL-COMMENT\n")
+            (self.root / "host.pub").write_text(f"ssh-ed25519 {host} HOST-COMMENT\n")
+            output = self.play("zero", "--check", "-vvv", play=play, failure="Restore key verification failed")
+            for marker in ("Send the infra agent", "Already there", "wrongPair", "fixtureHost",
+                           "badHost", "LOCAL-COMMENT", "HOST-COMMENT"):
+                self.assertNotIn(marker, output)
 
     def test_refusals(self):
         self.play("two", failure="Unexpected host identity", identity="one")
