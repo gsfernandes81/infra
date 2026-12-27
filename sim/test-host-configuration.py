@@ -25,34 +25,44 @@ class Configure(unittest.TestCase):
             (self.root / folder).mkdir(parents=True, exist_ok=True)
         # Only the fixture has a fake filesystem root, user IDs, and system binaries.
         # Never invoke real account, firewall or unit management against the controller.
-        for role in ("host_access", "host_network", "leap_system"):
-            for path in (self.controller / "roles" / role).rglob("*.yml"):
+        for folder in ("roles/host_access", "roles/host_network", "roles/leap_system", "playbooks/_shared"):
+            for path in (self.controller / folder).rglob("*.yml"):
                 text = path.read_text()
                 text = re.sub(r'(?<!\w)/(etc|usr|boot)/', str(self.root) + r'/\1/', text)
                 text = text.replace("owner: root", f'owner: "{os.getuid()}"')
                 text = text.replace("group: root", f'group: "{os.getgid()}"')
+                text = text.replace("path: /root", f"path: {self.root}/root")
+                text = text.replace("stat.uid != 0", f"stat.uid != {os.getuid()}")
+                text = text.replace("stat.gid != 0", f"stat.gid != {os.getgid()}")
                 text = re.sub(r'ansible\.(builtin\.(user|group|getent|systemd_service)|posix\.firewalld):',
                               'fixture_state:', text)
                 path.write_text(text)
         library = self.controller / "library"
         module = library / "guarded_file.py"
         text = module.read_text().replace("uid=0, gid=0", "uid=os.getuid(), gid=os.getgid()")
+        text = text.replace('root = Path("/")', f'root = Path("{self.root}")')
+        (self.root / "mountinfo").touch()
+        text = text.replace("/proc/self/mountinfo", str(self.root / "mountinfo"))
         module.write_text(re.sub(r'"/(etc|usr|root|run)', '"' + str(self.root) + r'/\1', text))
-        (library / "fixture_state.py").write_text("""#!/usr/bin/python
+        (library / "fixture_state.py").write_text(f"""#!/usr/bin/python
+from pathlib import Path
 from ansible.module_utils.basic import AnsibleModule
-m = AnsibleModule(argument_spec={k: dict(type='raw') for k in
-    'name shell database append groups gid enabled masked state service permanent immediate'.split()},
+m = AnsibleModule(argument_spec={{k: dict(type='raw') for k in
+    'name shell database append groups gid enabled masked state service permanent immediate'.split()}},
     supports_check_mode=True)
 p = m.params
 if p['service']:
     assert p['permanent'] and not p['immediate']
+    if Path('{self.repo}/no-firewall').exists():
+        m.fail_json(msg='missing firewall bindings')
 elif p['state']:
     m.fail_json(msg='unexpected service action')
-m.exit_json(changed=False, ansible_facts=dict(getent_passwd={'gavin': []}, getent_group={}))
+m.exit_json(changed=False, ansible_facts=dict(getent_passwd={{'gavin': []}}, getent_group={{}}))
 """)
         play = self.controller / "playbooks/hosts/configure.yml"
         play.write_text(re.sub(r"        \. /etc/os-release.*?      register:",
-                               "        fixture-identity\n      register:", play.read_text(), flags=re.S))
+                               "        fixture-identity\n      register:", play.read_text(), flags=re.S)
+                        .replace("ansible.posix.firewalld:", "fixture_state:"))
         self.log = self.repo / "calls"
         for cmd in ("usr/bin/cloudflared", "usr/local/bin/cloudflared", "usr/sbin/sshd",
                     "usr/sbin/visudo", "usr/bin/fish", "usr/bin/rc-update", "usr/bin/systemctl",
@@ -113,8 +123,37 @@ esac
         self.assertIn("changed=0", self.play("one"))
 
     def test_zero(self):
-        self.play("zero")
+        profile = self.root / "etc/NetworkManager/system-connections/wired.nmconnection"
+        profile.parent.mkdir(parents=True)
+        marker = "LOCAL-ONLY-DRIFT"
+        local = f"[802-1x]\npassword={marker}\n"
+        profile.write_text(local)
+        profile.chmod(0o600)
+        self.assertNotIn(marker, self.play("zero", "--check", "--diff", "-vvv"))
+        self.assertEqual(profile.read_text(), local)
+        self.assertFalse(list((self.root / "root").iterdir()))
+        self.assertNotIn(marker, self.play("zero", "--diff", "-vvv"))
         self.verify("zero")
+        backup, = (self.root / "root").glob("infra-recovery-*/wired.nmconnection")
+        self.assertEqual(backup.read_text(), local)
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(backup.parent.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(list(profile.parent.iterdir()), [profile])
+
+    def test_preflight(self):
+        (self.repo / "no-firewall").touch()
+        self.play("zero", failure="missing firewall bindings")
+        self.assertFalse((self.root / "etc/ssh").exists())
+        (self.root / "mountinfo").write_text("1 2 3 4 5 6 - selinuxfs selinuxfs rw\n")
+        module = self.controller / "library/guarded_file.py"
+        module.write_text(module.read_text().replace("module.selinux_enabled()", "False"))
+        self.play("two", failure="SELinux is active but its bindings are unavailable")
+        self.assertFalse((self.root / "etc/ssh").exists())
+        (self.root / "mountinfo").write_text("")
+        (self.root / "etc/ssh").symlink_to(self.repo)
+        self.play("two", failure="unsafe parent directory")
+        self.assertFalse((self.repo / "sshd_config.d").exists())
+        self.assertFalse((self.root / "etc/init.d").exists())
 
     def test_three(self):
         self.play("three", "--check", "--diff")
@@ -133,6 +172,9 @@ esac
         self.assertIn("changed=0", self.play("two"))
         self.assertEqual(self.log.read_text().count("rc-update -u"), 1)
         init = self.root / "etc/init.d/cloudflared"
+        init.write_text(init.read_text() + "# LOCAL-ONLY-DRIFT\n")
+        self.assertNotIn("LOCAL-ONLY-DRIFT", self.play("two", "--check", "--diff", "-vvv"))
+        init.write_bytes((REPO / "hosts/two/system/cloudflared").read_bytes())
         init.chmod(0o700)
         self.assertIn("0700", self.play("two", "--check", "--diff"))
         self.assertEqual(init.stat().st_mode & 0o777, 0o700)
@@ -180,7 +222,7 @@ esac
         module = self.controller / "library/guarded_file.py"
         text = module.read_text().replace("security.selinux", "user.fixture")
         text = text.replace("module.selinux_enabled()", "True")
-        text = text.replace("module.selinux_default_context(str(path), stat.S_IFREG)",
+        text = text.replace("module.selinux_default_context(str(path), file_type)",
                             "['system_u', 'object_r', 'fixture_t', 's0']")
         module.write_text(text)
         source = self.repo / "hosts/two/system/sshd-infra.conf"

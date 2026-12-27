@@ -1,5 +1,5 @@
 #!/usr/bin/python
-"""Replace one non-secret system file, verifying before releasing privilege."""
+"""Verify access changes before releasing privilege, or write modeless Pi firmware."""
 
 import os
 from pathlib import Path
@@ -8,6 +8,32 @@ import subprocess
 import tempfile
 
 from ansible.module_utils.basic import AnsibleModule
+
+
+def check_parents(directory):
+    # Once each ancestor is known to be root-controlled, an unprivileged
+    # caller cannot swap the next component for a link between checks.
+    root = Path("/")
+    missing = []
+    for part in directory.relative_to(root).parts:
+        if part == "..":
+            raise ValueError("unexpected parent traversal")
+        root /= part
+        try:
+            meta = root.lstat()
+        except FileNotFoundError:
+            missing.append(root)
+            continue
+        if not stat.S_ISDIR(meta.st_mode) or meta.st_uid != os.geteuid() or meta.st_mode & 0o022:
+            raise ValueError(f"unsafe parent directory: {root}")
+    return missing
+
+
+def policy_context(module, path, file_type):
+    context = module.selinux_default_context(str(path), file_type)
+    if not all(context):
+        raise ValueError(f"missing SELinux policy for {path}")
+    return ":".join(context)
 
 
 def run(*args):
@@ -74,28 +100,33 @@ def install(module):
     p = module.params
     path = Path(p["dest"])
     kind = p["validator"]
+    missing = check_parents(path.parent)
+    if check_parents(Path("/root")):
+        raise ValueError("missing recovery directory")
     modeless = kind == "firmware"
     if modeless:
         # Refuse to populate a shadow directory under an unmounted ESP.
         run("findmnt", "-n", "-M", path.parent, "-t", "vfat")
     labeled = not modeless and module.selinux_enabled()
-    if not modeless and Path("/sys/fs/selinux/enforce").exists() and not labeled:
+    # Ansible also returns False when it cannot load libselinux. Check the
+    # kernel's mount list independently, including nonstandard mountpoints.
+    if not modeless and not labeled and " - selinuxfs " in Path("/proc/self/mountinfo").read_text():
         raise ValueError("SELinux is active but its bindings are unavailable")
     old = read(path, modeless, labeled)
     attrs = {} if modeless else dict(mode=p["mode"], uid=0, gid=0)
+    directories = {}
     if labeled:
-        context = module.selinux_default_context(str(path), stat.S_IFREG)
-        if not all(context):
-            raise ValueError(f"missing SELinux policy for {path}")
-        attrs["context"] = ":".join(context)
+        attrs["context"] = policy_context(module, path, stat.S_IFREG)
+        directories = {d: policy_context(module, d, stat.S_IFDIR) for d in missing}
     new = p["content"].encode(), attrs
     result = dict(changed=old != new, dest=str(path))
     if module._diff and old != new:
-        before, meta = old or (b"", {})
+        # Local drift may contain credentials, even in a normally public file.
+        before, meta = old or (None, {})
         result["diff"] = [dict(before=meta, after=attrs)]
         if before != new[0]:
-            result["diff"].append(dict(before_header=str(path), after_header=str(path),
-                                       before=before.decode(errors="replace"), after=p["content"]))
+            result["diff"].append(dict(before={"content": "missing" if old is None else "different"},
+                                       after={"content": "controller copy"}))
 
     if kind in ("sshd", "sudoers", "openrc", "cloudflared"):
         with tempfile.NamedTemporaryFile(dir=module.tmpdir, suffix=".yml") as candidate:
@@ -116,7 +147,12 @@ def install(module):
             raise ValueError(f"backup verification failed: {backup}")
         result["backup_file"] = str(backup)
     else:
-        path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        for directory in missing:
+            mode = 0o750 if directory.name == "sudoers.d" else 0o755
+            directory.mkdir(mode=0o700)
+            if labeled:
+                os.setxattr(directory, "security.selinux", directories[directory].encode() + b"\0")
+            directory.chmod(mode)
 
     cache = False
     try:
@@ -151,7 +187,7 @@ def main():
             dest=dict(type="path", required=True),
             content=dict(type="str", required=True),
             mode=dict(type="str", required=True),
-            validator=dict(choices=["sshd", "sudoers", "openrc", "cloudflared", "firmware"]),
+            validator=dict(required=True, choices=["sshd", "sudoers", "openrc", "cloudflared", "firmware"]),
         ),
         supports_check_mode=True,
     )

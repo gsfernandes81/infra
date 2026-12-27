@@ -6,17 +6,12 @@
     quiet: true
 
 - name: Install the wired profile without reloading NetworkManager
-  guarded_file:
-    dest: "/etc/NetworkManager/system-connections/{{ wired_profile }}"
-    mode: "0600"
-    content: >-
-      {{ lookup('file', control_checkout ~ '/' ~ host_system_dir ~ '/' ~ wired_profile, rstrip=false)
-         if leap_wired_dhcp | default(false) else lookup('template', 'wired.nmconnection.j2') }}
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../_shared/_install-policy.yml"
   vars:
     wired_profile: "{{ 'wired-dhcp.nmconnection' if leap_wired_dhcp | default(false) else 'wired.nmconnection' }}"
-  register: wired_install
-
-- name: Report the recovery copy
-  ansible.builtin.debug:
-    var: wired_install.backup_file
-  when: wired_install.backup_file is defined
+    policy_dest: "/etc/NetworkManager/system-connections/{{ wired_profile }}"
+    policy_mode: "0600"
+    policy_content: >-
+      {{ lookup('file', control_checkout ~ '/' ~ host_system_dir ~ '/' ~ wired_profile, rstrip=false)
+         if leap_wired_dhcp | default(false)
+         else lookup('template', role_path ~ '/templates/wired.nmconnection.j2') }}

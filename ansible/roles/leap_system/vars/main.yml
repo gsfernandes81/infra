@@ -13,9 +13,6 @@ leap_policy:
   - src: "{{ leap_docker_dropin }}"
     dest: "/etc/systemd/system/docker.service.d/{{ 'infra-backup.conf' if leap_docker_dropin == 'docker-backup.conf' else 'infra-mounts.conf' }}"
 argon_files:
-  - src: extraconfig.txt
-    dest: /boot/efi/extraconfig.txt
-    validator: firmware
   - src: i2c-dev.conf
     dest: /etc/modules-load.d/i2c-dev.conf
   - src: argon-fan

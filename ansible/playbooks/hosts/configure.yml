@@ -35,6 +35,17 @@
         fail_msg: "Unexpected host identity for {{ inventory_hostname }}: {{ host_identity.stdout_lines }}"
         quiet: true
 
+    - name: Check the firewalld Python bindings and permanent policy before any writes
+      ansible.posix.firewalld:
+        service: "{{ item }}"
+        state: enabled
+        permanent: true
+        immediate: false
+      loop: "{{ leap_firewalld_services | default([]) }}"
+      when: "'leap' in group_names"
+      check_mode: true
+      changed_when: false
+
   roles:
     - host_access
     - role: host_network

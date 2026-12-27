@@ -140,13 +140,19 @@ and checked against those copies in simulation. The play never starts or
 restarts services. Sudo policy, group membership and other files can affect
 new sessions immediately.
 
-For system files managed by `guarded_file`, the recovery unit is one file.
-The module keeps a verified copy of an existing file in a private
-`/root/infra-recovery-*` directory and reports its path. A post-install
-failure restores the old bytes, owner, mode and SELinux context or removes
-a newly created file. Earlier changes remain in place. On interruption or
-failed rollback, verify the affected files and metadata from independent
-access before resuming. FAT firmware files use mount permissions.
+The play checks firewalld's Python API before writing on hosts with firewall
+exceptions. Ordinary policy and network files use `copy`, with a private
+`/root/infra-recovery-*` copy before content, owner or mode changes. Keep
+recovery copies private: even a wired profile may contain local credentials.
+File content diffs are suppressed for this reason.
+
+`guarded_file` handles SSH, sudoers, tunnel configuration, OpenRC scripts
+and FAT firmware. It validates access files before replacement and in place,
+and verifies recovery without relying on another sudo invocation. FAT uses
+mount permissions. On a post-install failure it restores the prior file and
+metadata or removes a newly created file. Earlier changes remain in place.
+Ordinary `copy` changes and interrupted runs require manual recovery. Verify
+affected files and metadata from independent access before resuming.
 
 ### Access, provisioning and backup
 
