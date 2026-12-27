@@ -326,6 +326,7 @@ local credential files before retrying.
 | Play | Selection and effects |
 | --- | --- |
 | [Create host tunnel](playbooks/cloudflare/host-tunnel.yml) | `--limit <new-host> -K`. Only for a first tunnel. Creation needs boolean `new_tunnel=true`. Retains recovery material privately on the controller and creates DNS. See [capture and recovery](../docs/service-vault.md#host-tunnels-and-backup-notifications). |
+| [Create host tunnel locally](playbooks/cloudflare/host-tunnel-local.yml) | `-e new_host=<host>`. Creates a new host's tunnel, ignored `tunnel.json` in the repository root, and DNS from the control node before the host exists. Use for a host first reached from a prebuilt image. |
 | [Install host tunnel credential](playbooks/cloudflare/host-credential.yml) | `--limit <host> -K` with the Vault password file. Validates the tunnel ID and installs the designated host JSON without activation. |
 | [Create deployment tunnel](playbooks/cloudflare/deployment-tunnel.yml) | `-e deployment=calibre-web -K`. Reconciles tunnel, DNS and requested Access rules. For a new sidecar see [credential delivery](../docs/service-vault.md). |
 | [Create browser login](playbooks/cloudflare/browser-login.yml) | `-e host=three -e subdomain=syncthing-three`. Configures Access and DNS for a hostname on an existing host tunnel. |
