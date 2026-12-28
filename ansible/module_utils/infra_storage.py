@@ -90,6 +90,19 @@ def activation_option(option):
     return option.partition("=")[0].lower().replace("_", "-").startswith(ACTIVATION)
 
 
+def decoded_option_value(key, value, error):
+    def decode(match):
+        escape = match[1]
+        require(len(escape) == 3, error)
+        hex_escape = escape.startswith("x")
+        code = int(escape[1:], 16) if hex_escape else int(escape, 8)
+        require(code <= 255 and chr(code) not in '\0\n\r",=\\', error)
+        require(key != "x-systemd.after" or hex_escape, error)
+        return chr(code)
+
+    return OPTION_ESCAPE.sub(decode, value).strip('"')
+
+
 def parse_options(where, text):
     # libmount unescapes native fields before interpreting options. Require
     # literal keys and delimiters, keeping systemd's own unit escapes intact.
@@ -104,12 +117,11 @@ def parse_options(where, text):
         if value is not None:
             require(key not in flags, error)
             require(not value.endswith("\\"), error)
-            for escape in OPTION_ESCAPE.findall(value):
-                require(len(escape) == 3, error)
-                hex_escape = escape.startswith("x")
-                code = int(escape[1:], 16) if hex_escape else int(escape, 8)
-                require(code <= 255 and chr(code) not in '\0\n\r",=\\', error)
-                require(key != "x-systemd.after" or hex_escape, error)
+            # systemd also recognizes comment=systemd.automount before '='
+            # and after embedded commas. Decode only for this policy check.
+            decoded = decoded_option_value(key, value, error)
+            if re.search(r'(?:^|,)comment=systemd\.automount(?:=|,|$)', key + "=" + decoded):
+                result.append("x-systemd.automount")
             if value.startswith('"'):
                 # A consumer splitting on literal commas must not see extra flags.
                 require(key != "x-systemd.after", error)

@@ -163,6 +163,28 @@ class Tables(unittest.TestCase):
             storage.validate(MAPPER.replace("noauto", "noauto,x-systemd.required-by=multi-user.target"),
                              MOUNT, set(), {})
 
+    def test_legacy_automount(self):
+        alias = "comment=systemd.automount"
+        for host, targets in (("three", ["/media/backup"]), ("zero", ["/media/immich", "/media/syncthing", "/mnt"])):
+            block, crypt = native(host)
+            rows = block.splitlines(keepends=True)
+            known = {row.split()[0][5:] for row in rows if row.startswith("UUID=")}
+            storage.validate(crypt, block, known, {})
+            for target in targets:
+                row = next(line for line in rows if line.split()[1] == target)
+                for option in (alias, alias + ",ro", alias + "=yes", alias + "=", 'comment="systemd.automount"',
+                               r"comment=systemd.\141utomount", r"comment=\x73ystemd.automount",
+                               'context="a,comment=systemd.automount,b"', r"comment=a\054comment=systemd.automount",
+                               "x-systemd.automount"):
+                    changed = block.replace(row, row.replace(" 0 0", f",{option} 0 0"))
+                    with self.subTest(host=host, target=target, option=option), self.assertRaisesRegex(
+                            ValueError, "encryption requires|ambiguous option"):
+                        storage.validate(crypt, changed, known, {})
+                for option in ("comment=systemd.automounter", "comment=other", r"comment=my\040disk"):
+                    changed = block.replace(row, row.replace("nofail,", f"nofail,{option},"))
+                    storage.validate(crypt, changed, known, {})
+        storage.validate("", f"/dev/local /data ext4 noauto,{alias}\n", set(), {})
+
     def test_array_activation(self):
         block, crypt = native("zero")
         rows = block.splitlines(keepends=True)
