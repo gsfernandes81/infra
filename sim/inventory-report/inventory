@@ -1,0 +1,24 @@
+# Synthetic inventory for sim/test-inventory-report.py. The host names are the
+# scenario each one exercises; the report template reads the fleet and
+# containerized groups, so the shape here mirrors ansible/inventory without any
+# fleet addresses, secrets or real hosts.
+[all:vars]
+ansible_connection=local
+
+[fleet]
+full
+empty
+failed
+partial-btrfs
+no-btrfs
+unreachable
+bare
+
+# `bare` is deliberately absent: it runs no containers, like `two`.
+[containerized]
+full
+empty
+failed
+partial-btrfs
+no-btrfs
+unreachable

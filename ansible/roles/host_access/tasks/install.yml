@@ -1,0 +1,18 @@
+---
+- name: Install and verify {{ item.dest }}
+  guarded_file:
+    dest: "{{ item.dest }}"
+    content: "{{ lookup('file', control_checkout ~ '/' ~ host_system_dir ~ '/' ~ item.src, rstrip=false) }}"
+    mode: "{{ item.mode | default('0644') }}"
+    validator: "{{ item.validator }}"
+  register: access_install
+
+- name: Report the OpenRC cache rebuild
+  ansible.builtin.debug:
+    msg: OpenRC dependency cache rebuilt.
+  when: access_install.cache_rebuilt | default(false)
+
+- name: Report the recovery copy
+  ansible.builtin.debug:
+    var: access_install.backup_file
+  when: access_install.backup_file is defined

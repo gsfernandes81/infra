@@ -1,0 +1,98 @@
+---
+- name: Install Pi firmware settings on the mounted FAT partition
+  guarded_file:
+    dest: /boot/efi/extraconfig.txt
+    mode: "0644"
+    content: "{{ lookup('file', control_checkout ~ '/' ~ host_system_dir ~ '/extraconfig.txt', rstrip=false) }}"
+    validator: firmware
+  register: firmware_install
+  when: leap_argon_fan | default(false)
+
+- name: Report the firmware recovery copy
+  ansible.builtin.debug:
+    var: firmware_install.backup_file
+  when: firmware_install.backup_file is defined
+
+- name: Install Leap policy, service definitions and hardware configuration
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../_shared/_install-policy.yml"
+  vars:
+    policy_content: "{{ lookup('file', control_checkout ~ '/' ~ host_system_dir ~ '/' ~ item.src, rstrip=false) }}"
+    policy_dest: "{{ item.dest }}"
+    policy_mode: "{{ item.mode | default('0644') }}"
+  loop: "{{ leap_policy + (leap_docker_files if leap_docker_dropin is defined else []) + (argon_files if leap_argon_fan | default(false) else []) }}"
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Install the update recipes
+  ansible.builtin.copy:
+    src: "{{ control_checkout }}/leap/motd"
+    dest: /etc/motd.d/50-infra-updates
+    owner: root
+    group: root
+    mode: "0644"
+    setype: _default
+  diff: false
+
+- name: Require existing members and matching group IDs
+  ansible.builtin.assert:
+    that:
+      - item.members | difference(ansible_facts.getent_passwd.keys() | list) | length == 0
+      - >-
+        item.name not in ansible_facts.getent_group or
+        ansible_facts.getent_group[item.name][1] == item.gid | string
+    quiet: true
+  loop: "{{ leap_groups | default([]) }}"
+
+- name: Ensure the operator exists before changing the login shell
+  ansible.builtin.assert:
+    that: "'gavin' in ansible_facts.getent_passwd"
+    quiet: true
+
+- name: Require an executable login shell
+  ansible.builtin.command: test -x /usr/bin/fish
+  changed_when: false
+  check_mode: false
+
+- name: Keep fish as the operator's shell
+  ansible.builtin.user:
+    name: gavin
+    shell: /usr/bin/fish
+
+- name: Ensure deployment groups exist
+  ansible.builtin.group:
+    name: "{{ item.name }}"
+    gid: "{{ item.gid }}"
+  loop: "{{ leap_groups | default([]) }}"
+
+- name: Add deployment group members without replacing other memberships
+  ansible.builtin.user:
+    name: "{{ item.1 }}"
+    groups: "{{ item.0.name }}"
+    append: true
+  loop: "{{ leap_groups | default([]) | subelements('members') }}"
+
+- name: Enable boot units without starting them
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+  loop: "{{ leap_units_enabled + (['argon-fan.service'] if leap_argon_fan | default(false) else []) }}"
+
+- name: Mask unwanted boot units
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    masked: true
+  loop: "{{ leap_units_masked }}"
+
+- name: Preserve rescue access
+  ansible.builtin.command:
+    cmd: systemctl add-wants rescue.target {{ item }}
+    creates: /etc/systemd/system/rescue.target.wants/{{ item }}
+  loop: "{{ leap_rescue_wants }}"
+
+- name: Allow declared services in permanent firewall policy
+  ansible.posix.firewalld:
+    service: "{{ item }}"
+    state: enabled
+    permanent: true
+    immediate: false
+  loop: "{{ leap_firewalld_services | default([]) }}"

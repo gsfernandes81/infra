@@ -1,0 +1,28 @@
+---
+# Every read command failed: the report must say UNREADABLE, never None.
+
+synthetic_facts:
+  distribution: "Alpine"
+  distribution_version: "3.24.4"
+  kernel: "6.18.60-0-rpi"
+
+audit_sockets:
+  rc: 1
+  stdout: ""
+  stderr: "ss: command not found"
+
+audit_containers:
+  rc: 1
+  stdout: ""
+  stderr: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock"
+
+audit_volumes:
+  rc: 1
+  stdout: ""
+  stdout_lines: []
+  stderr: "Cannot connect to the Docker daemon"
+
+audit_btrfs:
+  rc: 1
+  stdout_lines: []
+  stderr: "btrfs: command not found"

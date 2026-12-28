@@ -1,0 +1,26 @@
+---
+- name: Validate all power targets before acting on any host
+  hosts: "{{ 'all' if ansible_limit is defined else 'localhost' }}"
+  gather_facts: false
+  strategy: linear
+  any_errors_fatal: true
+  tags: [always]
+  tasks:
+    - name: Require a complete list of literal fleet hostnames
+      ansible.builtin.assert:
+        that:
+          - ansible_limit | default('') is match('^[a-z0-9-]+(,[a-z0-9-]+)*$')
+          - ansible_limit.split(',') | sort == ansible_play_hosts_all | sort
+          - ansible_play_hosts_all | difference(groups.fleet | default([])) | length == 0
+          - target is not defined and host is not defined
+          - deployment is not defined and services is not defined and only is not defined
+        fail_msg: Use --limit with comma-separated fleet hostnames and no other selectors.
+        quiet: true
+      register: power_selection
+
+    - name: Verify the machine, platform and privilege on each target
+      ansible.builtin.import_tasks: _identity.yml
+      become: true
+
+    - ansible.builtin.import_tasks: _storage-ready.yml
+      when: "'leap' in group_names"

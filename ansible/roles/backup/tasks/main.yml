@@ -1,0 +1,5 @@
+---
+# Ansible can expand loops before evaluating a role's condition.
+- name: Configure the selected backup endpoint
+  ansible.builtin.include_tasks: configure.yml
+  when: backup_side is defined

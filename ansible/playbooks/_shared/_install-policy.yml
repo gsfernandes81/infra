@@ -1,0 +1,57 @@
+---
+- name: Inspect {{ policy_dest }} without reading its contents into the controller
+  ansible.builtin.stat:
+    path: "{{ policy_dest }}"
+    get_mime: false
+    get_attributes: false
+  register: policy_old
+
+- name: Require an ordinary file or an absent destination
+  ansible.builtin.assert:
+    that: >-
+      not policy_old.stat.exists or
+      (policy_old.stat.isreg and policy_old.stat.nlink == 1 and policy_old.stat.checksum is defined)
+    fail_msg: "Unexpected file type, link or unreadable file at {{ policy_dest }}"
+    quiet: true
+
+# copy's backup option puts a sibling beside the live file. Keep even
+# unexpected local contents private and outside service configuration trees.
+- name: Save the prior file before changing its contents or permissions
+  when:
+    - not ansible_check_mode
+    - policy_old.stat.exists
+    - >-
+      policy_old.stat.checksum != policy_content | hash('sha1') or
+      policy_old.stat.mode != policy_mode or policy_old.stat.uid != 0 or policy_old.stat.gid != 0
+  block:
+    - name: Reserve a private recovery directory
+      ansible.builtin.tempfile:
+        path: /root
+        state: directory
+        prefix: infra-recovery-
+      register: policy_recovery
+
+    - name: "Back up {{ policy_dest }} in {{ policy_recovery.path }}"
+      ansible.builtin.command:
+        argv: [cp, -a, "{{ policy_dest }}", "{{ policy_recovery.path }}/"]
+      changed_when: true
+
+- name: Create missing parents without changing existing directory permissions
+  ansible.builtin.file:
+    path: "{{ policy_dest | dirname }}"
+    state: directory
+    follow: false
+  when: not policy_old.stat.exists
+
+- name: Install {{ policy_dest }}
+  ansible.builtin.copy:
+    content: "{{ policy_content }}"
+    dest: "{{ policy_dest }}"
+    owner: root
+    group: root
+    mode: "{{ policy_mode }}"
+    seuser: _default
+    serole: _default
+    setype: _default
+    selevel: _default
+  diff: false

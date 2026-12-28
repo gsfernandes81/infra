@@ -13,7 +13,7 @@ SUDO := $(if $(filter 0,$(shell id -u)),,sudo)
 DOCKER := $(SUDO) docker
 COMPOSE := $(DOCKER) compose
 
-.PHONY: help check check-names build up dev shell status verify logs tunnel-log stop restart down
+.PHONY: help check check-context check-names build up dev shell status verify logs tunnel-log stop restart down
 help:
 	@awk '/^#/ { sub(/^# ?/, ""); print; next } { exit }' Makefile
 
@@ -25,14 +25,17 @@ check-names:
 	  esac; \
 	done
 
-check:
+check-context:
+	@python3 check.py --context
+
+check: check-context
 	@test -f .env || { echo "no $(CURDIR)/.env — see .env.example" >&2; exit 1; }
 	@$(COMPOSE) config -q
 	@$(MAKE) --no-print-directory check-names
 	@$(DOCKER) volume inspect or3-dev_or3-ssh-host >/dev/null
 	@$(COMPOSE) config --format json | python3 check.py
 
-build:
+build: check-context
 	$(COMPOSE) build dev
 dev: up
 up: check

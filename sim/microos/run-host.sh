@@ -1,11 +1,6 @@
 #!/bin/bash
-# Sets a Leap 16.1 Immutable VM up as the routine sets up a Leap Pi:
-# boots the host's real first-boot script (hosts/<host>/leap/combustion/script) from a
-# stick laid out as leap/make-stick lays it out but filled with stand-ins, then runs
-# hosts/setup-leap.yml against it from the runner as the control node. Then it checks the
-# box the two make: its ways in, its users and sudo, its disks and Docker, its pinned
-# binaries, the play run again, and rescue mode. CI runs it (microos-sim.yml).
-#
+# Boot a disposable installed-host fixture and exercise the controller plays,
+# disks, users, access, pinned binaries, reruns and rescue mode.
 # Usage: sim/microos/run-host.sh <workdir> <host>
 # It writes only inside <workdir>, except one loop mount under sudo to make the stand-in
 # SSD's subvolumes, a play inventory in ansible/ while it runs, and for three a loop
@@ -34,19 +29,11 @@ with open(sys.argv[1]) as log:
         print(" ".join(item.replace("''", "'").split()))
 PY
 }
-# A host with no tunnel config yet is new: its stick is make-stick --new's, which carries
-# no tunnel credentials, .env, secrets directory or volume.
-# Count required sidecars from the controller revision, even before the guest syncs.
-placements=$(sh "$repo/leap/read-carry" deployments "$repo/ansible/host_vars/$host.yml") || exit 1
 expect_creds=0
-for dep in $placements; do
+for dep in "${deployments[@]}"; do
 	[ -f "$repo/deployments/$dep/compose.yaml" ] || exit 1
-	if grep -q TUNNEL_CREDENTIALS "$repo/deployments/$dep/compose.yaml"; then
-		expect_creds=$((expect_creds + 1))
-	fi
+	if [ -f "$repo/deployments/$dep/edge.yml" ]; then expect_creds=$((expect_creds + 1)); fi
 done
-new_host=no
-[ -e "$repo/hosts/$host/leap/system/cloudflared-config.yml" ] || new_host=yes
 
 report() { tee -a report.txt; }
 : > report.txt
@@ -57,43 +44,27 @@ command -v ansible-playbook >/dev/null ||
 
 fetch_image | report
 
-# ── the stick, as make-stick lays it out ─────────────────────────────────────
-# The host's files are copied as they are, then each FILL-FROM- placeholder is replaced by
-# the stand-in host/<host>.sh gives it. A placeholder with no stand-in stops the run, so a
-# new one cannot slip through untested.
-rm -rf stick key key.pub && mkdir -p stick/combustion/carry
+# ── synthetic installed state ───────────────────────────────────────────────
+rm -rf stick key key.pub && mkdir -p stick/combustion/fixture
 ssh-keygen -q -t ed25519 -N '' -f key
 s=stick/combustion
-install -D -m 755 "$repo/hosts/$host/leap/combustion/script" "$s/script"
-install -D -m 644 "$repo/leap/firstboot.sh" "$s/leap/firstboot.sh"
-mkdir -p "$s/host/system" && cp -p "$repo/hosts/$host/leap/system/"* "$s/host/system/"
-for token in "${!standin[@]}"; do
-	# Not every placeholder is on the stick (a host's volumes list is read by make-stick).
-	{ grep -rl -- "$token" stick || true; } | xargs -r sed -i "s|$token|${standin[$token]}|g"
-done
-if grep -rn 'FILL-FROM-' stick; then
-	echo "FAIL a placeholder above has no stand-in in sim/microos/host/$host.sh" | report
-	exit 1
-fi
-echo "stand-ins used: ${!standin[*]}" | report
-
-# The carry-over, made up for this run.
+install -m 755 "$here/host/fixture.sh" "$s/script"
+cp "$repo/hosts/$host/leap/system/"{sshd-infra.conf,sudoers-gavin} "$s/"
+echo "$host" > "$s/hostname"
+expect_uid=1000
+if [ "$host" = zero ]; then expect_uid=1001; fi
+echo "$expect_uid" > "$s/uid"
 password=$(openssl rand -hex 12)
-c=$s/carry
-mkdir -p "$c/ssh" "$c/shadow" "$c/gavin" "$c/cloudflared" "$c/env" "$c/volumes"
+c=$s/fixture
+mkdir -p "$c/ssh" "$c/shadow" "$c/gavin" "$c/cloudflared" "$c/env" "$c/sidecars" "$c/volumes"
 ssh-keygen -q -t ed25519 -N '' -C "sim $host" -f "$c/ssh/ssh_host_ed25519_key"
 root_password=$(openssl rand -hex 12)
 openssl passwd -6 "$root_password" > "$c/shadow/root"
 openssl passwd -6 "$password" > "$c/shadow/gavin"
 cp key.pub "$c/gavin/authorized_keys"
-# make-stick --new's marker, which tells the first boot no tunnel credentials are carried.
-[ "$new_host" = no ] || : > "$c/NEW"
-[ "$new_host" = yes ] || printf '{"AccountTag":"sim","TunnelSecret":"c2lt","TunnelID":"%s"}\n' \
+printf '{"AccountTag":"sim","TunnelSecret":"c2lt","TunnelID":"%s"}\n' \
 	"$tunnel_id" > "$c/cloudflared/$host.json"
-# Each deployment, and each other one make-stick carries that the deploy stage does not
-# plan (host/<host>.sh's carried: one's dev stack).
-for dep in "${deployments[@]}" "${carried[@]}"; do
-	[ "$new_host" = no ] || break
+for dep in "${deployments[@]}"; do
 	# Every name compose.yaml requires (`${NAME:?}`), as the deploy play checks, each with
 	# the stand-in host/<host>.sh gives it.
 	# The same pattern as the play's own check (containers/_deploy-compose-one.yml).
@@ -101,19 +72,17 @@ for dep in "${deployments[@]}" "${carried[@]}"; do
 		printf '%s=%s\n' "$name" "$(standin_env "$dep" "$name")"
 	done > "$c/env/$dep.env"
 	printf 'SIM_STANDIN=1\n' >> "$c/env/$dep.env"
-	mkdir -p "$c/home/.$dep-secrets"
-	printf '{}\n' > "$c/home/.$dep-secrets/tunnel.json"
-	if [ "$dep" = dev ]; then
-		mkdir -p "$c/home/.or3-dev-secrets"
-		printf 'stand-in\n' > "$c/home/.or3-dev-secrets/authorized_keys"
+	mkdir -p "$c/sidecars/$dep"
+	if [ -f "$repo/deployments/$dep/edge.yml" ]; then
+		printf '{"AccountTag":"sim","TunnelSecret":"c2lt","TunnelID":"%s"}\n' \
+			"$(standin_env "$dep" TUNNEL_ID)" > "$c/sidecars/$dep/tunnel.json"
 	fi
 done
 for vol in "${volumes[@]}"; do
 	mkdir -p "vol-$vol" && echo "$vol" > "vol-$vol/marker"
 	tar -C "vol-$vol" -cf "$c/volumes/$vol.tar" .
 done
-# What make-stick carries for this host beyond the above, if host/<host>.sh says: zero's.
-if declare -F sim_carry >/dev/null; then sim_carry | report; fi
+if declare -F sim_fixture >/dev/null; then sim_fixture | report; fi
 mke2fs -q -t ext4 -L combustion -d stick combustion.img 64M
 
 # ── the host's disks ─────────────────────────────────────────────────────────
@@ -121,7 +90,7 @@ make_disks | report
 
 # ── boot ─────────────────────────────────────────────────────────────────────
 # The first boot leaves the wired port on DHCP, as the image ships it. A static profile
-# comes from the play, at its second reboot, so a guest that has one answers first on the
+# comes from the play, at the activation reboot, so a guest that has one answers first on the
 # address qemu's DHCP hands out and from then on on its static one. three has none, so its
 # sim_address is that DHCP lease throughout (host/three.sh). The harness reaches each
 # address through a port of its own on 127.0.0.1 and tries both, so a box at the wrong one
@@ -132,20 +101,24 @@ static_port=$ssh_port
 dhcp_port=$((ssh_port + 1))
 ssh_as() {
 	ssh -q -i key -p "$(cat port 2>/dev/null || echo "$static_port")" \
-		-o StrictHostKeyChecking=no -o UserKnownHostsFile=known \
+		-o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest -o UserKnownHostsFile=known \
 		-o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \
 		-o BatchMode=yes "$@"
 }
 # Answers once gavin can log in with the run's key, and says at which address. With no
-# argument the static address is expected, as from the play's second reboot on, and an
+# argument the static address is expected, as from the activation reboot on, and an
 # answer at the DHCP one is a FAIL; `wait_gavin dhcp` expects the DHCP one, as the first
 # boot leaves the box, and the other way round. `wait_gavin static` tries only the static.
 wait_gavin() {
-	local i p want=$static_port ports=("$static_port" "$dhcp_port")
-	case "${1:-}" in
-	static) ports=("$static_port") ;;
-	dhcp) want=$dhcp_port ports=("$dhcp_port" "$static_port") ;;
-	esac
+	local i p want=$static_port ports=("$static_port")
+	# Three keeps its DHCP lease throughout. Retry the same forward on startup.
+	if [ "$sim_dhcp_address" != "$sim_address" ]; then
+		case "${1:-}" in
+		dhcp) want=$dhcp_port ports=("$dhcp_port" "$static_port") ;;
+		static) ;;
+		*) ports+=("$dhcp_port") ;;
+		esac
+	fi
 	for i in $(seq 1 120); do
 		for p in "${ports[@]}"; do
 			echo "$p" > port
@@ -187,7 +160,7 @@ as_root() {
 	cat "$here/host/$script" "$([ -e "$extra" ] && echo "$extra" || echo /dev/null)" |
 		ssh_as gavin@127.0.0.1 "cat > /tmp/sim-$script"
 	printf '%s\n' "$password" | ssh_as gavin@127.0.0.1 \
-		"sudo -S -p '' env EXPECT_CREDS=$expect_creds EXPECT_UID=$expect_uid EXPECT_GID=$expect_gid EXPECT_CLOUDFLARED=$expect_cloudflared EXPECT_COMPOSE=$expect_compose EXPECT_NEW_HOST=$new_host bash /tmp/sim-$script $*"
+		"sudo -S -p '' env EXPECT_CREDS=$expect_creds EXPECT_UID=$expect_uid EXPECT_GID=$expect_uid EXPECT_CLOUDFLARED=$expect_cloudflared EXPECT_COMPOSE=$expect_compose EXPECT_RESTORE_PEER=${three_addr:-none} bash /tmp/sim-$script $*"
 }
 # Runs shell on the guest as root, the same way: root_sh '<commands>'.
 root_sh() {
@@ -201,25 +174,24 @@ live_path() {
 }
 
 # What checks.sh compares against, read from the files the box was made from.
-expect_uid=$(sed -n 's/^gavin_uid=//p' "$repo/hosts/$host/leap/combustion/script")
-expect_gid=$(sed -n 's/^gavin_gid=//p' "$repo/hosts/$host/leap/combustion/script")
 expect_cloudflared=$(sed -n 's/^cloudflared_version=//p' "$repo/leap/pins")
 expect_compose=$(sed -n 's/^compose_version=//p' "$repo/leap/pins")
 
-rm -f known
+# Pin this guest across every forwarded port and the DHCP-to-static change.
+printf 'sim-guest %s\n' "$(cat "$c/ssh/ssh_host_ed25519_key.pub")" > known
 sim_netdev="user,id=n0,net=$sim_net,host=$sim_gateway,dns=$sim_dns"
 sim_netdev+=",hostfwd=tcp:127.0.0.1:$static_port-$sim_address:22"
-sim_netdev+=",hostfwd=tcp:127.0.0.1:$dhcp_port-$sim_dhcp_address:22"
+if [ "$sim_dhcp_address" != "$sim_address" ]; then
+	sim_netdev+=",hostfwd=tcp:127.0.0.1:$dhcp_port-$sim_dhcp_address:22"
+fi
 # And for the setup play, each guest address at 127.0.0.<its last number> (below).
 play_static=127.0.0.${sim_address##*.}
 play_dhcp=127.0.0.${sim_dhcp_address##*.}
 sim_netdev+=",hostfwd=tcp:$play_static:$ssh_port-$sim_address:22"
 # A host with no static address has one guest address, forwarded once, and the play is
 # given no leap_static_address, as its host_vars gives it none.
-static_arg=()
 if [ "$play_dhcp" != "$play_static" ]; then
 	sim_netdev+=",hostfwd=tcp:$play_dhcp:$ssh_port-$sim_dhcp_address:22"
-	static_arg=(-e "leap_static_address=$play_static")
 fi
 sim_serial_socket=$PWD/serial.sock
 boot_vm "${disk_args[@]}"
@@ -230,10 +202,10 @@ wait_gavin dhcp | report
 	echo "===== from outside"
 	want=$(awk '{print $2}' "$c/ssh/ssh_host_ed25519_key.pub")
 	have=$(ssh-keyscan -t ed25519 -p "$(cat port)" 127.0.0.1 2>/dev/null | awk '{print $3}')
-	[ "$want" = "$have" ] && echo "PASS the host key is the carried one" \
-		|| echo "FAIL the host key is not the carried one"
+	[ "$want" = "$have" ] && echo "PASS the host key is the fixture key" \
+		|| echo "FAIL the host key differs from the fixture key"
 	# Not through ssh_as: its -q hides the refusal this reads.
-	if ssh -i key -p "$(cat port)" -o StrictHostKeyChecking=no -o UserKnownHostsFile=known \
+	if ssh -i key -p "$(cat port)" -o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest -o UserKnownHostsFile=known \
 		-o BatchMode=yes -o PubkeyAuthentication=no gavin@127.0.0.1 true 2> pw.err; then
 		echo "FAIL a login without a key got in"
 	elif grep -q 'Permission denied (publickey)' pw.err; then
@@ -262,21 +234,8 @@ wait_gavin dhcp | report
 } 2>&1 | report
 
 # ── the setup play ───────────────────────────────────────────────────────────
-# hosts/setup-leap.yml, from the runner as the control node, as the owner runs it on the
-# day: logged in as gavin, with his sudo password given as -K gives it, at the box's DHCP
-# address. The runner reaches each guest address at 127.0.0.<its last number>, on one
-# port, and the play is given the static address in that form, so its own reconnect rule
-# moves its connection at the reboot that brings the static profile in, as it does on the
-# LAN. -e confirm=yes answers its questions, except where a run below proves a refusal,
-# and -e ways_in_check=false skips the two checks a simulation cannot pass, as in the
-# update play.
-#
-# On the day the box clones its checkout from GitHub at main, which is the control node's
-# commit. Here the commit under test is on a branch or is a pull request's merge commit,
-# so gavin's git on the box is pointed at a copy of it instead: a bare repository the
-# runner sends before the play, holding that commit as main, and a
-# url.insteadOf line for GitHub's address. The clone is still the play's own, and the
-# system files play finds the box on the commit it reviewed, as it requires.
+# Use DHCP until the harness explicitly reboots to activate the installed units
+# and wired profile. Setup itself prompts only for package snapshot reboots.
 setup_inv=$repo/ansible/inventory.sim-setup
 setup_vars=$PWD/setup-become.yml
 # Removed however the run ends: the vars file holds the sudo password, and a stale
@@ -284,7 +243,7 @@ setup_vars=$PWD/setup-become.yml
 trap 'rm -f "$setup_inv" "$setup_vars"' EXIT
 cat > "$setup_inv" <<INV
 [fleet]
-$host ansible_host=$play_static ansible_port=$ssh_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+$host ansible_host=$play_static ansible_port=$ssh_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest -o UserKnownHostsFile=$PWD/known'
 [containerized]
 $host
 [leap]
@@ -304,7 +263,7 @@ setup_run() {
 	setup_rc=0
 	( cd "$repo/ansible" && COLUMNS=400 ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
 		-i "$setup_inv" playbooks/hosts/setup-leap.yml --limit "$host" -e "@$setup_vars" \
-		-e ways_in_check=false "${static_arg[@]}" "$@" \
+		-e ways_in_check=false "$@" \
 		) < /dev/null > "setup-$label.log" 2>&1 || setup_rc=$?
 	if grep -qF "$password" "setup-$label.log"; then
 		echo "FAIL the sudo password appeared in the setup play's output ($label)"
@@ -312,63 +271,38 @@ setup_run() {
 	else
 		echo "PASS the setup play's output holds no sudo password ($label)"
 	fi
-	grep -E 'Tracked files changed|Restarted where|Reboot for|NOT REBOOTED|On no list|REFUSED by|Failed units|Error' \
-		"setup-$label.log" | sed 's/^ */    | /'
+	grep -E 'Reboot for|Would ask to reboot for|NOT REBOOTED|On no list|Failed units|Error' \
+		"setup-$label.log" | sed 's/^ */    | /' || true
 	[ "$setup_rc" = 0 ] || tail -n 40 "setup-$label.log" | sed 's/^/    ! /'
 }
 
 setup_first() {
-	local before after sha guest_sha guest_rc attempt guest_placements
-	set +e
-	echo "===== the setup play, from the runner, at the box's DHCP address"
-	sha=$(git -C "$repo" rev-parse HEAD)
-	# scp, since the image has no tar.
-	if ! { rm -rf seed && mkdir seed && git init -q --bare seed/.sim-infra.git &&
-		git -C seed/.sim-infra.git config receive.shallowUpdate true &&
-		git -C "$repo" push -q "$PWD/seed/.sim-infra.git" "$sha:refs/heads/main" &&
-		git -C seed/.sim-infra.git symbolic-ref HEAD refs/heads/main &&
-		scp -q -r -i key -P "$(cat port)" -o StrictHostKeyChecking=no -o UserKnownHostsFile=known \
-			-o BatchMode=yes seed/.sim-infra.git gavin@127.0.0.1:/home/gavin/ &&
-		printf '[url "/home/gavin/.sim-infra.git"]\n\tinsteadOf = https://github.com/gsfernandes81/infra.git\n' |
-		ssh_as gavin@127.0.0.1 'cat > /home/gavin/.gitconfig'; } > seed.log 2>&1; then
-		echo "FAIL could not give the box a copy of the commit under test, $sha:"
-		sed 's/^/    /' seed.log
+	local before after
+	echo "===== setup on the installed guest"
+	as_root baseline.sh
+	root_sh 'set -e
+		for f in /root/sim/env/*.env; do
+			dep=$(basename "$f" .env)
+			install -D -m 600 "$f" "/opt/infra/$dep/.env"
+			if grep -q ^TUNNEL_ID= "$f"; then
+				install -m 600 -o 65532 -g 65532 "/root/sim/sidecars/$dep/tunnel.json" "/opt/infra/$dep/tunnel.json"
+			fi
+		done'
+	if [ "$host" = zero ]; then
+		root_sh 'install -d -m 700 /var/lib/tailscale && (umask 077; echo "{\"_sim-marker\":\"c2lt\"}" > /var/lib/tailscale/tailscaled.state)'
 	fi
 	before=$(boot_id)
 	setup_run first -e confirm=yes -e "ansible_host=$play_dhcp"
-	[ "$setup_rc" = 0 ] && echo "PASS the setup play set $host up" ||
-		echo "FAIL the setup play failed (exit $setup_rc)"
-	wait_gavin static
+	# Recheck after the package snapshot, even on a host with no new sudo rule.
+	if [ "$setup_rc" != 0 ]; then echo "FAIL initial setup (exit $setup_rc)"; fi
+	as_root baseline.sh
+	[ "$setup_rc" = 0 ] || return 1
 	after=$(boot_id)
-	[ -n "$after" ] && [ "$before" != "$after" ] && echo "PASS the play rebooted the box" ||
-		echo "FAIL the box did not reboot"
-	# A host with no static address is covered by the run's exit status above.
-	if [ "$play_dhcp" != "$play_static" ]; then
-		grep -q "If the address moves: reconnect at $play_static" setup-first.log &&
-			echo "PASS the play reconnected at the static address by its own rule" ||
-			echo "FAIL the play did not reconnect at the static address"
-	fi
-	# SSH can briefly drop after the reboot. Retry a transport error, but judge the
-	# first answer from Git against exactly the commit the play was given.
-	for ((attempt = 1; attempt <= 10; attempt++)); do
-		guest_rc=0
-		guest_sha=$(ssh_as gavin@127.0.0.1 git -C infra rev-parse HEAD) || guest_rc=$?
-		[ "$guest_rc" = 255 ] || break
-		sleep 2
-	done
-	if [ "$guest_rc" != 0 ]; then
-		echo "FAIL could not read the play's clone (exit $guest_rc)"
-	elif [ "$guest_sha" != "$sha" ]; then
-		echo "FAIL the play's clone is on $guest_sha, expected $sha"
-	else
-		echo "PASS the play's clone is on the commit under test"
-		if guest_placements=$(ssh_as gavin@127.0.0.1 "cd infra && sh leap/read-carry deployments ansible/host_vars/$host.yml") &&
-			[ "$guest_placements" = "$placements" ]; then
-			echo "PASS Leap's packaged yq reads the same deployments as the controller"
-		else
-			echo "FAIL Leap's carry-over reader disagrees with the controller"
-		fi
-	fi
+	[ -n "$after" ] && [ "$before" != "$after" ] || { echo "FAIL prerequisite reboot"; return 1; }
+	root_sh 'systemctl reboot' || true
+	sleep 30
+	wait_gavin static
+	[ "$(boot_id)" != "$after" ] && echo "PASS explicit activation reboot" || echo "FAIL activation reboot"
 }
 setup_first 2>&1 | report
 
@@ -380,11 +314,8 @@ setup_first 2>&1 | report
 } 2>&1 | report
 
 # ── the play again ───────────────────────────────────────────────────────────
-# Safe to run again, and the way a Pi is changed after: a second run changes nothing; a
-# changed tracked file restarts its service by the rule, but not sshd; a package on no list
-# is reported and left; a package added to the list is installed.
 setup_again() {
-	local before after def pids now line
+	local before def pids now line
 	set +e
 	echo "===== the setup play again"
 	before=$(boot_id)
@@ -392,35 +323,21 @@ setup_again() {
 	setup_run second -e confirm=yes
 	if [ "$setup_rc" = 0 ] && [ "$(boot_id)" = "$before" ] &&
 		[ "$(root_sh 'btrfs subvolume get-default /')" = "$def" ] &&
-		! grep -q 'build the package snapshot' setup-second.log &&
-		grep -q 'Tracked files changed: none\.' setup-second.log; then
-		echo "PASS a second run installs nothing, changes no tracked file and does not reboot"
+		grep -Eq "^$host +: .*changed=0 " setup-second.log; then
+		echo "PASS unchanged rerun"
 	else
 		echo "FAIL a second run changed something or rebooted (exit $setup_rc)"
 	fi
-
-	# A hand edit to two tracked files: rebootmgr.conf, whose service the rule restarts,
-	# and sshd-infra.conf, which waits for the reboot. No confirm=yes, so it is refused.
 	pids=$(root_sh 'systemctl show -p MainPID --value rebootmgr sshd' | grep . | paste -sd' ')
 	root_sh "echo '# sim: a hand edit' >> $(live_path rebootmgr.conf)
 		echo '# sim: a hand edit' >> $(live_path sshd-infra.conf)"
+	root_sh "grep -q 'sim: a hand edit' $(live_path rebootmgr.conf) && grep -q 'sim: a hand edit' $(live_path sshd-infra.conf)" || echo "FAIL edits missing"
 	setup_run restart
 	now=$(root_sh 'systemctl show -p MainPID --value rebootmgr sshd' | grep . | paste -sd' ')
-	echo "    MainPID of rebootmgr and sshd: $pids before, $now after"
-	[ "$setup_rc" = 0 ] && [ "$(boot_id)" = "$before" ] && grep -q 'NOT REBOOTED' setup-restart.log &&
-		echo "PASS the play asks before the reboot, and a no leaves the box running" ||
-		echo "FAIL the refused reboot did not leave the box running (exit $setup_rc)"
-	root_sh "! grep -q 'sim: a hand edit' $(live_path rebootmgr.conf) $(live_path sshd-infra.conf)" &&
-		echo "PASS both hand-edited files are put back" || echo "FAIL a hand-edited file was not put back"
-	[ "${now%% *}" != 0 ] && [ "${now%% *}" != "${pids%% *}" ] &&
-		echo "PASS a changed rebootmgr.conf restarts rebootmgr" ||
-		echo "FAIL rebootmgr was not restarted"
-	# Only once the run says it changed both, so an edit that never landed cannot pass.
-	line=$(grep 'Tracked files changed' setup-restart.log)
-	[ "${now##* }" != 0 ] && [ "${now##* }" = "${pids##* }" ] &&
-		[[ $line == *rebootmgr.conf* && $line == *sshd-infra.conf* ]] &&
-		echo "PASS a changed sshd-infra.conf does not restart sshd" ||
-		echo "FAIL sshd was restarted, or is not running"
+	[ "$setup_rc" = 0 ] && [ "$(boot_id)" = "$before" ] && [ "$now" = "$pids" ] &&
+		[[ $now =~ ^[1-9][0-9]*\ [1-9][0-9]*$ ]] &&
+		root_sh "test -s $(live_path rebootmgr.conf) && test -s $(live_path sshd-infra.conf) && ! grep -q 'sim: a hand edit' $(live_path rebootmgr.conf) $(live_path sshd-infra.conf)" &&
+		echo "PASS both files repaired without restart or reboot" || echo "FAIL repair or unexpected activation"
 
 	# tmux, installed by hand, and strace, added to the list for one run (the update play's
 	# check adds tree, so each play has a name of its own to install). A hand install is
@@ -445,7 +362,7 @@ setup_again() {
 	before=$(boot_id)
 	setup_run listcheck --check -e "packages_file=$PWD/setup-packages.sim"
 	[ "$setup_rc" = 0 ] && grep -q 'with a reboot into it at the end: package=strace\.' setup-listcheck.log &&
-		grep -q 'Reboot for:.*the missing packages' setup-listcheck.log &&
+		grep -q 'Would ask to reboot for:.*the missing packages' setup-listcheck.log &&
 		[ "$(boot_id)" = "$before" ] && ! root_sh 'rpm -q strace' > /dev/null &&
 		echo "PASS --check names the missing package and its reboot, and installs nothing" ||
 		echo "FAIL --check did not name strace and its reboot, or changed something (exit $setup_rc)"
@@ -496,14 +413,14 @@ fi
 
 # ── the deploy play plans each deployment ────────────────────────────────────
 # containers/deploy.yml, run from the runner as the control node, in --check: for each
-# of the host's deployments it pulls and checks the host's checkout, reads Compose's
+# of the host's deployments it stages controller inputs, reads Compose's
 # version, runs the preflight hook, checks .env, reads the one-shots, asks the registries
 # for every image and has Compose plan `up`. Only --check, because a real `up` needs what a
 # stand-in cannot give: each cloudflared sidecar is healthy only once its tunnel connects.
 # Needs ansible-playbook and the collections in ansible/requirements.yml; without them the
 # section says so and is skipped.
 deploy_plans() {
-	local sha guest dep rc line
+	local dep rc line
 	local inv=$repo/ansible/inventory.sim-host vars=$PWD/become.yml
 	# Removed however the stage ends: the vars file holds the sudo password, and a stale
 	# inventory in ansible/ would be read by the next local run.
@@ -513,33 +430,20 @@ deploy_plans() {
 		skip "no ansible-playbook here"
 		return 0
 	fi
-	# The box's checkout must be on exactly the commit this run tests, as the play requires
-	# of a host. It is fetched by its sha, or for a pull request by the ref GitHub tests,
-	# whose merge commit is on no branch. The preview verifies that commit without fetching.
-	sha=$(git -C "$repo" rev-parse HEAD)
-	# gavin's login shell is fish, so each step on the box goes to bash on stdin, and a
-	# failed one is printed rather than ending the run under set -e.
-	guest=$(ssh_as gavin@127.0.0.1 bash -s <<STEP 2>&1 || true
-set -e
-cd ~/infra
-git fetch -q origin '$sha' 2>/dev/null || git fetch -q origin '${GITHUB_REF:-refs/heads/main}'
-git checkout -q -B sim-under-test FETCH_HEAD
-git rev-parse HEAD
-STEP
-)
-	if [ "$(printf '%s\n' "$guest" | tail -n 1)" != "$sha" ]; then
-		skip "the box cannot be put on the commit under test, $sha:"
-		printf '%s\n' "$guest" | sed 's/^/    /'
-		return 0
-	fi
 	if declare -F sim_before_deploy >/dev/null; then sim_before_deploy; fi
 	# The images first, as a deploy's own pull would leave them, so the plan reaches
 	# Compose's dry run: the play stops short of it while any image is missing. A pull that
 	# fails is noted, not failed (an arm64-only image cannot be pulled on this x86 VM), and
 	# built images are left out, as the play leaves them to `up`.
 	for dep in "${deployments[@]}"; do
+		local files=(-f /tmp/sim-compose.yaml)
+		ssh_as gavin@127.0.0.1 'cat > /tmp/sim-compose.yaml' < "$repo/deployments/$dep/compose.yaml" || return 1
+		if [ -f "$repo/deployments/$dep/compose.override.yaml" ]; then
+			ssh_as gavin@127.0.0.1 'cat > /tmp/sim-override.yaml' < "$repo/deployments/$dep/compose.override.yaml" || return 1
+			files+=(-f /tmp/sim-override.yaml)
+		fi
 		if printf '%s\n' "$password" | ssh_as gavin@127.0.0.1 \
-			"sudo -S -p '' docker compose --project-directory ~/infra/deployments/$dep pull --quiet --ignore-buildable" \
+			"sudo -S -p '' docker compose --project-directory /opt/infra/$dep ${files[*]} pull --quiet --ignore-buildable" \
 			> "pull-$dep.log" 2>&1; then
 			echo "pulled $dep's images"
 		else
@@ -573,7 +477,7 @@ RESTORE
 	done
 	cat > "$inv" <<INV
 [fleet]
-$host ansible_host=127.0.0.1 ansible_port=$static_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+$host ansible_host=127.0.0.1 ansible_port=$static_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest -o UserKnownHostsFile=$PWD/known'
 [containerized]
 $host
 [control]
@@ -585,7 +489,7 @@ INV
 	for dep in "${deployments[@]}"; do
 		rc=0
 		( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
-			-i "$inv" playbooks/containers/deploy.yml -e "deployment=$dep" -e "@$vars" --check \
+			-i "$inv" playbooks/containers/deploy.yml -e dns_zone=sim.invalid -e "deployment=$dep" -e "@$vars" --check \
 			) > "deploy-$dep.log" 2>&1 || rc=$?
 		if grep -qF "$password" "deploy-$dep.log"; then
 			echo "FAIL the sudo password appeared in $dep's play output"
@@ -594,8 +498,8 @@ INV
 		tail -n 30 "deploy-$dep.log" | sed 's/^/    | /'
 		[ "$rc" = 0 ] && echo "PASS the deploy play plans $dep" || echo "FAIL the deploy play could not plan $dep"
 		# Look for the plan itself, since skipped tasks also have headings.
-		line=$(grep -m1 -oE "$dep on $host: (would change|nothing to change)[^|]*" "deploy-$dep.log" || true)
-		echo "    plan: ${line:-no plan sentence in the log}"
+		line=$(grep -m1 -oE "$dep on $host: (would change|no actions reported|forced recreation requested)[^|]*" "deploy-$dep.log" || true)
+		[ -n "$line" ] && echo "    plan: $line" || echo "FAIL missing plan for $dep"
 	done
 }
 # A stage that cannot run is a FAIL in CI, where it always should, and a SKIP elsewhere.
@@ -667,7 +571,7 @@ echo stale > /etc/motd.d/50-infra-updates
 STUBS
 	cat > "$inv" <<INV
 [fleet]
-$host ansible_host=127.0.0.1 ansible_port=$static_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+$host ansible_host=127.0.0.1 ansible_port=$static_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest -o UserKnownHostsFile=$PWD/known'
 [containerized]
 $host
 [leap]
@@ -679,14 +583,22 @@ INV
 	install -d -m 700 "$HOME/.ssh/cp"
 	before=$(ssh_as gavin@127.0.0.1 cat /proc/sys/kernel/random/boot_id)
 	# --check first: it must read and report, and change nothing.
+	local default_before
+	default_before=$(root_sh 'btrfs subvolume get-default /')
 	rc=0
 	( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
 		-i "$inv" playbooks/hosts/update-leap.yml --limit "$host" -e "@$vars" --check \
 		-e "packages_file=$pkgs" ) > update-check.log 2>&1 || rc=$?
-	sed -i "s/$password/<password>/g" update-check.log
+	if grep -qF "$password" update-check.log; then
+		echo "FAIL the sudo password appeared in the update preview"
+		sed -i "s/$password/<password>/g" update-check.log
+	fi
 	if [ "$rc" = 0 ] && grep -q 'DRY RUN' update-check.log &&
 		[ "$(ssh_as gavin@127.0.0.1 cat /proc/sys/kernel/random/boot_id)" = "$before" ] &&
-		ssh_as gavin@127.0.0.1 /usr/local/bin/cloudflared --version | grep -q 0.0.0-sim; then
+		[ -n "$default_before" ] && [ "$(root_sh 'btrfs subvolume get-default /')" = "$default_before" ] &&
+		root_sh 'grep -qx stale /etc/motd.d/50-infra-updates &&
+			/usr/local/bin/cloudflared --version | grep -qF 0.0.0-sim &&
+			/usr/local/lib/docker/cli-plugins/docker-compose version --short | grep -qxF 0.0.0-sim'; then
 		echo "PASS --check reports and changes nothing"
 	else
 		echo "FAIL --check failed or changed something (exit $rc):"
@@ -721,7 +633,7 @@ INV
 			echo "FAIL the play does not end with the unlock command"
 	fi
 	# An interactive login, with no command: given one, sshd shows no motd at all.
-	if printf 'exit\n' | ssh -tt -i key -p "$(cat port)" -o StrictHostKeyChecking=no -o UserKnownHostsFile=known \
+	if printf 'exit\n' | ssh -tt -i key -p "$(cat port)" -o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest -o UserKnownHostsFile=known \
 		-o BatchMode=yes gavin@127.0.0.1 2>&1 | grep -q 'Updates on this box are by hand'; then
 		echo "PASS a login shows the update recipes"
 	else

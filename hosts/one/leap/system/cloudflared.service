@@ -5,7 +5,7 @@
 # infra-mode: 0644
 #
 # The tunnel, one of the box's two ways in. The binary is Cloudflare's own, pinned in the
-# first-boot script and installed in /usr/local/bin, outside every snapshot, so an OS
+# leap/pins file and installed in /usr/local/bin, outside every snapshot, so an OS
 # rollback never takes the way in with it (docs/decisions.md § Every box has two ways in).
 #
 # --no-autoupdate because updates are by hand on this fleet: the monthly play moves the

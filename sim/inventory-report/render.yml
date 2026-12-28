@@ -1,0 +1,27 @@
+---
+# Synthetic driver for sim/test-inventory-report.py. It renders
+# ansible/templates/fleet-inventory.md.j2 from the committed host_vars fixtures
+# here so the report can be compared byte-for-byte without reaching the fleet.
+# The test supplies report_dest, report_generated and the interpreter.
+
+- name: Install the synthetic distribution facts
+  hosts: fleet
+  gather_facts: false
+  tasks:
+    - name: Set the facts the template reads for reachability
+      ansible.builtin.set_fact:
+        ansible_facts: "{{ synthetic_facts | default({}) }}"
+
+- name: Render the report to a temp path
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Render the template
+      ansible.builtin.template:
+        src: "{{ ansible_root }}/templates/fleet-inventory.md.j2"
+        dest: "{{ report_dest }}"
+        mode: "0644"
+      vars:
+        # A full run: every fleet host is asked, in inventory order.
+        audited_hosts: "{{ groups['fleet'] }}"

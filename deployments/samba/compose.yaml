@@ -4,7 +4,7 @@
 # Its data is the subvolume /media/backup/samba on the encrypted array, made by hand before
 # the first deploy; the deploy's preflight hook refuses to start without it,
 # since Docker would otherwise make a plain directory there as root. Like Syncthing's, it is
-# up only while the array is unlocked (hosts/three/leap/system/docker-backup.conf).
+# up only while the array is unlocked (ansible/roles/backup/files/receiver/docker-backup.conf).
 #
 # The config is smb.conf beside this file, mounted whole, so the image's script generates
 # none: SMB3 at least, macOS's extensions, and the LAN interfaces only.

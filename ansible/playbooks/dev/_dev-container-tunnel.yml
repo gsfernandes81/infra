@@ -3,9 +3,10 @@
 # clients/ssh-config.yml adds the policy and per-client tokens.
 
 - name: Create a dev container's tunnel and Access app
-  # Only credentials land on the host. Delegate API calls to the controller.
+  # Installed credentials are read as root. Delegate API calls to the controller.
   hosts: "{{ cf_target | default('one') }}"
   gather_facts: false
+  any_errors_fatal: true
   become: false
   pre_tasks:
     - ansible.builtin.import_tasks: ../_shared/_assert-single-host.yml
@@ -19,7 +20,9 @@
         that:
           - cf_name in ['dev', 'or3-dev']
           - cf_name == 'dev' or (via_dev | default(false) | bool)
-          - cf_name != 'dev' or (dev_host | default('one')) in groups['fleet']
+          - inventory_hostname == dev_host | default('one')
+          - "'dev' in compose_deployments | default([])"
+          - secrets_dir is not defined
 
   vars:
     cf_api: https://api.cloudflare.com/client/v4
@@ -32,9 +35,7 @@
     cf_unknown_id: WOULD-BE-CREATED-BY-A-REAL-RUN
     # or3-dev shares dev's tunnel but retains its own Access application.
     dev_route: "{{ via_dev | default(false) | bool }}"
-    infra_secrets: >-
-      {{ secrets_dir | default('~/.dev-secrets' if dev_route
-         else '~/.' ~ cf_name ~ '-secrets') }}
+    infra_secrets: /opt/infra/dev
     # Irrelevant to a service token, which does not expire with a session. Set explicitly
     # so the value is chosen rather than inherited from a Cloudflare default nobody read.
     cf_session_duration: 24h
@@ -65,6 +66,7 @@
     - name: "via_dev: probe dev's tunnel credentials"
       ansible.builtin.stat:
         path: "{{ infra_secrets }}/tunnel.json"
+      become: true
       register: hub_creds
       when: dev_route
       check_mode: false
@@ -86,9 +88,7 @@
         tasks_from: tunnel
       vars:
         cf_creds_path: "{{ infra_secrets }}/tunnel.json"
-        # The sidecar runs as 1001 and reads this through the group where gavin is not 1001.
-        cf_creds_mode: "0640"
-        cf_creds_group: "1001"
+        cf_creds_become: true
         cf_dns_comment: >-
           {{ cf_name }} {{ 'via the dev tunnel' if dev_route else 'container tunnel' }}
           — ansible/playbooks/dev/_dev-container-tunnel.yml
@@ -160,6 +160,6 @@
           - "access    application, no identity provider; each client adds its own token"
           - "          to the policy when clients/ssh-config.yml runs there"
           - ""
-          - "{{ 'dev: its host half writes HUB_TUNNEL_ID into dev/.env next; then `make up`.'
+          - "{{ 'Deliver dev tunnel.json and .env with HUB_TUNNEL_ID via containers/credential.yml.'
                 if cf_name == 'dev' else
                 cf_name ~ ': the phone reverse forward shares the dev tunnel.' }}"

@@ -30,7 +30,7 @@
 # revert.
 #
 # THE SERVER CACHE is a named volume, not upstream's `./cache:/cache` bind. That bind
-# would land in the checkout on `zero`'s SD card and inside the git tree; a named volume
+# would land in `/opt/infra/immich/` on the SD card; a named volume
 # lives in `/var/lib/docker` on the SSD on `sda2`, is labeled by
 # Docker, and is not in snapper's snapshots. Compose merges volumes by container path, so
 # the `/cache` entry here replaces upstream's bind while `/data` and `/etc/localtime:ro`

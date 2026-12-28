@@ -12,6 +12,16 @@
 # the belt to that brace: a copy dropped into the tree by mistake must not be committable.
 tunnel.json
 
+# Editor and temporary files. A plaintext secret saved by an editor must not become a
+# commit under a backup name that no other rule catches.
+*~
+*.swp
+*.swo
+*.orig
+*.rej
+*.bak
+.DS_Store
+
 # Key material of any kind, including LUKS key files and header backups.
 *.key
 *.keyfile
@@ -29,7 +39,7 @@ qBittorrent.conf
 *.sql.gz
 *.dump
 
-# check-system-drift is Python
+# Python bytecode
 __pycache__/
 
 # Ansible retry files — a list of failed hosts, regenerated on demand.
@@ -39,6 +49,8 @@ __pycache__/
 .vault_pass
 .vault-pass
 vault_pass.txt
+vault-password
+*.tmp
 
 # The inventories sim/microos/run-host.sh writes beside ansible.cfg for its setup and
 # deploy stages, so group_vars and host_vars load; removed when each stage ends, ignored

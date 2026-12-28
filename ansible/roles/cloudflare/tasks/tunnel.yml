@@ -36,35 +36,41 @@
   ansible.builtin.debug:
     msg: "zone {{ cf_zone }} = {{ cf_zone_id }} · account = {{ cf_account_id }}"
 
-- name: Read any existing tunnel credentials on {{ inventory_hostname }}
-  # Only a missing file permits creation. Treating an unreadable sidecar file
-  # as missing could replace live credentials. The next assertion reports
-  # errors without exposing the TunnelSecret returned by slurp.
+- name: Distinguish a missing tunnel credential from links and invalid paths
+  ansible.builtin.stat:
+    path: "{{ cf_creds_path }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  become: "{{ cf_creds_become | default(false) }}"
+  register: cf_creds_file
+  failed_when: >-
+    cf_creds_file is failed or (cf_creds_file.stat.exists and
+    (not cf_creds_file.stat.isreg or cf_creds_file.stat.nlink != 1))
+
+- name: Read existing tunnel credentials on {{ inventory_hostname }}
   ansible.builtin.slurp:
     src: "{{ cf_creds_path }}"
   register: cf_creds_existing
   become: "{{ cf_creds_become | default(false) }}"
-  failed_when: false
-  check_mode: false
+  when: cf_creds_file.stat.exists
   no_log: true
-
-- name: Check the credentials read found the file or none
-  ansible.builtin.assert:
-    that: >-
-      cf_creds_existing.content is defined
-      or 'file not found' in (cf_creds_existing.msg | default('') | lower)
-    fail_msg: >-
-      Could not read {{ cf_creds_path }} on {{ inventory_hostname }}:
-      {{ cf_creds_existing.msg | default('no message') }}. Nothing has been created; a
-      tunnel is never minted over credentials that exist but cannot be read.
-    success_msg: >-
-      {{ 'credentials found' if cf_creds_existing.content is defined else 'no credentials yet' }}
 
 - name: "Existing tunnel only: note the tunnel id"
   ansible.builtin.set_fact:
     cf_tunnel_id: "{{ (cf_creds_existing.content | b64decode | from_json).TunnelID }}"
   when: cf_creds_existing.content is defined
   no_log: true
+
+- name: Require a valid tunnel identity for this account
+  ansible.builtin.assert:
+    that:
+      - cf_tunnel_id is match('^[0-9A-Fa-f-]{36}$')
+      - (cf_creds_existing.content | b64decode | from_json).AccountTag == cf_account_id
+      - (cf_creds_existing.content | b64decode | from_json).TunnelSecret | length > 0
+  no_log: true
+  when: cf_creds_existing.content is defined
 
 - name: "Existing tunnel only: read the tunnel at Cloudflare"
   # A local credentials file can outlive the tunnel it names.
@@ -90,17 +96,81 @@
     fail_msg: >-
       {{ cf_creds_path }} on {{ inventory_hostname }} names tunnel
       {{ cf_tunnel_id }}, which this account does not have (deleted, or created on
-      another account). Move that file aside and re-run to mint a fresh one.
+      another account). Reconcile the installed credential with recovery material.
       {{ cf_dead_tunnel_hint }}
     success_msg: "tunnel {{ cf_tunnel_id }} already exists and is live"
   when: cf_tunnel_id is defined
 
+- name: Refuse a credential belonging to a different tunnel
+  ansible.builtin.assert:
+    that: cf_tunnel_q.json.result.name == ('dev' if cf_name == 'or3-dev' else cf_name)
+    fail_msg: Unexpected tunnel name. Reconcile credentials before changing DNS.
+  when: cf_tunnel_id is defined
+
+- name: Require an explicit new tunnel request if the installed credential is absent
+  ansible.builtin.assert:
+    that: new_tunnel | default(false) is sameas true and not bringup | default(false)
+    fail_msg: >-
+      Missing installed tunnel.json. Recover through Vault first. For a genuinely new tunnel
+      use the standalone provisioning play with a boolean new_tunnel after reconciling both controllers.
+  when: cf_tunnel_id is not defined and not ansible_check_mode
+
+- name: Refuse to mint over a host credential held in Vault
+  ansible.builtin.assert:
+    that:
+      - host_entry in (lookup('file', control_checkout ~ '/vault/manifest.json') | from_json)
+      - host_source is not exists and host_source is not link
+    fail_msg: Verify the designated host Vault entry and recover any existing credential before creation.
+    quiet: true
+  vars:
+    host_entry: "hosts/{{ inventory_hostname }}/tunnel.json.vault"
+    host_source: "{{ control_checkout }}/vault/{{ host_entry }}"
+  when: cf_host_tunnel | default(false) and cf_tunnel_id is not defined
+
 - name: "New tunnel only: create a tunnel secret"
-  # Cloudflare cannot return the tunnel secret later. Save it as soon as creation succeeds.
+  # Cloudflare cannot return the tunnel secret later. Retain it before POST.
   ansible.builtin.set_fact:
     cf_tunnel_secret: "{{ lookup('password', '/dev/null length=32 chars=ascii_letters,digits') | b64encode }}"
-  when: cf_tunnel_id is not defined
+  when: cf_tunnel_id is not defined and not ansible_check_mode
   no_log: true
+
+- name: Preserve a new tunnel secret privately before the creation request
+  when: cf_tunnel_id is not defined and not ansible_check_mode
+  delegate_to: localhost
+  block:
+    - name: Check the controller recovery directory
+      ansible.builtin.stat:
+        path: "{{ lookup('env', 'HOME') }}/.config/infra"
+        follow: false
+      register: cf_private
+
+    - name: Require a private controller directory owned by the operator
+      ansible.builtin.assert:
+        that:
+          - cf_private.stat.isdir | default(false)
+          - cf_private.stat.mode == '0700'
+          - cf_private.stat.uid == lookup('pipe', 'id -u') | int
+        fail_msg: Prepare ~/.config/infra privately (0700) before creating a tunnel.
+        quiet: true
+
+    - name: Allocate a private recovery directory outside Git
+      ansible.builtin.tempfile:
+        path: "{{ lookup('env', 'HOME') }}/.config/infra"
+        state: directory
+        prefix: "{{ cf_name }}-"
+      register: cf_recovery
+
+    - name: Save the one-time secret before creation
+      ansible.builtin.copy:
+        dest: "{{ cf_recovery.path }}/secret"
+        content: "{{ cf_tunnel_secret }}"
+        mode: '0600'
+      no_log: true
+      diff: false
+
+    - name: Identify the recovery directory in case of interruption
+      ansible.builtin.debug:
+        msg: "Retain {{ cf_recovery.path }} privately until the tunnel is verified and encrypted."
 
 - name: "New tunnel only: create the {{ cf_name }} tunnel"
   ansible.builtin.uri:
@@ -117,7 +187,7 @@
   register: cf_tunnel_new
   changed_when: cf_tunnel_new.status | default(0) in [200, 201] and cf_tunnel_new.json.success | default(false)
   delegate_to: localhost
-  when: cf_tunnel_id is not defined
+  when: cf_tunnel_id is not defined and not ansible_check_mode
   # Show refusal details separately from the request and secret response.
   failed_when: false
   no_log: true
@@ -126,7 +196,7 @@
   ansible.builtin.debug:
     msg: >-
       tunnel {{ cf_name }}: HTTP {{ cf_tunnel_new.status | default('?') }}:
-      {{ cf_tunnel_new.json.errors | default(cf_tunnel_new.msg) | default('no detail') }}
+      provider response withheld
   when:
     - cf_tunnel_new is not skipped
     - (cf_tunnel_new.status | default(0) not in [200, 201]) or not (cf_tunnel_new.json.success | default(false))
@@ -137,10 +207,8 @@
       - cf_tunnel_new.status | default(0) in [200, 201]
       - cf_tunnel_new.json.success | default(false)
     fail_msg: >-
-      No tunnel was created, so nothing was written to {{ cf_creds_path }}. If the reason
-      above is that the name is in use, a tunnel called {{ cf_name }} exists whose
-      credentials are no longer on {{ inventory_hostname }} — delete it in the dashboard
-      (Networks -> Tunnels) and re-run. A 403 is a missing Cloudflare Tunnel : Edit.
+      Creation was not confirmed. Retain the saved secret and reconcile the provider
+      and recovery copies before retrying. No host credentials were written.
     quiet: true
   when: cf_tunnel_new is not skipped
 
@@ -149,21 +217,16 @@
     cf_tunnel_id: "{{ cf_tunnel_new.json.result.id }}"
   when: cf_tunnel_new is not skipped
 
-- name: "New tunnel only: write the credentials on {{ inventory_hostname }}"
-  # Keep credentials private but readable by the connector. The dev sidecar needs group 1001
-  # and mode 0640; other callers default to 0600.
+- name: Save the new tunnel JSON privately for explicit Vault capture
   ansible.builtin.copy:
     content: >-
-      {{ {'AccountTag': cf_account_id,
-          'TunnelID': cf_tunnel_id,
-          'TunnelSecret': cf_tunnel_secret} | to_json }}
-    dest: "{{ cf_creds_path }}"
-    mode: "{{ cf_creds_mode | default('0600') }}"
-    owner: "{{ cf_creds_owner | default(omit) }}"
-    group: "{{ cf_creds_group | default(omit) }}"
-  become: "{{ cf_creds_become | default(false) }}"
+      {{ {'AccountTag': cf_account_id, 'TunnelID': cf_tunnel_id, 'TunnelSecret': cf_tunnel_secret} | to_json }}
+    dest: "{{ cf_recovery.path }}/tunnel.json"
+    mode: '0600'
+  delegate_to: localhost
   when: cf_tunnel_new is not skipped
   no_log: true
+  diff: false
 
 - name: Write the CNAME for {{ cf_hostname }}
   ansible.builtin.import_tasks: dns.yml

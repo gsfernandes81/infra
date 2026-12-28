@@ -75,8 +75,8 @@ services:
     container_name: dev-cloudflared
     restart: unless-stopped
     networks: [dev]
-    # As 1001:1001, not the image's 65532: the dev-container edge play leaves the credentials
-    # at 0640 in group 1001, and a file the connector cannot read kills it on start.
+    # As 1001:1001, not the image's 65532: Vault delivery installs the credentials
+    # at 0600 for UID 1001, and a file the connector cannot read kills it on start.
     # cloudflared needs no home and no shell.
     user: "1001:1001"
     profiles: [tunnel]
@@ -91,7 +91,7 @@ services:
       # Long form, so a missing file fails the start rather than Docker making a directory
       # called tunnel.json in the secrets directory.
       - type: bind
-        source: ${HUB_SECRETS:?set HUB_SECRETS in dev/.env}/tunnel.json
+        source: ./tunnel.json
         target: /etc/cloudflared/creds.json
         read_only: true
         bind: { create_host_path: false, selinux: z }

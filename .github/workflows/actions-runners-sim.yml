@@ -12,7 +12,6 @@ on:
     paths:
       - 'bin/actions-runner'
       - 'bin/actions-runner-admin'
-      - 'ansible/roles/host_checkout/**'
       - 'ansible/roles/actions_runner/**'
       - 'ansible/playbooks/runners/server.yml'
       - 'ansible/playbooks/runners/laptop.yml'
@@ -24,7 +23,6 @@ on:
     paths:
       - 'bin/actions-runner'
       - 'bin/actions-runner-admin'
-      - 'ansible/roles/host_checkout/**'
       - 'ansible/roles/actions_runner/**'
       - 'ansible/playbooks/runners/server.yml'
       - 'ansible/playbooks/runners/laptop.yml'
@@ -48,8 +46,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Whole history: the fixture seeds one's host checkout from this commit.
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Install ansible-core

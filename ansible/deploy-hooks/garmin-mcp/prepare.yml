@@ -1,33 +1,4 @@
 ---
-# After approval, update managed .env values and check out the revision pinned in SOURCE
-# before Compose builds the image.
-
-- name: Write the consent secret into .env
-  # From the file on this control node, every run, so deleting that file rotates it. A
-  # rotation alone changes nothing the plan can see, so rotate with -e recreate=true.
-  ansible.builtin.lineinfile:
-    path: "{{ dep_dir }}/.env"
-    regexp: '^MCP_CONSENT_SECRET='
-    line: "MCP_CONSENT_SECRET={{ lookup('ansible.builtin.password', garmin_consent_file, length=48, chars=['0123456789abcdef']) }}"
-    create: false
-    mode: "0600"
-  delegate_to: "{{ dep.host }}"
-  no_log: true
-
-- name: Write SRC_ROOT and PUBLIC_BASE_URL into .env
-  ansible.builtin.lineinfile:
-    path: "{{ dep_dir }}/.env"
-    regexp: "^{{ item.key }}="
-    line: "{{ item.key }}={{ item.value }}"
-    create: false
-    mode: "0600"
-  loop:
-    - { key: SRC_ROOT, value: "{{ garmin_home }}/src" }
-    - { key: PUBLIC_BASE_URL, value: "{{ garmin_url }}" }
-  loop_control:
-    label: "{{ item.key }}"
-  delegate_to: "{{ dep.host }}"
-
 - name: Move the garmin-mcp source to {{ garmin_source[1][:7] }}
   # force: false refuses a checkout with local modifications; a clean one is moved to the
   # pinned sha, so a reviewed bump needs no step by hand.
@@ -52,3 +23,12 @@
       {{ garmin_src }} is at {{ garmin_head.stdout | default('nothing', true) }},
       SOURCE pins {{ garmin_source[1] }}. Nothing has been started.
     success_msg: "{{ garmin_src }} at {{ garmin_source[1][:7] }}"
+
+- name: Reject untracked and ignored inputs in the Garmin build context
+  ansible.builtin.command:
+    argv: [git, -C, "{{ garmin_src }}", status, --porcelain, --ignored]
+  register: garmin_changes
+  changed_when: false
+  failed_when: garmin_changes.rc != 0 or garmin_changes.stdout != ''
+  no_log: true
+  delegate_to: "{{ dep.host }}"

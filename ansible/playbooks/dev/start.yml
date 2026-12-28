@@ -1,5 +1,5 @@
 ---
-# Run make up from the existing checkout with --limit one -K. Use containers/deploy.yml for changes.
+# Run make up from the installed deployment with --limit one -K. Use containers/deploy.yml for changes.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -15,7 +15,7 @@
     - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
 
   vars:
-    dev_dir: "{{ infra_checkout }}/dev"
+    dev_dir: "{{ compose_root | default('/opt/infra') }}/dev"
     # Read only identifiers and states. Compose's rendered config contains credentials.
     devc_state: |
       set -e
@@ -41,13 +41,12 @@
           '; they run on one' }}. Nothing has run.
         success_msg: found
 
-    - name: Read the commit {{ inventory_hostname }}'s checkout is on
-      ansible.builtin.command:
-        argv: [git, -C, "{{ infra_checkout }}", log, "-1", "--format=%h %s"]
-      register: devc_commit
-      changed_when: false
-      failed_when: false
-      check_mode: false
+    - name: Check installed storage requirements before make up
+      ansible.builtin.import_role:
+        name: compose_deployment
+        tasks_from: storage
+      vars:
+        compose_deployment_item: {host: "{{ inventory_hostname }}", name: dev}
 
     - name: Read the dev image and containers before make up
       ansible.builtin.shell: "{{ devc_state }}"
@@ -59,6 +58,7 @@
     - name: Run make up in dev/ as root
       ansible.builtin.command:
         argv: [sh, -c, 'cd "$1" && exec make up 2>&1', make-up, "{{ dev_dir }}"]
+      no_log: true
       register: devc_up
       changed_when: false
       failed_when: false
@@ -74,19 +74,17 @@
       become: true
       when: not ansible_check_mode
 
-    - name: Print make up's output
+    - name: Preview dev startup
       ansible.builtin.debug:
-        msg: >-
-          {{ ['checkout: ' ~ (devc_commit.stdout | default('') or 'unreadable: ' ~ devc_commit.stderr | default('') | trim)]
-             + (['DRY RUN: would run make up in ' ~ dev_dir ~ ' as root.'] if ansible_check_mode else
-                devc_up.stdout_lines | default([]) + ([devc_up.msg] if devc_up.msg is defined else [])) }}
+        msg: "Would build and run make up in {{ dev_dir }} as root."
+      when: ansible_check_mode
 
     - name: Check make up succeeded
       ansible.builtin.assert:
         that: devc_up.rc | default(1) == 0
         fail_msg: >-
           make up exited {{ devc_up.rc | default('without a status') }} on
-          {{ inventory_hostname }}; its output is above. Whatever it started is running,
+          {{ inventory_hostname }}; output withheld. Whatever it started is running,
           and `make status` on {{ inventory_hostname }} shows each container.
         success_msg: ok
       when: not ansible_check_mode

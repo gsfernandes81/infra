@@ -46,8 +46,7 @@ check "the carried Tailscale state is in /var/lib/tailscale after the reboots" s
 check "root's restore key and three's host key are in place, root's" sh -c '
 	stat -c "%a %U %n" /root/.ssh/restore /root/.ssh/restore.pub | tee /dev/stderr | tr "\n" " " |
 		grep -q "^600 root /root/.ssh/restore 644 root /root/.ssh/restore.pub $" &&
-	cd /home/gavin/infra && t=$(sh leap/read-carry restore-address ansible/group_vars/all.yml) &&
-	ssh-keygen -F "$t" -f /root/.ssh/known_hosts'
+	ssh-keygen -F "${EXPECT_RESTORE_PEER:?}" -f /root/.ssh/known_hosts'
 check "zero carries no deployment secrets directory" sh -c '
 	! ls -d /home/gavin/.*-secrets 2>/dev/null'
 
@@ -55,7 +54,9 @@ echo "-- the backup source"
 check "backup has a real shell, no password, and root's home and .ssh" sh -c '
 	getent passwd backup | tee /dev/stderr | grep -q ":/home/backup:/bin/bash$" &&
 	passwd -S backup | tee /dev/stderr | grep -qE "^backup (L|LK) " &&
-	[ "$(stat -c "%U %a" /home/backup /home/backup/.ssh | sort -u)" = "root 755" ] &&
+	for d in /home/backup /home/backup/.ssh; do
+		[ -d "$d" ] && [ ! -L "$d" ] && [ "$(stat -c "%U:%G:%a" "$d")" = root:root:755 ] || exit 1
+	done &&
 	stat -c "%a %U %n" /home/backup/.ssh/authorized_keys | tee /dev/stderr | grep -q "^644 root "'
 check "firewalld lets Syncthing through" sh -c 'firewall-cmd --list-services | tee /dev/stderr | grep -qw syncthing'
 # immich is in no SNAPPER_CONFIGS: snapperd is refused a directory on the array's

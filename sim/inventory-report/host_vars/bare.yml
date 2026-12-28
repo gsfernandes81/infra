@@ -1,0 +1,18 @@
+---
+# A fleet host that runs no containers (`two`): containers and volumes are "Not
+# audited" by design, while sockets and btrfs are still read.
+
+synthetic_facts:
+  distribution: "Alpine"
+  distribution_version: "3.20.3"
+  kernel: "6.6.52-0-rpi"
+
+audit_sockets:
+  rc: 0
+  stdout: |
+    LISTEN 0      128      0.0.0.0:22    0.0.0.0:* users:(("sshd",pid=2052,fd=6))
+    LISTEN 0      128         [::]:22     [::]:* users:(("sshd",pid=2052,fd=7))
+
+audit_btrfs:
+  rc: 0
+  stdout_lines: []

@@ -1,7 +1,6 @@
 ---
-# Provision a new host using --limit <host> --check -K, then omit --check. Set ansible_host to
-# its LAN address until the tunnel works. Rerun after partial failure. Follow the final
-# instructions to install the tracked config and start cloudflared.
+# Preview using --limit <host> --check -K. Request creation with boolean new_tunnel.
+# Set ansible_host to the LAN address until the tunnel works. Recover before retrying.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -62,20 +61,15 @@
         name: cloudflare
         tasks_from: api_token
 
-    - name: Create /etc/cloudflared on {{ inventory_hostname }}
-      ansible.builtin.file:
-        path: /etc/cloudflared
-        state: directory
-        mode: "0755"
-      become: true
-
     - name: Create the tunnel and its DNS record
       ansible.builtin.import_role:
         name: cloudflare
         tasks_from: tunnel
       vars:
+        cf_host_tunnel: true
         cf_creds_path: "/etc/cloudflared/{{ inventory_hostname }}.json"
         cf_creds_become: true
+        cf_dns_if_refused: Recover the controller JSON through Vault before retrying DNS.
         cf_dns_comment: >-
           {{ inventory_hostname }} host tunnel — ansible/playbooks/cloudflare/host-tunnel.yml
         cf_dead_tunnel_hint: >-
@@ -87,11 +81,14 @@
         msg: |
           {{ inventory_hostname }}'s tunnel is {{ cf_tunnel_id | default(cf_unknown_id, true) }}.
           Next:
-            1. Commit hosts/{{ inventory_hostname }}/system/cloudflared-config.yml (leap/system/
-               for a host on Leap, which hosts/{{ inventory_hostname }}/leap/MOVED records) naming
+            1. For a new tunnel preserve the controller recovery directory. Encrypt and verify tunnel.json as
+               vault/hosts/{{ inventory_hostname }}/tunnel.json.vault. Deliver with cloudflare/host-credential.yml
+               --limit {{ inventory_hostname }} -K -e tunnel_id={{ cf_tunnel_id | default(cf_unknown_id, true) }}
+               and the Vault password file before retrying this play.
+            2. Commit {{ host_system_dir }}/cloudflared-config.yml naming
                that tunnel, with ssh-{{ inventory_hostname }}.{{ dns_zone }} -> ssh://127.0.0.1:22.
-            2. Install it: hosts/install-system-files.yml -l {{ inventory_hostname }}
-               -e only=cloudflared-config.yml -K, then start cloudflared there.
-            3. Gate the hostname: cloudflare/fleet-ssh-access.yml -e host={{ inventory_hostname }}.
-            4. For each browser hostname in that config, once its service runs:
+            3. Preview hosts/configure.yml --limit {{ inventory_hostname }} --check -K.
+               Review all changes, apply without --check, then start cloudflared there.
+            4. Gate the hostname: cloudflare/fleet-ssh-access.yml -e host={{ inventory_hostname }}.
+            5. For each browser hostname in that config, once its service runs:
                cloudflare/browser-login.yml -e host={{ inventory_hostname }} -e subdomain=<name>.

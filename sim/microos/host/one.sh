@@ -2,11 +2,6 @@
 # shellcheck disable=SC2034,SC2054  # read by run-host.sh; commas belong to qemu
 # one's stand-ins for sim/microos/run-host.sh; sourced, never run.
 
-# What each FILL-FROM-ONE placeholder still in one's files would become in the simulation.
-# None is left: every value is one's own, read off the box on 2026-11-03, and make_disks
-# below gives the subvolumes the ids one's fstab names.
-declare -A standin=()
-
 # qemu's user network on one's own subnet, so its static address answers.
 sim_net=192.168.86.0/24
 sim_gateway=192.168.86.1
@@ -24,7 +19,6 @@ tunnel_id=1e7fde2e-ac2f-4a5e-8ad4-591208c1e2a6
 standin_env() {
 	local dep=$1 name=$2
 	case "$name" in
-	TUNNEL_CREDENTIALS) echo "/home/gavin/.$dep-secrets/tunnel.json" ;;
 	TUNNEL_ID) echo "00000000-0000-4000-8000-$(printf '%012d' "${#dep}")" ;;
 	CALIBRE_CONFIG) echo /media/calibre/config ;;
 	CALIBRE_LIBRARY) echo /media/calibre/library ;;
@@ -32,8 +26,6 @@ standin_env() {
 	TZ) echo Europe/London ;;
 	SRC_ROOT) echo /home/gavin/src ;;
 	PUBLIC_BASE_URL) echo "https://$dep.sim.invalid" ;;
-	OR3_SECRETS) echo /home/gavin/.or3-dev-secrets ;;
-	*_SECRETS) echo "/home/gavin/.$dep-secrets" ;;
 	*) openssl rand -hex 16 ;;
 	esac
 }
@@ -51,9 +43,6 @@ git -C ~/src/garmin-mcp checkout -q '$sha'
 STEP
 }
 deployments=(calibre-web garmin-mcp send2ereader torrents)
-# Carried as make-stick carries it, but not planned by the deploy stage: the dev stack.
-# Its .env names its secrets directories (*_SECRETS), which the play gives group 1001.
-carried=(dev)
 volumes=(garmin-mcp_garmin-tokens)
 
 # The SSD as Alpine left it: one btrfs with one's filesystem UUID and its subvolumes made in

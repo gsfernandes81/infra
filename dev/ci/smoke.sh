@@ -40,6 +40,9 @@ printf 'protocol=https\nhost=github.com\n\n' | GIT_TERMINAL_PROMPT=0 git credent
 for tool in opencode claude git gh glab ansible uv just cargo rustc clang llvm-ar psql mariadb playwright; do
     command -v "$tool"
 done
+for module in ansible.posix.authorized_key community.general.pacman community.docker.docker_compose_v2; do
+    ansible-doc -j "$module" | python -c 'import json, sys; sys.exit(sys.argv[1] not in json.load(sys.stdin))' "$module"
+done
 claude --version
 test -d "$HOME/src"
 test -w "$HOME/src"

@@ -3,29 +3,20 @@
 # (group_vars/fleet.yml), so zero pings three.
 tailnet_peer: three
 
-# ── for hosts/setup-leap.yml, where zero differs (group_vars/leap.yml) ──────
-# zero joined the leap group at its move, 2026-12-13 (ansible/inventory).
-#
-# The address in zero's tracked profile, hosts/zero/leap/system/wired.nmconnection. A run
-# that came in on another address, a fresh box's DHCP one, reconnects here after the
-# reboot that brings the profile in.
 leap_static_address: 192.168.86.100
+leap_docker_dropin: docker-mounts.conf
+fstab_crypttab_manage_crypttab: true
+fstab_crypttab_encrypted:
+  /media/immich:
+    source: UUID=813c830a-0892-41e8-b39b-32d661c79e2c
+    mappers: [WXB2D76H9RCN, WX12D96442JJ]
 
-# The user three's pull logs in as; its shell and its root-owned home.
-leap_system_users:
-  - name: backup
-    shell: /bin/bash
-    comment: serves zero's snapshots to three
-    home: /home/backup
+backup_side: sender
 
 # Syncthing's sync and discovery ports, for devices on the LAN; its GUI stays on
 # 127.0.0.1. firewalld is on in Leap and allows only ssh and DHCPv6 otherwise.
 leap_firewalld_services:
   - syncthing
-
-# immich's hourly snapshot, snapper --no-dbus from zero's own timer.
-leap_extra_units_enabled:
-  - snapper-immich.timer
 
 compose_deployments:
   - immich

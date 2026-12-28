@@ -1,0 +1,18 @@
+---
+- name: Inspect {{ directory }} without following links
+  ansible.builtin.stat:
+    path: "{{ directory }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: backup_parent
+
+- name: Require root control before examining any child of {{ directory }}
+  ansible.builtin.assert:
+    that: >-
+      not backup_parent.stat.exists or
+      (backup_parent.stat.isdir and backup_parent.stat.uid == 0 and
+       not backup_parent.stat.wgrp and not backup_parent.stat.woth)
+    fail_msg: "Unsafe backup parent: {{ directory }}"
+    quiet: true

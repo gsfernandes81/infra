@@ -72,6 +72,7 @@
   ansible.builtin.slurp:
     src: "{{ dep_dir }}/.env"
   register: garmin_env_raw
+  become: true
   delegate_to: "{{ dep.host }}"
   no_log: true
 
@@ -101,7 +102,7 @@
 - name: Check tools/list answered 200
   ansible.builtin.assert:
     that: garmin_p_tools.status | default(0) == 200
-    fail_msg: "tools/list answered {{ garmin_p_tools.status | default('nothing') }}: {{ (garmin_p_tools.content | default(''))[:300] }}"
+    fail_msg: "tools/list answered {{ garmin_p_tools.status | default('nothing') }}:"
     quiet: true
 
 - name: Note the tools/list reply
@@ -227,6 +228,6 @@
   ansible.builtin.debug:
     msg:
       - "connector URL  {{ garmin_url }}/mcp  (claude.ai → custom connector; leave the OAuth fields blank)"
-      - "consent secret {{ garmin_consent_file }} on this control node; paste it on the consent page"
+      - "consent secret from the reviewed Garmin Vault environment; paste it on the consent page"
       - "tools          {{ garmin_served_tools | length }}: reads, plus {{ garmin_allowed_writes | join(', ') }}"
       - "memory         {{ garmin_stats.stdout_lines | default(['(not read)']) | join(' · ') }}"

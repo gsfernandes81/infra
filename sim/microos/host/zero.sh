@@ -2,9 +2,7 @@
 # shellcheck disable=SC2034,SC2054,SC2154  # read by run-host.sh; commas belong to qemu; $c, $here, $password and the helpers are run-host.sh's
 # zero's stand-ins for sim/microos/run-host.sh; sourced, never run.
 #
-# Its stick is a moved box's, with zero's own carry-over besides: the Tailscale state,
-# root's restore key with three's host key and Immich's .env, and no secrets directory,
-# which make-stick refuses on zero. Its disks are built in a VM of their
+# Its disks are built in a VM of their
 # own first (make_disks). Its array is LOCKED at every boot, as crypttab leaves it, and the
 # hooks below open it with storage/unlock.yml, from the runner, before each run of the
 # box's checks; the first time, with a container waiting on the bare mountpoint, which must
@@ -12,8 +10,7 @@
 
 # What the run makes up for zero's values: the run's key for three's pull, in the one key
 # line backup-authorized-keys holds, and qemu's host address for three's tailnet address in
-# its from=, since the runner's connections into the VM arrive from it (as in host/three.sh,
-# where the same address stands in for zero's); a key for root's restore and one for
+# its from=, since the runner's connections into the VM arrive from it; a key for root's restore and one for
 # three's host key in its known_hosts; the array's passphrase, which the disks are formatted
 # with and the unlock play is given; and the Docker store's subvolume id, which make_disks
 # gives the new store.
@@ -26,18 +23,13 @@ ssh-keygen -q -t ed25519 -N '' -C 'sim three host' -f three-host
 luks_password=$(openssl rand -hex 12)
 printf '%s' "$luks_password" > luks-pass
 store_id=257
-pull_line=$(grep '^restrict,' "$repo/hosts/zero/leap/system/backup-authorized-keys")
+pull_line=$(grep '^restrict,' "$repo/ansible/roles/backup/files/sender/backup-authorized-keys")
 three_pull_key=${pull_line##*\" }
 three_addr=$(printf '%s\n' "$pull_line" | sed -n 's/.*from="\([^"]*\)".*/\1/p')
 if [ -z "$three_pull_key" ] || [ -z "$three_addr" ]; then
 	echo "FAIL could not read three's key and address out of zero's backup-authorized-keys"
 	exit 1
 fi
-declare -A standin=(
-	["$three_pull_key"]="$(cat pull-key.pub)"
-	["$three_addr"]=192.168.86.1
-)
-
 # qemu's user network on zero's subnet, so its static address answers.
 sim_net=192.168.86.0/24
 sim_gateway=192.168.86.1
@@ -51,25 +43,17 @@ tunnel_id=ce28c17c-a722-4ba1-8e46-21985337f13f
 standin_env() { openssl rand -hex 16; }
 # The deploy stage plans these.
 deployments=(immich syncthing)
-carried=()
 volumes=()
 
-# The carry-over as make-stick writes it on zero, in place of run-host.sh's per-deployment
-# one: Immich's .env alone, with the paths its .env.example names, and no secrets directory;
-# then zero's own items.
-sim_carry() {
-	rm -rf "${c:?}/env" "${c:?}/home"
-	mkdir -p "$c/env" "$c/tailscale" "$c/root-ssh"
+sim_fixture() {
+	mkdir -p "$c/root-ssh"
 	printf '%s\n' UPLOAD_LOCATION=/media/immich/data DB_DATA_LOCATION=/media/immich/db \
 		TZ=Etc/UTC "DB_PASSWORD=$(openssl rand -hex 16)" DB_USERNAME=postgres \
 		DB_DATABASE_NAME=immich SIM_STANDIN=1 > "$c/env/immich.env"
-	# A state tailscaled can start from, with a key of the run's that it keeps when it
-	# writes the file back, so the checks can tell the carried file from a new one.
-	printf '{"_sim-marker":"c2lt"}\n' > "$c/tailscale/tailscaled.state"
 	cp restore-key "$c/root-ssh/restore"
 	cp restore-key.pub "$c/root-ssh/restore.pub"
 	printf '%s %s\n' "$three_addr" "$(cut -d' ' -f1,2 three-host.pub)" > "$c/root-ssh/known_hosts"
-	echo "zero's carry-over: Immich's .env, the Tailscale state, the restore key"
+	echo "zero's fixtures: Immich's .env and the restore key"
 }
 
 # ── zero's disks, built in a VM of their own ─────────────────────────────────
@@ -130,8 +114,8 @@ sim_pull() {
 		echo "FAIL could not put the run's pull key into zero's authorized_keys"
 		return
 	fi
-	rsh="ssh -i $PWD/pull-key -p $(cat port) -o StrictHostKeyChecking=no"
-	rsh+=" -o UserKnownHostsFile=/dev/null -o BatchMode=yes"
+	rsh="ssh -i $PWD/pull-key -p $(cat port) -o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest"
+	rsh+=" -o UserKnownHostsFile=$PWD/known -o BatchMode=yes"
 	echo "===== three's pull of zero's snapshots, from the runner"
 	newest=$(root_sh "snapper --no-dbus --csvout -c immich list --columns number,description" |
 		awk -F, '$2 == "timeline" { n = $1 } END { print n }')
@@ -173,7 +157,7 @@ zero_play() {
 	unlock_rc=0
 	cat > "$unlock_inv" <<INV
 [fleet]
-zero ansible_host=127.0.0.1 ansible_port=$static_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null'
+zero ansible_host=127.0.0.1 ansible_port=$static_port ansible_user=gavin ansible_ssh_private_key_file=$PWD/key ansible_ssh_common_args='-o StrictHostKeyChecking=yes -o HostKeyAlias=sim-guest -o UserKnownHostsFile=$PWD/known'
 [control]
 localhost
 INV
@@ -251,7 +235,13 @@ sim_before_checks() {
 		echo "FAIL the play exited $unlock_rc, asked for '${unlock_prompts:-nothing}'"
 	zero_says first "zero /media/immich: unlocked, and mounted" "the play opens both members and mounts the array"
 	zero_says first ".*volumes WXB2D76H9RCN, WX12D96442JJ" "the summary names both volumes of the one mount"
-	root_sh 'mountpoint -q /media/syncthing' &&
+	# The dependent mount can finish after systemctl start returns for Immich.
+	# Observe it without starting it ourselves: the wanted-by edge must work.
+	root_sh 'for ((i=0; i<30; i++)); do
+		mountpoint -q /media/syncthing && exit 0
+		sleep 1
+	done
+	mountpoint -q /media/syncthing' &&
 		echo "PASS /media/syncthing came in with /media/immich, by its wanted-by" ||
 		echo "FAIL /media/syncthing was not mounted by the play's mount of /media/immich"
 	# The passphrase is nowhere in the box's journal, as on three; its file is read by grep -f,

@@ -1,0 +1,322 @@
+---
+- name: Read the one-shot containers of {{ dep.name }}
+  # Only service_completed_successfully dependencies may exit successfully.
+  # restart: "no" also occurs on long-running services and cannot identify them.
+  ansible.builtin.script:
+    cmd: "{{ ansible_root }}/playbooks/files/compose-oneshots.py {{ dep_files | map('quote') | join(' ') }}"
+    chdir: "{{ dep_project }}"
+    executable: /usr/bin/python3
+  register: dep_oneshot_out
+  changed_when: false
+  check_mode: false
+  become: true
+  delegate_to: "{{ dep.host }}"
+
+- name: Note active containers and one-shots of {{ dep.name }}
+  ansible.builtin.set_fact:
+    dep_expected: "{{ (dep_oneshot_out.stdout | from_json).expected }}"
+    dep_oneshot: "{{ (dep_oneshot_out.stdout | from_json).oneshots }}"
+
+- name: Plan container changes
+  when: not dep_files_only
+  block:
+    # Compose simulates pulls but inspects real images when planning recreation. Pull missing
+    # images before a real plan; report missing or build-only images when a full preview is
+    # impossible.
+    - name: Read the images {{ dep.name }} uses
+      # Image references only, and each is pinned in compose.yaml or its override, so no .env
+      # value is printed.
+      ansible.builtin.command:
+        argv: "{{ ['docker', 'compose', '--project-directory', dep_project] + (['-f'] | product(dep_files) | flatten) + ['config', '--images'] }}"
+        chdir: "{{ dep_project }}"
+      no_log: true
+      register: dep_images
+      changed_when: false
+      check_mode: false
+      become: true
+      delegate_to: "{{ dep.host }}"
+
+    - name: Check which images {{ dep.host }} lacks
+      ansible.builtin.command:
+        argv: [docker, image, inspect, --format, present, "{{ item }}"]
+      loop: "{{ dep_images.stdout_lines | unique }}"
+      register: dep_img_before
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      become: true
+      delegate_to: "{{ dep.host }}"
+
+    - name: Note the images missing on {{ dep.host }}
+      ansible.builtin.set_fact:
+        dep_missing: "{{ dep_img_before.results | rejectattr('rc', 'eq', 0) | map(attribute='item') | list }}"
+
+    - name: "If images are missing: pull images for {{ dep.name }}"
+      # Dry-run pulls still query the registry. Preserve per-service pull_policy and defer
+      # buildable images to up. Serial, detached pulls limit load on zero and survive SSH
+      # disconnects.
+      community.docker.docker_compose_v2_pull:
+        project_src: "{{ dep_project }}"
+        files: "{{ dep_files }}"
+        ignore_buildable: true
+      no_log: true
+      environment:
+        COMPOSE_PARALLEL_LIMIT: "1"
+      async: 14400
+      poll: 15
+      become: true
+      delegate_to: "{{ dep.host }}"
+      when: dep_missing | length > 0 and not ansible_check_mode and dep.name != 'dev'
+
+    - name: "If pulled: check which images are still missing"
+      # Its own register: a skipped task would overwrite the one above.
+      ansible.builtin.command:
+        argv: [docker, image, inspect, --format, present, "{{ item }}"]
+      loop: "{{ dep_missing }}"
+      register: dep_img_after
+      changed_when: false
+      failed_when: false
+      become: true
+      delegate_to: "{{ dep.host }}"
+      when:
+        - dep_missing | length > 0
+        - not ansible_check_mode
+
+    - name: Note the images Compose cannot plan past
+      ansible.builtin.set_fact:
+        dep_unplannable: >-
+          {{ dep_missing if ansible_check_mode else
+             (dep_img_after.results | default([]) | selectattr('rc', 'defined') | rejectattr('rc', 'eq', 0)
+              | map(attribute='item') | list) }}
+
+    - name: "If no image is missing: plan {{ dep.name }}, dry run"
+      # Always preview before approval. Keep pull: policy on both invocations: an explicit
+      # --pull would override pull_policy: never on locally built images.
+      community.docker.docker_compose_v2:
+        project_src: "{{ dep_project }}"
+        files: "{{ dep_files }}"
+        pull: policy
+        recreate: "{{ dep_recreate }}"
+        state: present
+      check_mode: true
+      no_log: true
+      register: dep_plan
+      # Only the filtered plan below predicts changes, and only in check mode.
+      changed_when: false
+      become: true
+      delegate_to: "{{ dep.host }}"
+      when: dep_unplannable | length == 0
+
+    - name: Note the plan's lines for {{ dep.name }}
+      # Exclude temporary <12 hex>_<name> renames during recreation and routine one-shot
+      # starts. Keep creation events. Avoid free-form messages from Compose.
+      ansible.builtin.set_fact:
+        dep_plan_lines: >-
+          {% if dep_unplannable | length > 0 %}{{ ['the host lacks ' ~ (dep_unplannable | join(', '))
+              ~ (', which up pulls or builds' if ansible_check_mode else ', which up builds')
+              ~ ', and recreates the containers using it. Compose cannot plan past a missing image,'
+              ~ ' so any other container changes only if its own config did'] }}{% else %}{% set out = [] %}{% for a in dep_plan.actions | default([]) %}{% if (a.id is not defined or a.id is not match('^[0-9a-f]{12}_')) and not ((a.id | default('')) in dep_oneshot and (a.status | default('')) == 'Starting') %}{% set _ = out.append((a.what | default('?')) ~ ' ' ~ (a.id | default('?')) ~ ': ' ~ (a.status | default(''))) %}{% endif %}{% endfor %}{{ out }}{% endif %}
+
+- name: Exclude activation for a file-only delivery
+  ansible.builtin.set_fact:
+    dep_plan_lines: []
+  when: dep_files_only
+
+- name: Ask before file delivery and activation
+  block:
+    - name: Note whether the plan changes {{ dep.name }}
+      ansible.builtin.set_fact:
+        dep_activate: "{{ not dep_files_only and (dep_plan_lines | length > 0 or (dep.name == 'dev' and dep_write) or dep_recreate == 'always') }}"
+        dep_plan_changed: "{{ dep_write or (not dep_files_only and (dep_plan_lines | length > 0 or dep_recreate == 'always')) }}"
+      changed_when: ansible_check_mode and dep_activate
+
+    - name: Print what up would do to {{ dep.name }}
+      ansible.builtin.debug:
+        msg: >-
+          {{ dep.name }} on {{ dep.host }}:
+          {{ 'files only; no container operations.' if dep_files_only else 'would change: ' ~ (dep_plan_lines | join('; ')) if dep_plan_lines else 'forced recreation requested.' if dep_recreate == 'always' else 'no actions reported by Compose.' }}
+
+    - name: "If changes and not --check: ask about {{ dep.name }}"
+      ansible.builtin.pause:
+        prompt: >-
+          Redeploy {{ dep.name }} on {{ dep.host }}?
+          Install listed files and {{ 'run up (possible outage)' if dep_activate else 'leave containers alone' }}? [y/N]
+      register: dep_answer
+      when:
+        - (dep_plan_changed | bool)
+        - not ansible_check_mode
+        - not (assume_yes | default(false) | bool)
+
+    - name: Note whether to go ahead with {{ dep.name }}
+      ansible.builtin.set_fact:
+        dep_go: >-
+          {{ (dep_plan_changed | bool) and not ansible_check_mode and
+             ((assume_yes | default(false) | bool) or
+              ((dep_answer.user_input | default('') | lower) in ['y', 'yes'])) }}
+
+    - name: Recheck backing storage immediately before approved changes
+      ansible.builtin.include_role:
+        name: compose_deployment
+        tasks_from: storage
+      vars:
+        compose_deployment_item: "{{ dep }}"
+        compose_candidate_only: true
+      when: dep_go
+
+    - name: Install approved changes
+      ansible.builtin.include_role:
+        name: compose_deployment
+        tasks_from: deliver
+      when: dep_go
+
+    - name: Separate activation from file delivery
+      ansible.builtin.set_fact:
+        dep_up_go: "{{ dep_go and dep_activate }}"
+
+    - name: Verify the installed project and backing storage before activation
+      ansible.builtin.include_role:
+        name: compose_deployment
+        tasks_from: storage
+      vars:
+        compose_deployment_item: "{{ dep }}"
+      when: dep_up_go
+
+    - name: Stat the prepare hook for {{ dep.name }}
+      ansible.builtin.stat:
+        path: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/prepare.yml"
+      register: dep_prepare
+      when: dep_up_go | bool
+
+    - name: "If going ahead and it has a prepare hook: run it"
+      ansible.builtin.include_tasks: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/prepare.yml"
+      when:
+        - dep_up_go | bool
+        - dep_prepare.stat.exists | default(false)
+
+    - name: "If going ahead and one-shots: read when each last finished"
+      # The proof a one-shot RAN in this `up`, and not that it exited 0 some other day: its
+      # FinishedAt moves. One inspect per name, so an absent one (a first bring-up) reads as
+      # empty for that name alone, and any time differs from it.
+      ansible.builtin.command:
+        argv: ['docker', 'inspect', '-f', '{% raw %}{{.State.FinishedAt}}{% endraw %}', '{{ item }}']
+      loop: "{{ dep_oneshot }}"
+      register: dep_oneshot_fin_before
+      changed_when: false
+      failed_when: false
+      become: true
+      delegate_to: "{{ dep.host }}"
+      when: dep_up_go | bool and dep_oneshot | length > 0
+
+    - name: "If going ahead: read container ids of {{ dep.name }}"
+      # Approval and preparation can outlive the plan. Take a fresh snapshot
+      # with the same full IDs community.docker returns immediately after up.
+      ansible.builtin.command:
+        cmd: docker compose ps -a --no-trunc --format '{% raw %}{{.ID}}{% endraw %}'
+        chdir: "{{ dep_dir }}"
+      no_log: true
+      register: dep_ids_before
+      changed_when: false
+      become: true
+      delegate_to: "{{ dep.host }}"
+      when: dep_up_go | bool
+
+    - name: "If going ahead: redeploy {{ dep.name }}"
+      community.docker.docker_compose_v2:
+        project_src: "{{ dep_dir }}"
+        pull: policy
+        recreate: "{{ dep_recreate }}"
+        state: present
+      no_log: true
+      register: dep_up
+      become: true
+      delegate_to: "{{ dep.host }}"
+      when: dep_up_go | bool
+
+    - name: "If going ahead: wait for {{ dep.name }} to settle"
+      # `starting` is a healthcheck that has not answered yet; `Restarting` is a crash loop. Both
+      # read as not yet; the check after says what the end state means.
+      ansible.builtin.command:
+        cmd: docker compose ps -a --format '{% raw %}{{.Name}} {{.Status}}{% endraw %}'
+        chdir: "{{ dep_dir }}"
+      no_log: true
+      register: dep_status
+      until: dep_status.stdout is not search('starting|Restarting')
+      retries: 20
+      delay: 15
+      changed_when: false
+      become: true
+      delegate_to: "{{ dep.host }}"
+      when: dep_up_go | bool
+
+    - name: "If going ahead and one-shots: read when each finished now"
+      ansible.builtin.command:
+        argv: ['docker', 'inspect', '-f', '{% raw %}{{.State.FinishedAt}}{% endraw %}', '{{ item }}']
+      loop: "{{ dep_oneshot }}"
+      register: dep_oneshot_fin_after
+      changed_when: false
+      failed_when: false
+      become: true
+      delegate_to: "{{ dep.host }}"
+      when: dep_up_go | bool and dep_oneshot | length > 0
+
+    - name: "If going ahead: note what is not up in {{ dep.name }}"
+      # A one-shot must exit 0 with a new finish time to prove it ran this time.
+      ansible.builtin.set_fact:
+        dep_not_up: >-
+          {{ dep_status.stdout_lines | compose_status_errors(
+               dep_expected, dep_up.containers | map(attribute='Name') | list,
+               dep_oneshot, dep_oneshot_fin_before.results | default([]),
+               dep_oneshot_fin_after.results | default([])) }}
+      no_log: true
+      when: dep_up_go | bool
+
+    - name: "If going ahead: check {{ dep.name }} is all up"
+      ansible.builtin.assert:
+        that: dep_up.containers | length > 0 and dep_not_up | length == 0
+        fail_msg: >-
+          Not up after the redeploy on {{ dep.host }}:
+          {{ dep_not_up | join('; ') }}.
+          The rest of this run is stopped. `sudo docker compose logs` in {{ dep_dir }} says why;
+          the deployment is as the failed `up` left it.
+        success_msg: "{{ dep.name }}: all containers up{{ ', ' ~ (dep_oneshot | join(', ')) ~ ' ran and exited 0' if dep_oneshot | length > 0 else '' }}"
+      when: dep_up_go | bool
+
+    - name: Stat the probe hook for {{ dep.name }}
+      ansible.builtin.stat:
+        path: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/probe.yml"
+      register: dep_probe
+      when: dep_up_go | bool
+
+    - name: "If going ahead and it has a probe hook: run it"
+      ansible.builtin.include_tasks: "{{ ansible_root }}/deploy-hooks/{{ dep.name }}/probe.yml"
+      when:
+        - dep_up_go | bool
+        - dep_probe.stat.exists | default(false)
+
+    - name: "If going ahead: print which were recreated"
+      ansible.builtin.debug:
+        msg: >-
+          {{ dep.name }}: recreated {{ dep_up.containers
+               | rejectattr('ID', 'in', dep_ids_before.stdout_lines) | map(attribute='Name') | list or 'none' }};
+          unchanged {{ dep_up.containers
+               | selectattr('ID', 'in', dep_ids_before.stdout_lines) | map(attribute='Name') | list or 'none' }}
+      when: dep_up_go | bool
+
+    - name: "If declined: note it for the closing line"
+      ansible.builtin.set_fact:
+        deploy_declined: "{{ (deploy_declined | default([])) + [dep.host ~ '/' ~ dep.name] }}"
+      when:
+        - (dep_plan_changed | bool)
+        - not ansible_check_mode
+        - not (dep_go | bool)
+
+    - name: Note what happened to {{ dep.name }}
+      ansible.builtin.set_fact:
+        deploy_summary: >-
+          {{ (deploy_summary | default([])) + [dep.host ~ '/' ~ dep.name ~ ': ' ~
+             ('redeployed' if dep_up_go else
+              'files delivered; when ready to activate dev builds, Samba, ingress or rotated tunnel files, deploy with -e recreate=true even if Compose reports no changes'
+              if dep_go and dep_files_only else 'files delivered' if dep_go | bool else
+              'plan only (--check)' if ansible_check_mode and (dep_plan_changed | bool) else
+              'nothing to change' if not (dep_plan_changed | bool) else
+              'skipped, not confirmed')] }}

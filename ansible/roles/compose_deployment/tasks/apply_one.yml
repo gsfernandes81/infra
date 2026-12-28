@@ -1,0 +1,51 @@
+---
+- name: Recheck mounts immediately before startup
+  ansible.builtin.include_tasks: storage.yml
+  vars:
+    compose_deployment_item: "{{ sd_dep }}"
+  when: sd_start
+
+- name: "{{ sd_verb | capitalize }} the selected services in {{ sd_dep.name }}"
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'compose', sd_verb] + (sd_selection | map(attribute='service') | unique | list) }}"
+    chdir: "{{ sd_directory }}"
+  no_log: true
+  become: true
+  delegate_to: "{{ sd_dep.host }}"
+  when: not (sd_start and sd_dep.name == 'immich')
+
+- name: Start Immich in dependency order
+  ansible.builtin.include_tasks: immich.yml
+  vars:
+    compose_deployment_immich_host: "{{ sd_dep.host }}"
+  when: sd_start and sd_dep.name == 'immich'
+
+- name: Read the containers again and allow health checks to settle
+  ansible.builtin.command:
+    argv: "{{ ['docker', 'compose', 'ps', '-a', '--format', sd_format] + sd_services }}"
+    chdir: "{{ sd_directory }}"
+  register: sd_after
+  until: not sd_start or sd_after.stdout is not search('starting|restarting')
+  retries: 20
+  delay: 15
+  changed_when: false
+  no_log: true
+  become: true
+  delegate_to: "{{ sd_dep.host }}"
+
+- name: Verify identity, state and health of each selected container
+  ansible.builtin.assert:
+    that:
+      - current | length == 1
+      - current[0].split(' ', 4)[3] == sd_to_state
+      - not sd_start or 'unhealthy' not in current[0]
+    fail_msg: >-
+      {{ item.name }} ({{ item.id }}) missing, recreated or not {{ sd_to_state }}:
+      {{ current }}. Inspect the deployment logs before retrying.
+    success_msg: "{{ item.host }}/{{ item.dep }} {{ item.name }} ({{ item.id }}): {{ sd_to_state }}"
+  vars:
+    current: >-
+      {{ sd_after.stdout_lines | select('match', '^[^ ]+ [^ ]+ ' ~ (item.id | regex_escape) ~ ' ') | list }}
+  loop: "{{ sd_selection }}"
+  loop_control:
+    label: "{{ item.name }}"

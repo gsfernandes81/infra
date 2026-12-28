@@ -1,0 +1,44 @@
+---
+- name: Require a single HTTP(S) topic URL followed by one newline
+  ansible.builtin.assert:
+    that: lookup('file', _credential.src, rstrip=false) is match('^https?://[^/\s]+/\S+\n\Z')
+    quiet: true
+  no_log: true
+  when: vault_name.startswith('notifications/')
+
+- name: Validate the host tunnel before installation
+  when: vault_name.startswith('hosts/')
+  vars:
+    config_path: "{{ control_checkout }}/{{ host_system_dir }}/cloudflared-config.yml"
+    config: "{{ lookup('file', config_path) | from_yaml }}"
+    connector: "{{ lookup('file', _credential.src) | from_json }}"
+  block:
+    - name: Require a reviewed tunnel ID for a first installation without tracked configuration
+      ansible.builtin.assert:
+        that: config_path is file or tunnel_id is defined
+        fail_msg: For a new host supply tunnel_id from the verified recovery JSON.
+        quiet: true
+
+    - name: Match the connector to the host configuration or reviewed first tunnel
+      ansible.builtin.assert:
+        that:
+          - connector is mapping
+          - connector.AccountTag is string and connector.AccountTag | length > 0
+          - connector.TunnelSecret is string and connector.TunnelSecret | length > 0
+          - connector.TunnelID is match('^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$')
+          - connector.TunnelID == (config.tunnel if config_path is file else tunnel_id)
+          - config_path is not file or config['credentials-file'] == _credential.dest
+        quiet: true
+      no_log: true
+
+- name: Confirm explicit credential replacement from a reconciled controller
+  ansible.builtin.pause:
+    prompt: "Replace {{ _credential.dest }} without a backup or activation? Confirm recovery access first. [y/N]"
+  register: vault_answer
+  when: vault_rotate | default(false) and not ansible_check_mode
+
+- name: Stop before delivery or notification when rotation was declined
+  ansible.builtin.meta: end_host
+  when: >-
+    vault_rotate | default(false) and not ansible_check_mode and
+    vault_answer.user_input | default('') | lower not in ['y', 'yes']

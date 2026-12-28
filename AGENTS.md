@@ -1,7 +1,9 @@
 # Working on infra
 
 This repository holds fleet configuration. Keep application source, live data
-and secrets out of Git.
+and plaintext secrets out of Git. Service credentials may be committed only as
+designated Ansible Vault-encrypted files. Keep vault passwords, private
+identity keys and recovery material outside the repository.
 
 ## Scope and ownership
 

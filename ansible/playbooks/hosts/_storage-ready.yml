@@ -1,0 +1,12 @@
+---
+# Setup can reboot into a snapshot that installs Python.
+- name: Refuse maintenance during an incomplete storage transaction
+  ansible.builtin.raw: |
+    test -x /root || exit 1
+    if test -e /root/infra-storage.pending || test -L /root/infra-storage.pending; then
+      echo "Incomplete storage transaction; inspect offline" >&2
+      exit 1
+    fi
+  become: true
+  changed_when: false
+  check_mode: false

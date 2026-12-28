@@ -1,0 +1,12 @@
+---
+- name: Inspect destinations and restricted prerequisites privately on the host
+  ansible.builtin.script:
+    cmd: >-
+      {{ ansible_root }}/playbooks/files/compose-inputs.py {{ dep_dir | quote }} {{ dep_temp.path | quote }}
+      {{ garmin_src | default('-') | quote }} {{ garmin_url | default('-') | quote }}
+    executable: /usr/bin/python3
+  register: dep_input_check
+  changed_when: false
+  check_mode: false
+  become: true
+  delegate_to: "{{ dep.host }}"

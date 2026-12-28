@@ -1,141 +1,60 @@
 ---
-# Store a private ntfy URL with --limit zero -K. Anyone with the URL can read and post to the
-# topic. An optional test sends from the host; --check sends nothing. No current backup-age
-# check consumes the file.
-
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
   vars:
     required_group: fleet
     validate_limit: true
 
-- name: Store the backup alert's ntfy URL
+- name: Deliver the backup notification URL from Vault
   hosts: fleet
   gather_facts: false
-  become: false
-  pre_tasks:
+  vars:
+    vault_name: notifications/backup-ntfy-url.vault
+    topic: "{{ lookup('file', _credential.src, rstrip=false) }}"
+  tasks:
     - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
 
-  vars_prompt:
-    - name: ntfy_url
-      prompt: ntfy topic URL (not echoed)
-      private: true
-    - name: ntfy_test
-      prompt: Send one test message to it? [y/N]
-      private: false
-      default: "n"
-
-  vars:
-    state_dir: /var/lib/backup-alert
-    url_file: /var/lib/backup-alert/ntfy-url
-    # The file holds the URL and a newline, as a shell's `printf '%s\n'` writes it; the
-    # alert's $(cat …) drops the newline.
-    url_sha1: "{{ (ntfy_url ~ '\n') | hash('sha1') }}"
-
-  tasks:
-    # The messages name neither the URL nor any part of it.
-    - name: Check the URL looks like one
+    - name: Require zero and the mapped notification credential
       ansible.builtin.assert:
         that:
-          - ntfy_url is match('^https?://[^\s/]+/\S+$')
-        fail_msg: >-
-          What was typed is not a URL with a topic: http(s)://host/topic, no spaces.
-          Nothing has been written.
-        success_msg: ok
+          - inventory_hostname == 'zero'
+          - vault_name == 'notifications/backup-ntfy-url.vault'
+          - ntfy_url is not defined
+          - ntfy_test | default(false) is boolean
+        fail_msg: Use --limit zero, the designated Vault file and optionally boolean ntfy_test. Never pass a URL.
+        quiet: true
 
-    - name: Create {{ state_dir }}, root's alone
-      ansible.builtin.file:
-        path: "{{ state_dir }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0700"
-      become: true
+    - name: Deliver the reviewed topic without exposing its contents
+      ansible.builtin.import_role:
+        name: vault_delivery
 
-    # sha1 of the file against sha1 of what was typed, so the URL is never read back.
-    - name: Read the stored URL's checksum
+    - name: Verify installed topic and permissions before any test
       ansible.builtin.stat:
-        path: "{{ url_file }}"
-        checksum_algorithm: sha1
-      register: ntfy_before
+        path: "{{ _credential.dest }}"
+        get_mime: false
+        get_attributes: false
       become: true
-
-    - name: Note whether the URL changes
-      ansible.builtin.set_fact:
-        ntfy_writes: "{{ not ntfy_before.stat.exists or ntfy_before.stat.checksum | default('') != url_sha1 }}"
-
-    # stdin rather than copy's content, which stages the value in a temporary file on both
-    # machines. Written beside the file and renamed, so a failed write never leaves half a
-    # URL where the alert reads it. no_log because the URL is in the module's arguments;
-    # failed_when: false so a refusal is not censored with it, and the task after prints
-    # the shell's own message, which cannot contain the URL (it arrives on stdin).
-    - name: "If it changes: write the URL, root 0600"
-      ansible.builtin.command:
-        argv: [sh, -c, 'umask 077; cat > "$1.new" && chmod 600 "$1.new" && mv -f "$1.new" "$1"', sh, "{{ url_file }}"]
-        stdin: "{{ ntfy_url }}"
-      register: ntfy_write
+      register: ntfy_installed
       no_log: true
-      failed_when: false
-      when: ntfy_writes | bool and not ansible_check_mode
-      become: true
-
-    - name: "If the write failed: print why"
-      ansible.builtin.debug:
-        msg: "The write failed, rc {{ ntfy_write.rc }}: {{ ntfy_write.stderr | default('') | trim }}"
-      when: ntfy_write.rc | default(0) != 0
-
-    - name: Read the stored URL's checksum and mode
-      ansible.builtin.stat:
-        path: "{{ url_file }}"
-        checksum_algorithm: sha1
-      register: ntfy_after
-      when: not ansible_check_mode
-      become: true
-
-    - name: Check the file holds the URL, root 0600
-      ansible.builtin.assert:
-        that:
-          - ntfy_after.stat.exists
-          - ntfy_after.stat.checksum | default('') == url_sha1
-          - ntfy_after.stat.pw_name | default('') == 'root'
-          - ntfy_after.stat.mode | default('') == '0600'
-        fail_msg: >-
-          {{ url_file }} {{ 'does not hold what was typed' if ntfy_after.stat.checksum | default('') != url_sha1
-             else 'is ' ~ ntfy_after.stat.pw_name | default('?') ~ ' ' ~ ntfy_after.stat.mode | default('?') ~ ', not root 0600' }}.
-        success_msg: stored
+      failed_when: >-
+        ntfy_installed is failed or ntfy_installed.stat.mode != '0600' or
+        ntfy_installed.stat.uid != _credential.owner | int or
+        ntfy_installed.stat.checksum != topic | hash('sha1')
       when: not ansible_check_mode
 
-    # Report the HTTP status separately so a refusal cannot expose the URL.
-    - name: "If asked: send one test message"
+    - name: Send one explicitly requested test from zero
       ansible.builtin.uri:
-        url: "{{ ntfy_url }}"
+        url: "{{ topic | trim }}"
         method: POST
-        body: "Test from storage/store-backup-ntfy-url.yml on {{ inventory_hostname }}: the backup alert reaches this topic."
+        body: 'Test from zero: the backup alert reaches this topic.'
         headers:
-          Title: "{{ inventory_hostname }} backup"
-        status_code: [-1, 200, 201, 202, 204, 400, 401, 403, 404, 429, 500, 502, 503]
+          Title: zero backup
+        follow_redirects: none
+        use_netrc: false
+        status_code: [200, 201, 202, 204]
         timeout: 30
-      register: ntfy_sent
-      no_log: true
-      failed_when: false
-      when: ntfy_test | lower in ['y', 'yes'] and not ansible_check_mode
       become: true
-
-    - name: Print what was stored and sent
-      ansible.builtin.debug:
-        msg: >-
-          {{ (['DRY RUN: ' ~ url_file ~ (' would be written.' if ntfy_writes | bool else ' already holds this URL.')
-               ~ ' No message was sent.'] if ansible_check_mode else
-              [url_file ~ (' written' if ntfy_writes | bool else ' already held this URL, unchanged') ~ ', root 0600.',
-               ('Test message: ' ~ ('no answer (connection failed or timed out)' if ntfy_sent.status | default(-1) == -1
-                 else 'HTTP ' ~ ntfy_sent.status) ~ '.') if ntfy_sent is not skipped else 'No test message sent.']) }}
-
-    - name: "If sent: check ntfy accepted it"
-      ansible.builtin.assert:
-        that: ntfy_sent.status | default(-1) in [200, 201, 202, 204]
-        fail_msg: >-
-          The URL is stored, but the test message was not accepted
-          ({{ 'no answer' if ntfy_sent.status | default(-1) == -1 else 'HTTP ' ~ ntfy_sent.status }}).
-          Check the topic and the URL, then re-run with the right one.
-        success_msg: accepted
-      when: ntfy_sent is not skipped
+      no_log: true
+      diff: false
+      changed_when: true
+      when: ntfy_test | default(false) and not ansible_check_mode

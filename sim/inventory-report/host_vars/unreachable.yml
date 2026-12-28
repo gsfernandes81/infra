@@ -1,0 +1,3 @@
+---
+# Deliberately empty: no synthetic_facts, so this host renders as UNREACHABLE —
+# no facts were gathered and none of the audit reads are defined.

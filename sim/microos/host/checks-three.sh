@@ -28,7 +28,10 @@ check "the mount starts Docker and both timers" sh -c '
 	w=$(systemctl show -p Wants --value media-backup.mount); echo "$w"
 	for u in docker.service backup-pull.timer backup-scrub.timer; do echo "$w" | grep -qw "$u" || exit 1; done'
 check "the timers wait for the mount, not started at boot" sh -c '
-	! systemctl is-active --quiet backup-pull.timer && ! systemctl is-active --quiet backup-scrub.timer'
+	for u in backup-pull.timer backup-scrub.timer; do
+		[ "$(systemctl show -p LoadState --value "$u")" = loaded ] &&
+		[ "$(systemctl show -p ActiveState --value "$u")" = inactive ] || exit 1
+	done'
 # Leap's docker.socket is BindsTo=docker.service; enabled, a client's connection would start
 # Docker by another road, so a preset that enables it should show here.
 check "docker.socket is disabled and idle" sh -c '
@@ -42,9 +45,11 @@ check "backup has no shell and no password; restore has a shell for its forced c
 	getent passwd restore | grep -q ":/home/restore:/bin/bash$" &&
 	passwd -S backup | grep -qE "^backup L" && passwd -S restore | grep -qE "^restore L"'
 check "their homes and .ssh are root's, so neither can change its keys or ssh config" sh -c '
-	stat -c "%U %a %n" /home/backup /home/backup/.ssh /home/restore /home/restore/.ssh | tee /dev/stderr |
-		grep -v "^root 755 " | grep -q . && exit 1 || exit 0'
-check "backup logs in nowhere on three: no authorized_keys" test ! -e /home/backup/.ssh/authorized_keys
+	for d in /home/backup /home/backup/.ssh /home/restore /home/restore/.ssh; do
+		[ -d "$d" ] && [ ! -L "$d" ] && [ "$(stat -c "%U:%G:%a" "$d")" = root:root:755 ] || exit 1
+	done'
+check "backup logs in nowhere on three: no authorized_keys" sh -c '
+	f=/home/backup/.ssh/authorized_keys; [ ! -e "$f" ] && [ ! -L "$f" ]'
 check "backup's ssh config and zero's pinned host key are root's, 644" sh -c '
 	s=$(stat -c "%U %a" /home/backup/.ssh/config /home/backup/.ssh/known_hosts | sort -u); echo "$s"
 	[ "$s" = "root 644" ] && grep -q "^zero ssh-ed25519 " /home/backup/.ssh/known_hosts &&
@@ -60,8 +65,10 @@ check "the pull, its snapshot service and three's snapper config are in place" s
 	[ -x /usr/local/bin/backup-pull ] && systemctl cat backup-pull.service backup-snapshot.service > /dev/null &&
 	systemctl show -p OnSuccess --value backup-pull.service | grep -qw backup-snapshot.service'
 check "nothing of the old push is left: no rsync-backup.conf, no mirror-snapshot script, service or timer" sh -c '
-	! ls /etc/rsync-backup.conf /usr/local/sbin/mirror-snapshot /etc/systemd/system/mirror-snapshot.timer \
-		/etc/systemd/system/mirror-snapshot.service 2>/dev/null'
+	for f in /etc/rsync-backup.conf /usr/local/sbin/mirror-snapshot /etc/systemd/system/mirror-snapshot.timer \
+		/etc/systemd/system/mirror-snapshot.service; do
+		[ ! -e "$f" ] && [ ! -L "$f" ] || exit 1
+	done'
 check "/rsyncd-munged does not exist, so no munged symlink leads anywhere" test ! -e /rsyncd-munged
 
 echo "-- networks"
@@ -83,5 +90,4 @@ check "argon-fan is enabled and runs, waiting for its bus" sh -c '
 	systemctl is-enabled argon-fan.service && systemctl is-active argon-fan.service'
 check "i2c-dev is loaded at boot" test -d /sys/module/i2c_dev
 show sh -c 'journalctl -b --no-pager -u argon-fan | tail -n 4'
-show sh -c 'findmnt -no FSTYPE,OPTIONS /boot/efi || echo "nothing mounted at /boot/efi"
-	tail -n 1 /boot/efi/extraconfig.txt 2>&1; grep "extraconfig\|boot/efi" /var/log/infra-firstboot.log'
+check "firmware installed on FAT" sh -c 'findmnt -n -M /boot/efi -t vfat && test -s /boot/efi/extraconfig.txt'

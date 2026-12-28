@@ -18,7 +18,7 @@ services:
     container_name: bot
     restart: always
     build:
-      context: ${SRC_ROOT:?set SRC_ROOT in deployments/ionic-traces/.env, e.g. /home/gavin/src}/ionic-traces
+      context: ${SRC_ROOT:?set SRC_ROOT in the reviewed Vault environment, e.g. /home/gavin/src}/ionic-traces
       target: bot
     environment:
       - MYSQL_HOSTNAME=mysql-ionic
@@ -31,7 +31,7 @@ services:
     container_name: web
     restart: always
     build:
-      context: ${SRC_ROOT:?set SRC_ROOT in deployments/ionic-traces/.env, e.g. /home/gavin/src}/ionic-traces
+      context: ${SRC_ROOT:?set SRC_ROOT in the reviewed Vault environment, e.g. /home/gavin/src}/ionic-traces
       target: web
     ports:
       - 7777:7777

@@ -1,7 +1,7 @@
 ---
 # Run after joining the tailnet with --limit zero -K. Never replace an existing key: three
 # must authorise its public half before restores can work. Verify the printed fingerprints
-# before updating restore-authorized-keys and zero-known-hosts under hosts/three/leap/system/.
+# before updating restore-authorized-keys and zero-known-hosts under ansible/roles/backup/files/receiver/.
 # The private key stays on zero. Remove a legacy mirror-backup key only after revoking it on
 # three.
 
@@ -21,33 +21,20 @@
   vars:
     key: /root/.ssh/restore
     host_key: /etc/ssh/ssh_host_ed25519_key.pub
-    # Match bin/_infra.py: leap/MOVED selects the Leap paths for system files and Tailscale.
-    bk_host_dir: "{{ control_checkout }}/hosts/{{ inventory_hostname }}"
-    bk_conf: >-
-      hosts/{{ inventory_hostname }}/{{ 'leap/system' if (bk_host_dir ~ '/leap/MOVED') is file
-      else 'system' }}/rsyncd-backup.conf
-    tailscale_bin: >-
-      {{ '/usr/bin/tailscale' if (bk_host_dir ~ '/leap/MOVED') is file
-      else '/usr/local/bin/tailscale' }}
+    tailscale_bin: /usr/bin/tailscale
 
   tasks:
-    - name: Read whether three pulls this host's snapshots
-      ansible.builtin.stat:
-        path: "{{ control_checkout }}/{{ bk_conf }}"
-      register: bk_tracked
-      delegate_to: localhost
-
-    - name: Check three pulls {{ inventory_hostname }}'s snapshots
+    - name: Require the installed Leap sender
       ansible.builtin.assert:
-        that: bk_tracked.stat.exists
-        fail_msg: >-
-          {{ bk_conf }} is not in this checkout,
-          so three pulls no backup from {{ inventory_hostname }} and it needs no restore key.
-          Nothing has been made.
-        success_msg: tracked
+        that:
+          - inventory_hostname == 'zero'
+          - "'leap' in group_names"
+          - backup_side | default('') == 'sender'
+        fail_msg: Only the backup sender needs a restore key. Nothing has been made.
 
     - name: Read whether {{ inventory_hostname }} is on the tailnet
       ansible.builtin.command: "{{ tailscale_bin }} status --json"
+      no_log: true
       register: bk_ts
       changed_when: false
       failed_when: false
@@ -66,10 +53,46 @@
           Join it to the tailnet first. Nothing has been made.
         success_msg: on the tailnet
 
+    - name: Require safe parents before creating an identity
+      ansible.builtin.include_role:
+        name: backup
+        tasks_from: directory
+        apply:
+          become: true
+      loop: [/root, /root/.ssh]
+      loop_control:
+        loop_var: directory
+
+    - name: Inspect identity paths without reading key material
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+        get_checksum: false
+        get_mime: false
+        get_attributes: false
+      loop: ["{{ key }}", "{{ key }}.pub"]
+      register: bk_pair
+      become: true
+
+    - name: Refuse links, partial pairs or unsafe identity files
+      ansible.builtin.assert:
+        that:
+          - bk_pair.results[0].stat.exists == bk_pair.results[1].stat.exists
+          - >-
+            not item.stat.exists or
+            (item.stat.isreg and item.stat.nlink == 1 and item.stat.uid == 0 and
+             not item.stat.wgrp and not item.stat.woth)
+        fail_msg: Review the installed restore key pair before continuing
+        quiet: true
+      loop: "{{ bk_pair.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
     - name: Create /root/.ssh, root's alone
       ansible.builtin.file:
         path: /root/.ssh
         state: directory
+        follow: false
         owner: root
         group: root
         mode: "0700"
@@ -88,19 +111,29 @@
     - name: Read the key's owner and mode and its public half
       ansible.builtin.shell: |
         set -e
+        # Fingerprint exactly the public fields used in the handoff.
+        public() {
+          awk 'NR == 1 && $1 == "ssh-ed25519" {print $1, $2}' "$1"
+        }
+        fingerprint() {
+          printf '%s\n' "$1" | ssh-keygen -lf - | awk '$1 == 256 && $NF == "(ED25519)" {print $2}'
+        }
+        pub=$(public {{ key }}.pub)
+        host=$(public {{ host_key }})
         stat -c 'mode=%U %a' {{ key }}
         printf 'derived=%s\n' "$(ssh-keygen -y -f {{ key }} | cut -d' ' -f1,2)"
-        printf 'pub=%s\n' "$(cat {{ key }}.pub)"
-        printf 'fp=%s\n' "$(ssh-keygen -lf {{ key }}.pub | cut -d' ' -f2)"
-        printf 'host=%s\n' "$(cut -d' ' -f1,2 {{ host_key }})"
-        printf 'hostfp=%s\n' "$(ssh-keygen -lf {{ host_key }} | cut -d' ' -f2)"
+        printf 'pub=%s\nfp=%s\n' "$pub" "$(fingerprint "$pub")"
+        printf 'host=%s\nhostfp=%s\n' "$host" "$(fingerprint "$host")"
       register: bk_read
+      no_log: true
       changed_when: false
+      check_mode: false
       when: not ansible_check_mode or not bk_made is changed
       become: true
 
     - name: Read {{ inventory_hostname }}'s tailnet address
       ansible.builtin.command: "{{ tailscale_bin }} ip -4"
+      no_log: true
       register: bk_ip
       changed_when: false
       check_mode: false
@@ -110,6 +143,21 @@
       ansible.builtin.set_fact:
         bk: "{{ dict(bk_read.stdout_lines | default([]) | map('split', '=', 1)) }}"
         bk_addr: "{{ bk_ip.stdout_lines[0] | default('') | trim }}"
+      no_log: true
+
+    - name: Verify the restore pair, host key and fingerprints before sharing
+      ansible.builtin.assert:
+        that:
+          - bk.mode | default('') == 'root 600'
+          - bk.pub | default('') is match('^ssh-ed25519 [A-Za-z0-9+/]+$')
+          - bk.derived | default('') == bk.pub
+          - bk.host | default('') is match('^ssh-ed25519 [A-Za-z0-9+/]+$')
+          - bk.fp | default('') is match('^SHA256:[A-Za-z0-9+/]{43}$')
+          - bk.hostfp | default('') is match('^SHA256:[A-Za-z0-9+/]{43}$')
+          - bk_addr is match('^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])(\.([0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])){2}$')
+        fail_msg: Restore key verification failed. Check the key pair, mode, host key, fingerprints and tailnet address.
+        quiet: true
+      when: not (ansible_check_mode and bk_made is changed)
 
     - name: Print the three values for three's files
       ansible.builtin.debug:
@@ -118,28 +166,11 @@
              if ansible_check_mode and bk_made is changed else
              [('Made ' if bk_made is changed else 'Already there, not touched: ') ~ key ~ '.',
               'Send the infra agent these three. The key and the address are for'
-                ~ ' hosts/three/leap/system/restore-authorized-keys:',
-              'key:     ' ~ bk.pub | default('?'),
+                ~ ' ansible/roles/backup/files/receiver/restore-authorized-keys:',
+              'key:     ' ~ bk.pub ~ ' ' ~ inventory_hostname ~ ' restore',
               'address: ' ~ bk_addr,
-              'The host key is for hosts/three/leap/system/zero-known-hosts:',
-              'host key: ' ~ bk.host | default('?'),
-              'fingerprints: ' ~ bk.fp | default('?') ~ ' for the key, ' ~ bk.hostfp | default('?')
+              'The host key is for ansible/roles/backup/files/receiver/zero-known-hosts:',
+              'host key: ' ~ bk.host,
+              'fingerprints: ' ~ bk.fp ~ ' for the key, ' ~ bk.hostfp
                 ~ ' for the host key, for the infra agent to check each against, since a long'
                 ~ ' line wraps on a phone.'] }}
-
-    - name: Check the key is root's and the pair matches
-      ansible.builtin.assert:
-        that:
-          - bk.mode | default('') == 'root 600'
-          - bk.derived | default('') | length > 0
-          - bk.pub | default('') is match(bk.derived | default('') | regex_escape ~ '( |$)')
-          - bk_addr is match('^100\.')
-          - bk.host | default('') is match('ssh-ed25519 ')
-        fail_msg: >-
-          {{ key }} is {{ bk.mode | default('unreadable') }} (root 600 wanted), its public
-          file {{ 'matches' if bk.pub | default('') is match(bk.derived | default('-') | regex_escape) else 'DOES NOT MATCH' }}
-          it, the address read is '{{ bk_addr }}', and the host key read is
-          '{{ bk.host | default('nothing') }}'. Fix that by hand before sending
-          anything to the infra agent.
-        success_msg: ok
-      when: not (ansible_check_mode and bk_made is changed)

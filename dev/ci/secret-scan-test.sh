@@ -49,3 +49,25 @@ git commit -qm 'Add synthetic key'
 git rm -q config.txt
 git commit -qm 'Remove synthetic key'
 expect_rejected 3 'leaks found:' "$base..HEAD"
+
+# Keyless structural fixture; sim/test-vault.py uses real ephemeral encryption.
+file=vault/deployments/samba/env.vault
+mkdir -p "${file%/*}"
+printf '["deployments/samba/env.vault"]\n' > vault/manifest.json
+python3 -c 'import textwrap
+inner = b"\n".join([b"a"*64, b"b"*64, b"c"*32])
+print("$ANSIBLE_VAULT;1.1;AES256")
+print(textwrap.fill(inner.hex(), 80))' > "$file"
+git add vault
+"$repo/bin/check-secrets"
+git commit -qm 'Well-formed vault envelope at a designated path'
+base=$(git rev-parse HEAD)
+
+printf 'PLAINTEXT=%s\n' "$body" > "$file"
+git add "$file"
+git restore --source=HEAD --worktree "$file"
+expect_rejected 1 'invalid Vault'
+git commit -qm 'Plaintext at a designated path'
+git add "$file"
+git commit -qm 'Restore envelope'
+expect_rejected 1 'invalid Vault' "$base..HEAD"

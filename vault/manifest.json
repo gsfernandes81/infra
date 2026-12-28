@@ -1,0 +1,19 @@
+[
+  "deployments/calibre-web/env.vault",
+  "deployments/calibre-web/tunnel.json.vault",
+  "deployments/dev/env.vault",
+  "deployments/dev/tunnel.json.vault",
+  "deployments/garmin-mcp/env.vault",
+  "deployments/garmin-mcp/tunnel.json.vault",
+  "deployments/immich/env.vault",
+  "deployments/ionic-traces/env.vault",
+  "deployments/samba/env.vault",
+  "deployments/send2ereader/env.vault",
+  "deployments/send2ereader/tunnel.json.vault",
+  "deployments/torrents/env.vault",
+  "hosts/one/tunnel.json.vault",
+  "hosts/two/tunnel.json.vault",
+  "hosts/three/tunnel.json.vault",
+  "hosts/zero/tunnel.json.vault",
+  "notifications/backup-ntfy-url.vault"
+]

@@ -13,7 +13,7 @@
 # by design — `--no-autoupdate` is in the image's entrypoint,
 # and an in-container update would land in a layer the next recreate throws away.
 name: calibre-web
-x-required-mounts: []
+x-required-mounts: [/media/calibre/library, /media/calibre/config]
 
 x-logging: &logging
   # Capped, because the Kobo's path is reachable without a login and every hit on it —
@@ -29,13 +29,13 @@ services:
     container_name: calibre-web
     restart: unless-stopped
     environment:
-      PUID: ${PUID:?set PUID in deployments/calibre-web/.env — the uid that owns the library}
-      PGID: ${PGID:?set PGID in deployments/calibre-web/.env}
-      TZ: ${TZ:?set TZ in deployments/calibre-web/.env, e.g. Europe/London}
+      PUID: ${PUID:?set PUID in the reviewed Vault environment — the uid that owns the library}
+      PGID: ${PGID:?set PGID in the reviewed Vault environment}
+      TZ: ${TZ:?set TZ in the reviewed Vault environment, e.g. Europe/London}
     volumes:
       # Both are subvolumes on one's array, behind the mount guards.
-      - ${CALIBRE_CONFIG:?set CALIBRE_CONFIG in deployments/calibre-web/.env}:/config
-      - ${CALIBRE_LIBRARY:?set CALIBRE_LIBRARY in deployments/calibre-web/.env}:/books
+      - ${CALIBRE_CONFIG:?set CALIBRE_CONFIG in the reviewed Vault environment}:/config
+      - ${CALIBRE_LIBRARY:?set CALIBRE_LIBRARY in the reviewed Vault environment}:/books
     # No `ports:`. The sidecar reaches it over the project network; nothing else should.
     #
     # Capped from day one. `one` has 1 GB (swap is 768 MB of zram, then the SSD), beside
@@ -48,19 +48,21 @@ services:
     image: cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39
     container_name: calibre-web-cloudflared
     restart: unless-stopped
-    # The image's ENTRYPOINT is `cloudflared --no-autoupdate`. The tunnel id is an argument
-    # because the image has no shell to read it out of the credentials file; the play that
-    # wrote the credentials wrote TUNNEL_ID into .env in the same run, so the two agree.
-    command: tunnel --config /etc/cloudflared/config.yml run ${TUNNEL_ID:?run ansible/playbooks/cloudflare/deployment-tunnel.yml -e deployment=calibre-web — it writes TUNNEL_ID}
+    # The installed environment and credential must name the same tunnel.
+    command: tunnel --config /etc/cloudflared/config.yml run ${TUNNEL_ID:?install the reviewed Vault environment}
     volumes:
       # `z` labels both files for containers where SELinux enforces, as on Leap, which
       # otherwise refuses a container any file in a home directory ("permission denied" on
-      # config.yml, found at one's move). Docker relabels at every start, so a file git
-      # rewrites is labelled again. Where SELinux is off it does nothing.
+      # config.yml, found at one's move). Docker relabels at every start, so a replaced
+      # file is labelled again. Where SELinux is off it does nothing.
       - ./cloudflared.yml:/etc/cloudflared/config.yml:ro,z
       # Outside the repo checkout, owned by 65532 (the image's user) at 0600 — the play
       # sets both. A root-owned 0600 file here is unreadable and the connector dies on start.
-      - ${TUNNEL_CREDENTIALS:?run ansible/playbooks/cloudflare/deployment-tunnel.yml -e deployment=calibre-web — it writes TUNNEL_CREDENTIALS}:/etc/cloudflared/creds.json:ro,z
+      - type: bind
+        source: ./tunnel.json
+        target: /etc/cloudflared/creds.json
+        read_only: true
+        bind: { create_host_path: false, selinux: z }
     # `tunnel ready` asks the metrics server's /ready, which answers 200 once at least one
     # connection to the edge is registered (subcommands.go, buildReadyCommand).
     # Health is a reading, not an action: nothing restarts on it.

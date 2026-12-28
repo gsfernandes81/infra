@@ -13,12 +13,18 @@ in [host_vars](ansible/host_vars/).
 `zero`, `one` and `three` run Docker Compose on openSUSE Leap Immutable.
 `two` runs Alpine.
 
+For existing installations, use the [per-host migration and recovery runbook](docs/migration.md)
+before switching controllers or changing host checkouts.
+
 ## Where to make a change
 
 - **For Services:** Edit the Compose files in [deployments/](deployments/).
-  Host-specific values and secrets stay in untracked `.env` files on the host.
-- **For System files:** Edit `hosts/<host>/leap/system/` on Leap or
-  `hosts/two/system/` on Alpine. Each file's `infra-` header gives its install path.
+  The controller delivers public files to `/opt/infra/<name>/` and installs
+  [Vault credentials](docs/service-vault.md) separately.
+- **For System files:** Review the [roles](ansible/roles/), inventory and
+  native files under `hosts/`. Use `hosts/configure.yml` from the controller.
+  Managed hosts need no infrastructure checkout. Keep existing recovery
+  copies. [Automated bare-metal recovery is unavailable](ansible/README.md#rebuilding-an-existing-leap-host).
 - **For Administration:** On the phone (Termux) or laptop (WSL), run
   [Ansible operations](ansible/README.md) from `ansible/` so Ansible loads the
   repository's configuration and inventory. The [development container](dev/)
@@ -26,7 +32,8 @@ in [host_vars](ansible/host_vars/).
 
 ## Secret checks
 
-The pre-commit hook checks staged paths against the repo's `.gitignore` and
+The pre-commit hook checks staged paths against the repo's `.gitignore`,
+validates [service Vault files](docs/service-vault.md) with Python 3 and
 uses Gitleaks to scan staged changes. `.env.example` is allowed by name and
 still scanned; use placeholders for values. CI repeats the checks on commits
 introduced by pull requests and pushes to `main`. Its logs omit matched

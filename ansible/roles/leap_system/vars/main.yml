@@ -1,0 +1,23 @@
+---
+leap_policy:
+  - src: rebootmgr.conf
+    dest: /etc/rebootmgr/rebootmgr.conf
+  - src: transactional-update.conf
+    dest: /etc/transactional-update.conf
+  - src: tailscale.repo
+    dest: /etc/zypp/repos.d/tailscale-stable.repo
+  - src: zram-generator.conf
+    dest: /etc/systemd/zram-generator.conf
+  - src: cloudflared.service
+    dest: /etc/systemd/system/cloudflared.service
+leap_docker_files:
+  - src: "{{ leap_docker_dropin }}"
+    dest: /etc/systemd/system/docker.service.d/infra-mounts.conf
+argon_files:
+  - src: i2c-dev.conf
+    dest: /etc/modules-load.d/i2c-dev.conf
+  - src: argon-fan
+    dest: /usr/local/sbin/argon-fan
+    mode: "0755"
+  - src: argon-fan.service
+    dest: /etc/systemd/system/argon-fan.service

@@ -1,0 +1,9 @@
+---
+- name: Check the controller deployment inputs are committed
+  ansible.builtin.command:
+    argv: [git, --no-optional-locks, status, --porcelain, --, deployments, dev, ansible/host_vars, ansible/deploy-hooks]
+    chdir: "{{ control_checkout }}"
+  register: compose_review
+  changed_when: false
+  check_mode: false
+  failed_when: compose_review.rc != 0 or compose_review.stdout != ''
