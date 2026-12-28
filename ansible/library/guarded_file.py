@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible.module_utils.infra_sudoers import validate_policy
+from ansible.module_utils.infra_sudoers import validate_sudoers_policy
 
 
 def check_parents(directory):
@@ -51,7 +51,7 @@ def validate(kind, path):
         run("/usr/sbin/sshd", "-t")
     elif kind == "sudoers":
         run("/usr/sbin/visudo", "-cf", path)
-        validate_policy()
+        validate_sudoers_policy()
     elif kind == "openrc":
         run("sh", "-n", path)
     elif kind == "cloudflared":
@@ -174,7 +174,7 @@ def install(module):
             if read(path, modeless, labeled) != old:
                 raise ValueError("restored bytes or metadata differ")
             if kind == "sudoers":
-                validate_policy()
+                validate_sudoers_policy()
             if cache:
                 run("rc-update", "-u")
         except (ValueError, OSError, subprocess.CalledProcessError) as recovery:

@@ -32,7 +32,7 @@ def packaged_policy():
     return len(records) == 1 and records[0][3:7] == [digest.encode(), b"0100444", b"root", b"root"]
 
 
-def validate_policy():
+def validate_sudoers_policy():
     result = check(VISUDO, "-c")
     if result.returncode == 0:
         return
@@ -50,7 +50,7 @@ def validate_policy():
 
 if __name__ == "__main__":
     try:
-        validate_policy()
+        validate_sudoers_policy()
     except (ValueError, OSError):
         sys.exit("Full sudo policy validation failed")
     print("Full sudo policy validated")

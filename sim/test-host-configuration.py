@@ -40,7 +40,7 @@ class Sudoers(unittest.TestCase):
                 patch.object(Path, "read_text", return_value=f'ID="{distro}"'), \
                 patch.object(Path, "lstat", return_value=meta), \
                 patch.object(Path, "read_bytes", return_value=b"policy"):
-            self.policy.validate_policy()
+            self.policy.validate_sudoers_policy()
 
     def test_vendor_policy(self):
         self.check()
