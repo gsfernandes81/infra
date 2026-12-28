@@ -82,6 +82,12 @@ def unit(name):
 
 OPTION = re.compile(r'''([^,="'\\]+)(?:=("[^"]*"|[^",]*))?(?:,|$)''')
 OPTION_ESCAPE = re.compile(r"\\([0-7]{3}|x[0-9a-fA-F]{2}|.)")
+ACTIVATION = ("x-systemd.wanted-by", "x-systemd.required-by", "x-systemd.requires-mounts-for")
+SYNCTHING_EDGES = ("x-systemd.requires-mounts-for=/media/immich", "x-systemd.wanted-by=media-immich.mount")
+
+
+def activation_option(option):
+    return option.partition("=")[0].lower().replace("_", "-").startswith(ACTIVATION)
 
 
 def parse_options(where, text):
@@ -89,7 +95,7 @@ def parse_options(where, text):
     # literal keys and delimiters, keeping systemd's own unit escapes intact.
     error = f"{where}: ambiguous option spelling or separator"
     flags = {"auto", "noauto", "fail", "nofail", "x-systemd.automount"}
-    result = set()
+    result = []
     pos = 0
     while pos < len(text):
         match = OPTION.match(text, pos)
@@ -109,8 +115,9 @@ def parse_options(where, text):
                 require(key != "x-systemd.after", error)
                 for part in value[1:-1].split(",")[1:]:
                     name = part.partition("=")[0]
-                    require(name not in flags and name != "x-systemd.after" and "\\" not in name, error)
-        result.add(match[0].removesuffix(","))
+                    require(name not in flags and name != "x-systemd.after" and "\\" not in name
+                            and not activation_option(name), error)
+        result.append(match[0].removesuffix(","))
         pos = match.end()
     return result
 
@@ -136,6 +143,7 @@ def validate(crypt, fstab, known, encrypted):
         mappings[name] = unit(name)
         opts = parse_options(where, options)
         require("noauto" in opts and "auto" not in opts, f"{where}: mapping requires noauto")
+        require(not any(map(activation_option, opts)), f"{where}: unexpected mapping activation")
         crypt_rows.append((where, name, device_key, opts))
     names = {v: k for k, v in mappings.items()}
 
@@ -172,6 +180,7 @@ def validate(crypt, fstab, known, encrypted):
 
     seen = set()
     sources = {}
+    immich_source = None
     for where, fields, _ in entries(fstab, "fstab"):
         key = mount_key(fields)
         require(key not in seen, f"{where}: duplicate mount or swap source")
@@ -182,16 +191,27 @@ def validate(crypt, fstab, known, encrypted):
                 f"{where}: invalid dump or pass number")
         opts = parse_options(where, options)
         refs = dependencies(where, source, opts, encrypted.get(key[1]) if key[0] == "mount" else None)
-        sources.setdefault(source, []).append((where, opts, refs))
+        if key == ("mount", "/media/immich") and any(opt.startswith("x-systemd.after=" + UNIT) for opt in opts):
+            immich_source = source
+        sources.setdefault(source, []).append((where, key, opts, refs))
 
     require(all(("mount", target) in seen for target in encrypted), "missing primary encrypted mount")
     for source, group in sources.items():
-        backed = any(r for _, _, r in group)
-        for where, opts, refs in group:
+        backed = any(r for _, _, _, r in group)
+        for where, key, opts, refs in group:
             if source in members:
                 require(refs <= members[source], f"{where}: unexpected encrypted filesystem dependency")
+            # wanted-by and required-by override noauto in systemd's fstab
+            # generator. Only zero's sibling may follow the unlocked primary.
+            sibling = immich_source is not None and key == ("mount", "/media/syncthing")
+            if backed or sibling:
+                expected = SYNCTHING_EDGES if sibling else ()
+                require((not sibling or source == immich_source)
+                        and tuple(sorted(filter(activation_option, opts))) == expected,
+                        f"{where}: unexpected or missing encrypted mount activation")
             if backed:
-                require({"noauto", "nofail"} <= opts and not opts.intersection(
+                flags = set(opts)
+                require({"noauto", "nofail"} <= flags and not flags.intersection(
                     {"auto", "fail", "x-systemd.automount"}), f"{where}: encryption requires noauto,nofail")
             if source.startswith("uuid=") and ("noauto" not in opts or "auto" in opts):
                 require(source[5:] in known, f"{where}: unresolved automatic UUID")

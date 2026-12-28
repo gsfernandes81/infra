@@ -150,6 +150,47 @@ class Tables(unittest.TestCase):
         storage.validate(MAPPER, full, set(), {})
         self.assertTrue(full.startswith(local))
 
+    def test_encrypted_boot_targets(self):
+        for option in ("x-systemd.wanted-by=local-fs.target", "x-systemd.required-by=multi-user.target",
+                       "x-systemd.wanted-by=media-immich.mount", "x-systemd.wanted-by",
+                       "X-systemd.wanted-by=multi-user.target", "x-systemd.required_by=multi-user.target",
+                       'comment="a,x-systemd.wanted-by=local-fs.target,b"'):
+            with self.subTest(option=option), self.assertRaisesRegex(ValueError, "activation|ambiguous option"):
+                storage.validate(MAPPER, MOUNT.replace("nofail,", f"nofail,{option},"), set(), {})
+        local = "/dev/local /data ext4 x-systemd.wanted-by=local-fs.target 0 0\n"
+        storage.validate(MAPPER, MOUNT + local, set(), {})
+        with self.assertRaisesRegex(ValueError, "mapping activation"):
+            storage.validate(MAPPER.replace("noauto", "noauto,x-systemd.required-by=multi-user.target"),
+                             MOUNT, set(), {})
+
+    def test_array_activation(self):
+        block, crypt = native("zero")
+        rows = block.splitlines(keepends=True)
+        source = rows[0].split()[0]
+        expected = {"/media/immich": {"source": source, "mappers": ["WXB2D76H9RCN", "WX12D96442JJ"]}}
+        known = {row.split()[0][5:] for row in rows[3:]}
+        wanted = "x-systemd.wanted-by=media-immich.mount"
+        requires = "x-systemd.requires-mounts-for=/media/immich"
+        boot = "x-systemd.required-by=multi-user.target"
+        storage.validate(crypt, block, known, expected)
+        storage.validate(crypt, block.replace(requires + "," + wanted, wanted + "," + requires), known, expected)
+        storage.validate(crypt, block.replace(rows[1], ""), known, expected)
+        for change in ("x-systemd.wanted-by=multi-user.target", boot, wanted + "," + boot,
+                       boot + "," + wanted, wanted + "," + wanted, wanted + "," + requires,
+                       "x-systemd.required-by=media-immich.mount", 'x-systemd.wanted-by="media-immich.mount"',
+                       r"x-systemd.wanted-by=media\055immich.mount", r"x-systemd.\167anted-by=media-immich.mount"):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "activation|ambiguous option"):
+                storage.validate(crypt, block.replace(wanted, change), known, expected)
+        for change in (block.replace(wanted + ",", ""), block.replace(requires + ",", ""),
+                       block.replace(requires, requires + "/other"),
+                       block.replace("/media/syncthing", "/other"),
+                       block.replace(rows[1], rows[1].replace(source, "UUID=other")),
+                       block.replace(wanted + ",", "").replace(rows[2], rows[2].replace("nofail,", f"nofail,{wanted},")),
+                       block.replace(rows[2], rows[2].replace("nofail,", f"nofail,{wanted},")),
+                       block.replace(rows[0], rows[0].replace("nofail,", f"nofail,{boot},"))):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "activation"):
+                storage.validate(crypt, change, known, expected)
+
     def test_array(self):
         block, crypt = native("zero")
         rows = block.splitlines()
