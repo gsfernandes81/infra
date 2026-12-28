@@ -80,6 +80,41 @@ def unit(name):
     return UNIT + escaped + ".service"
 
 
+OPTION = re.compile(r'''([^,="'\\]+)(?:=("[^"]*"|[^",]*))?(?:,|$)''')
+OPTION_ESCAPE = re.compile(r"\\([0-7]{3}|x[0-9a-fA-F]{2}|.)")
+
+
+def parse_options(where, text):
+    # libmount unescapes native fields before interpreting options. Require
+    # literal keys and delimiters, keeping systemd's own unit escapes intact.
+    error = f"{where}: ambiguous option spelling or separator"
+    flags = {"auto", "noauto", "fail", "nofail", "x-systemd.automount"}
+    result = set()
+    pos = 0
+    while pos < len(text):
+        match = OPTION.match(text, pos)
+        require(match, error)
+        key, value = match.groups()
+        if value is not None:
+            require(key not in flags, error)
+            require(not value.endswith("\\"), error)
+            for escape in OPTION_ESCAPE.findall(value):
+                require(len(escape) == 3, error)
+                hex_escape = escape.startswith("x")
+                code = int(escape[1:], 16) if hex_escape else int(escape, 8)
+                require(code <= 255 and chr(code) not in '\0\n\r",=\\', error)
+                require(key != "x-systemd.after" or hex_escape, error)
+            if value.startswith('"'):
+                # A consumer splitting on literal commas must not see extra flags.
+                require(key != "x-systemd.after", error)
+                for part in value[1:-1].split(",")[1:]:
+                    name = part.partition("=")[0]
+                    require(name not in flags and name != "x-systemd.after" and "\\" not in name, error)
+        result.add(match[0].removesuffix(","))
+        pos = match.end()
+    return result
+
+
 def validate(crypt, fstab, known, encrypted):
     members = {}
     for primary in encrypted.values():
@@ -92,15 +127,16 @@ def validate(crypt, fstab, known, encrypted):
         members[source] = set(primary["mappers"])
     mappings = {}
     devices = set()
-    crypt_rows = list(entries(crypt, "crypttab"))
-    for where, (name, device, _, options), _ in crypt_rows:
+    crypt_rows = []
+    for where, (name, device, _, options), _ in entries(crypt, "crypttab"):
         require(name not in mappings, f"{where}: duplicate mapper")
         device_key = source_key(device)
         require(device_key not in devices, f"{where}: duplicate encrypted device")
         devices.add(device_key)
         mappings[name] = unit(name)
-        opts = options.split(",")
+        opts = parse_options(where, options)
         require("noauto" in opts and "auto" not in opts, f"{where}: mapping requires noauto")
+        crypt_rows.append((where, name, device_key, opts))
     names = {v: k for k, v in mappings.items()}
 
     def dependencies(where, source, opts, primary=None):
@@ -126,8 +162,8 @@ def validate(crypt, fstab, known, encrypted):
         return refs
 
     edges = {}
-    for where, (name, source, _, options), _ in crypt_rows:
-        edges[name] = dependencies(where, source_key(source), options.split(","))
+    for where, name, source, opts in crypt_rows:
+        edges[name] = dependencies(where, source, opts)
     while edges:
         ready = {k for k, v in edges.items() if not v.intersection(edges)}
         require(ready, "crypttab: cyclic mapper dependency")
@@ -144,7 +180,7 @@ def validate(crypt, fstab, known, encrypted):
         source = source_key(source)
         require(re.fullmatch("[0-9]+", dump) and re.fullmatch("[0-9]+", order),
                 f"{where}: invalid dump or pass number")
-        opts = set(options.split(","))
+        opts = parse_options(where, options)
         refs = dependencies(where, source, opts, encrypted.get(key[1]) if key[0] == "mount" else None)
         sources.setdefault(source, []).append((where, opts, refs))
 

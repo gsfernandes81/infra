@@ -99,6 +99,26 @@ class Tables(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
                 storage.validate(crypt, mount, set(), {})
 
+    def test_ambiguous_options(self):
+        for option in (r"\141uto", r"a\165to", r"\146ail", r"x-systemd.\141utomount",
+                       r"comment=x\054auto", r"comment=x\x2cauto", r"comment=x\,auto",
+                       r"comment=x\000", r"comment=x\134054auto", "auto=yes", '"auto"', 'comment="a,auto,b"',
+                       'comment="a,auto"', r"x-systemd.after=\163ystemd-cryptsetup@missing.service"):
+            with self.subTest(table="fstab", option=option), self.assertRaisesRegex(ValueError, "ambiguous option"):
+                storage.validate(MAPPER, f"/dev/mapper/disk-a /data btrfs noauto,nofail,{option} 0 0\n", set(), {})
+            with self.subTest(table="crypttab", option=option), self.assertRaisesRegex(ValueError, "ambiguous option"):
+                storage.validate(f"disk-a LABEL=a none luks,noauto,{option}\n", MOUNT, set(), {})
+        with self.assertRaisesRegex(ValueError, "ambiguous option"):
+            storage.validate(MAPPER, '/dev/mapper/disk-a /data btrfs comment="a,noauto,nofail,b"\n', set(), {})
+
+    def test_native_option_values(self):
+        crypt = MAPPER + "next LABEL=b none luks,noauto,x-systemd.after=systemd-cryptsetup@disk\\x2da.service\n"
+        opts = r'subvol=/my\040files,context="system_u:object_r:container_file_t:s0:c1,c2"'
+        block = MOUNT.replace("nofail,", f"nofail,{opts},")
+        full = storage.plan(IMAGE, None, block, crypt)[0]
+        storage.validate(crypt, full, set(), {})
+        self.assertIn(block, full)
+
     def test_mapper_aliases(self):
         for source in ("/dev//mapper/disk-a", "/dev/./mapper/disk-a", r"/dev/\155apper/disk-a",
                        r"\057dev/mapper/disk\055a", "//dev/mapper/disk-a", r"/dev/\x6dapper/disk-a"):
