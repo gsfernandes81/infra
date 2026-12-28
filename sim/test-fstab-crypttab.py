@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "ansible/module_utils"))
-import infra_storage as storage
+import infra_fstab_crypttab as storage
 
 IMAGE = "# image\n/dev/root / btrfs defaults 0 0\n/dev/boot /boot/efi vfat defaults 0 0\n"
 LOCAL = "# private-local\n/dev/local none swap defaults 0 0\n"
@@ -337,9 +337,9 @@ class Recovery(unittest.TestCase):
     def test_module(self):
         # Use the same module entry point with no controller Python packages.
         imports = {"ansible.module_utils.basic": SimpleNamespace(AnsibleModule=None),
-                   "ansible.module_utils.infra_storage": storage}
+                   "ansible.module_utils.infra_fstab_crypttab": storage}
         with patch.dict(sys.modules, imports):
-            code = runpy.run_path(REPO / "ansible/library/storage_tables.py")
+            code = runpy.run_path(REPO / "ansible/library/fstab_crypttab.py")
         configure = code["configure"]
         code["desired"].__defaults__ = (os.getuid(), os.getgid())
         (self.root / "proc/self").mkdir(parents=True)

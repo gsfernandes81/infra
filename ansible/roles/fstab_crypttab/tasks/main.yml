@@ -1,0 +1,17 @@
+---
+- name: Validate and install fstab and, where managed, crypttab
+  fstab_crypttab:
+    fstab: "{{ lookup('ansible.builtin.file', fstab_crypttab_dir ~ '/fstab.append', rstrip=false) }}"
+    crypttab: "{{ lookup('ansible.builtin.file', fstab_crypttab_dir ~ '/system/crypttab', rstrip=false) if fstab_crypttab_manage_crypttab else omit }}"
+    encrypted: "{{ fstab_crypttab_encrypted | default({}) }}"
+  vars:
+    fstab_crypttab_dir: "{{ control_checkout }}/hosts/{{ inventory_hostname }}/leap"
+  become: true
+  register: fstab_crypttab_result
+
+- name: Report fstab & crypttab changes
+  ansible.builtin.debug:
+    msg:
+      tables: "{{ fstab_crypttab_result.tables }}"
+      recovery: "{{ fstab_crypttab_result.backup_file | default('preview') }}"
+  when: fstab_crypttab_result is changed

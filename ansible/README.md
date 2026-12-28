@@ -39,7 +39,7 @@ Add `--check` to either play to read current state without unlocking or
 starting. A preview of unlock leaves the array locked, so a subsequent
 start preview will still refuse it.
 
-Before unlocking, resolve any [pending storage transaction](#leap-storage-tables).
+Before unlocking, resolve any [interrupted fstab or crypttab update](#fstab--crypttab).
 Even an already open volume can trigger a mount. On three this can start
 Docker and overdue backup jobs. During migration follow the
 [runbook](../docs/migration.md) before bringing storage online.
@@ -152,7 +152,7 @@ variables, logs and shared transcripts.
 | Play | Selection and effects |
 | --- | --- |
 | [Generate inventory](playbooks/hosts/inventory.yml) | `-K`. Requires `community.general` from [requirements.yml](requirements.yml) on the controller. Reads the fleet and writes a local report. A full run commits changes and asks before pushing. `-e commit=false` writes only. A limited or incomplete run can overwrite the local report with a partial one. |
-| [Configure an installed host](playbooks/hosts/configure.yml) | Requires one literal `--limit` and privilege escalation. Applies controller files, Leap storage tables, backup policy, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
+| [Configure an installed host](playbooks/hosts/configure.yml) | Requires one literal `--limit` and privilege escalation. Applies controller files, [fstab & crypttab](#fstab--crypttab) on Leap, backup policy, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
 | [Reboot](playbooks/hosts/reboot.yml) | Explicit hostnames only. Waits for a changed Linux boot ID and checks the host identity again over SSH. |
 | [Shutdown](playbooks/hosts/shutdown.yml) | Explicit hostnames only. Requests immediate shutdown. Verify power state independently. |
 | [Set up Leap](playbooks/hosts/setup-leap.yml) | `--limit one -K`. Installed hosts only. Checks committed controller inputs, reconciles packages, locks and pins, and runs configure. Asks before snapshot reboots. Changes can precede the prompt. |
@@ -173,9 +173,9 @@ Requests run one host at a time in inventory order and stop on reported
 failure. Use separate invocations when you need to verify a host before
 proceeding. On Alpine the actions use OpenRC-compatible `reboot` and `poweroff`.
 
-On Leap, a pending [storage transaction](#leap-storage-tables) blocks power
+On Leap, an interrupted [fstab or crypttab update](#fstab--crypttab) blocks power
 requests, setup and updates. Avoid concurrent maintenance. If the guard stops
-a reboot after an update has staged a snapshot, inspect both storage tables
+a reboot after an update has staged a snapshot, inspect fstab, crypttab
 and the pending snapshot before resuming. Keep the recovery marker intact.
 
 Expect interrupted sessions and workloads. Save work, check pending snapshots
@@ -216,36 +216,40 @@ metadata or removes a newly created file. Earlier changes remain in place.
 Ordinary `copy` changes and interrupted runs require manual recovery. Verify
 affected files and metadata from independent access before resuming.
 
-### Leap storage tables
+### fstab & crypttab
+
+On Leap, the `fstab_crypttab` role edits mount entries in `/etc/fstab` and,
+on zero and three, encrypted device mappings in `/etc/crypttab`. It does
+not partition or format disks.
 
 Before changing disks, adopt the current reviewed entries on each host. Confirm
 independent console access, the selected OS snapshot, no pending update and
 the recovery procedure first. Keep a trusted copy of
-[infra_storage.py](module_utils/infra_storage.py) with the offline recovery
+[infra_fstab_crypttab.py](module_utils/infra_fstab_crypttab.py) with the offline recovery
 media. It runs with Python 3.9+ without Ansible or a host checkout.
 
 On the controller in `infra/ansible`, for zero:
 
 ```fish
-ansible-playbook playbooks/hosts/configure.yml --limit zero --tags storage --check --diff -K
-ansible-playbook playbooks/hosts/configure.yml --limit zero --tags storage -K
-ansible-playbook playbooks/hosts/configure.yml --limit zero --tags storage --check -K
+ansible-playbook playbooks/hosts/configure.yml --limit zero --tags fstab_crypttab --check --diff -K
+ansible-playbook playbooks/hosts/configure.yml --limit zero --tags fstab_crypttab -K
+ansible-playbook playbooks/hosts/configure.yml --limit zero --tags fstab_crypttab --check -K
 ```
 
 Review the preview before applying. The final check should show no change.
-The same role runs during Leap setup. Storage changes trigger no unlock,
+The same role runs during Leap setup. Editing these files triggers no unlock,
 mount, initramfs build or reboot.
 Setup has its own service and package operations; use the commands above for
-storage alone. Keep other editors and maintenance operations out of the window.
+fstab and crypttab alone. Keep other editors and maintenance operations out of the window.
 
 Edit `hosts/<host>/leap/fstab.append` as the full set of managed rows. On
 zero and three, also edit `system/crypttab` there as a complete file. Preserve
 the tracked header (root-owned mode 0644); fstab retains stricter read
 permissions where present. Both files use the host's SELinux policy. Keep
-`storage_crypttab: true` and remove retired mappings from that file, even
+`fstab_crypttab_manage_crypttab: true` and remove retired mappings from that file, even
 when retiring the last mapping. One leaves crypttab alone. For each encrypted
 filesystem, declare its primary mount, source and member names in
-`storage_encrypted` in `host_vars`. Order that mount after every member,
+`fstab_crypttab_encrypted` in `host_vars`. Order that mount after every member,
 including direct mapper sources, using systemd unit escaping
 (`disk-a` becomes `disk\x2da`). All mounts of that source need `noauto,nofail`.
 Mappings require `noauto`. Automatic UUID entries must resolve on the host.
@@ -276,11 +280,11 @@ reports which files match the originals or replacements without printing
 contents. Restore accepts only those states. If either differs or backup
 verification fails, stop and reconcile privately with the owner.
 
-On the rescue machine in the trusted recovery directory containing `infra_storage.py`:
+On the rescue machine in the trusted recovery directory containing `infra_fstab_crypttab.py`:
 
 ```fish
-sudo python3 -I infra_storage.py inspect --root /mnt/host
-sudo python3 -I infra_storage.py restore --root /mnt/host
+sudo python3 -I infra_fstab_crypttab.py inspect --root /mnt/host
+sudo python3 -I infra_fstab_crypttab.py restore --root /mnt/host
 ```
 
 For a completed run, add `--backup infra-storage-installed-…` to both
@@ -372,7 +376,7 @@ cutover, retain the working controller and its dependencies, existing host
 checkouts, recovery media, identity material, service credentials and data
 backups, including named volumes such as `garmin-mcp_garmin-tokens`.
 Verify independent console access and a tested rescue environment with the
-[offline storage tool](module_utils/infra_storage.py). Do not proceed if
+[fstab & crypttab recovery tool](module_utils/infra_fstab_crypttab.py). Do not proceed if
 recovery depends on rebuilding installation media from this revision.
 
 ## Maintaining the plays

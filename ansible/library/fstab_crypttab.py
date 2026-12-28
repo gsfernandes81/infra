@@ -1,5 +1,5 @@
 #!/usr/bin/python
-"""Manage Leap storage tables without activating them."""
+"""Update fstab and optional crypttab without activating the changes."""
 
 import base64
 import re
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ansible.module_utils.basic import AnsibleModule
 
-from ansible.module_utils.infra_storage import (
+from ansible.module_utils.infra_fstab_crypttab import (
     Incomplete,
     Transaction,
     plan,

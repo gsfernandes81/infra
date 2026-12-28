@@ -126,7 +126,7 @@ end
         sender = (units / "sender/snapper-immich.timer").read_text()
         self.assertIn("OnCalendar=hourly", sender)
         self.assertNotIn("Persistent=true", sender)
-        self.assertIn("--tags storage --check --diff -K",
+        self.assertIn("--tags fstab_crypttab --check --diff -K",
                       block("ansible-playbook playbooks/hosts/configure.yml --limit $h --tags"))
 
     def test_private_comparison(self):

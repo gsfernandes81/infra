@@ -46,7 +46,7 @@
       register: setup_edits
       failed_when: setup_edits.rc != 0 or setup_edits.stdout | length > 0
 
-    # Use the same controller inputs as the finishing play's storage role.
+    # Use the same controller inputs as the finishing play's fstab_crypttab role.
     - name: Note the host's repository and fstab entries
       ansible.builtin.set_fact:
         setup_key: "{{ lookup('ansible.builtin.file', control_checkout ~ '/leap/tailscale-repo.gpg', rstrip=false) | b64encode }}"

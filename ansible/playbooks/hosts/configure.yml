@@ -34,9 +34,9 @@
       changed_when: false
 
   roles:
-    - role: storage
+    - role: fstab_crypttab
       when: "'leap' in group_names"
-      tags: [storage]
+      tags: [fstab_crypttab]
     - host_access
     - backup
     - role: host_network

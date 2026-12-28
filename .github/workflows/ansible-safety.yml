@@ -5,7 +5,7 @@ on:
       - 'ansible/**'
       - 'hosts/**/system/**'
       - 'hosts/*/leap/fstab.append'
-      - 'sim/test-storage.py'
+      - 'sim/test-fstab-crypttab.py'
       - 'docs/migration.md'
       - 'sim/test-migration.py'
       - 'sim/host-configuration/**'
@@ -64,5 +64,5 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y fish
           python3 sim/test-migration.py -v
-      - run: python3 sim/test-storage.py -v
+      - run: python3 sim/test-fstab-crypttab.py -v
       - run: python3 sim/test-host-configuration.py -v

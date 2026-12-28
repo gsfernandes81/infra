@@ -1,6 +1,6 @@
 ---
-storage_crypttab: true
-storage_encrypted:
+fstab_crypttab_manage_crypttab: true
+fstab_crypttab_encrypted:
   /media/backup:
     source: /dev/mapper/WXB2D76N8PYJ
     mappers: [WXB2D76N8PYJ]

@@ -42,7 +42,7 @@ class Configure(unittest.TestCase):
                               'fixture_state:', text)
                 path.write_text(text)
         library = self.controller / "library"
-        storage = library / "storage_tables.py"
+        storage = library / "fstab_crypttab.py"
         storage.write_text(storage.read_text().replace('Path("/")', f'Path("{self.root}")')
                            .replace("uid=0, gid=0", f"uid={os.getuid()}, gid={os.getgid()}"))
         (self.root / "proc/self").mkdir(parents=True)
@@ -205,18 +205,18 @@ esac
                         "commit", "-qm", "fixture"], cwd=self.repo, check=True)
         result = self.play("one", "--check", **args)
         for message in ("package=strace", "On no list: tmux", "Would ask to reboot for: the missing packages",
-                        "Install the wired profile", "Validate and install storage tables together"):
+                        "Install the wired profile", "Validate and install fstab and, where managed, crypttab"):
             self.assertIn(message, result)
         self.assertFalse((self.root / "etc/NetworkManager").exists())
         self.assertFalse(list((self.root / "root").iterdir()))
         self.assertNotIn("reboot", self.log.read_text())
 
-    def test_storage(self):
+    def test_fstab_crypttab(self):
         fstab = self.root / "etc/fstab"
         crypt = self.root / "etc/crypttab"
         original = fstab.read_text() + "# LOCAL-ONLY-DRIFT\n"
         fstab.write_text(original)
-        args = ("--tags", "storage", "--diff")
+        args = ("--tags", "fstab_crypttab", "--diff")
         self.play("three", *args, identity="zero", failure="Unexpected host identity")
         preview = self.play("three", *args, "--check")
         for label in ("/etc/crypttab", "/etc/fstab", "/media/backup", "WXB2D76N8PYJ"):
@@ -250,7 +250,7 @@ esac
         self.assertEqual(crypt.read_text(), saved + "# LOCAL-ONLY-DRIFT\n")
         self.assertTrue(fstab.read_text().startswith(original))
 
-    def test_storage_ordering(self):
+    def test_fstab_crypttab_ordering(self):
         # Run the actual role with the inventory's primary mount declarations.
         fstab = self.root / "etc/fstab"
         image = "/dev/root / btrfs defaults\n/dev/boot /boot/efi vfat defaults 0\n"
@@ -259,7 +259,7 @@ esac
             source = self.repo / "hosts" / host / "leap/fstab.append"
             rows = source.read_text().splitlines(keepends=True)
             dependency = re.search(r"x-systemd\.after=systemd-cryptsetup@[^,]+,", rows[0]).group()
-            args = ("--tags", "storage", "--check", "--diff")
+            args = ("--tags", "fstab_crypttab", "--check", "--diff")
             self.assertIn("/etc/crypttab", self.play(host, *args))
             rows[0] = rows[0].replace(dependency, "")
             if host == "zero":

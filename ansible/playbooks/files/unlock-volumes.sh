@@ -52,7 +52,7 @@ result() {
 	exit 0
 }
 
-# Share the /etc lock with other unlock helpers, excluding infra_storage's
+# Share the /etc lock with other unlock helpers, excluding infra_fstab_crypttab's
 # writer until this shell closes fd 9. Only ENOENT means a clear marker.
 storage_ready() {
 	/usr/bin/python3 -I -c '

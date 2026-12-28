@@ -1,4 +1,4 @@
-"""Leap storage tables. Also runnable with standalone Python for recovery."""
+"""Validate and update fstab and crypttab. Also runs standalone for recovery."""
 
 import argparse
 import base64

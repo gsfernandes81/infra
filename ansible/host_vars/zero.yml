@@ -5,8 +5,8 @@ tailnet_peer: three
 
 leap_static_address: 192.168.86.100
 leap_docker_dropin: docker-mounts.conf
-storage_crypttab: true
-storage_encrypted:
+fstab_crypttab_manage_crypttab: true
+fstab_crypttab_encrypted:
   /media/immich:
     source: UUID=813c830a-0892-41e8-b39b-32d661c79e2c
     mappers: [WXB2D76H9RCN, WX12D96442JJ]

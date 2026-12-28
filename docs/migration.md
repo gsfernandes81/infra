@@ -516,7 +516,7 @@ unit links, host and deployment credentials, old project inputs and existing
 `opt/infra` inputs. Include actual files behind links separately. No recursion.
 Record **absent** destinations separately for reversal. Handle FAT separately
 with a byte copy and `cmp -s` on the verified mount (permissions come from
-mount options). Keep storage tables and their transaction backups separate.
+mount options). Keep fstab, crypttab and their transaction backups separate.
 Check trusted parents, single-link regular files or known links and no races.
 
 On the target, in `/`, as root:
@@ -576,7 +576,7 @@ and getfattr -h -d -m - -- $paths >$safe/xattr
 If tools or filesystem features differ, require an equivalent tested backup
 and comparison on rescue media before proceeding. Protect the checksum
 independently. Preserve readable copies of this procedure and the reviewed
-[offline storage tool](../ansible/module_utils/infra_storage.py) there.
+[fstab & crypttab recovery tool](../ansible/module_utils/infra_fstab_crypttab.py) there.
 
 ### Cutover
 
@@ -587,16 +587,16 @@ changes on failure. Leap only: review exact unmarked fstab adoption, preserved
 local lines and complete crypttab on zero/three (one leaves it alone). Check
 mappers, escaped dependencies, UUIDs, `noauto` and `nofail` against actual
 storage. Stop on conflicts or unexpected additions/removals. Review each
-preview before running the next command. Review the storage diff privately
+preview before running the next command. Review the fstab & crypttab diff privately
 against the native host files; compare unrelated live rows locally because
 the diff omits them. Retain the reported backup basename.
 
 On the new controller, in `infra/ansible/`, for the selected Leap host:
 
 ```fish
-ansible-playbook playbooks/hosts/configure.yml --limit $h --tags storage --check --diff -K
-ansible-playbook playbooks/hosts/configure.yml --limit $h --tags storage -K
-ansible-playbook playbooks/hosts/configure.yml --limit $h --tags storage --check -K
+ansible-playbook playbooks/hosts/configure.yml --limit $h --tags fstab_crypttab --check --diff -K
+ansible-playbook playbooks/hosts/configure.yml --limit $h --tags fstab_crypttab -K
+ansible-playbook playbooks/hosts/configure.yml --limit $h --tags fstab_crypttab --check -K
 ```
 
 Require a clean second check. No setup, package updates, power operations,
@@ -693,8 +693,8 @@ routes. Resolve unexpected plans before moving on.
    before restoration, preserving the original resume list. Never reload
    against a mixed storage pair. After offline recovery treat lost runtime
    holds as unsafe and inspect actual job activity before proceeding.
-2. Restore affected files first. For a pending or completed storage transaction
-   use [offline inspect then restore](../ansible/README.md#leap-storage-tables)
+2. Restore affected files first. For a pending or completed fstab or crypttab update,
+   use [offline inspect then restore](../ansible/README.md#fstab--crypttab)
    against the correct snapshot and matching `/root`, including the saved
    `--backup` for a completed pair. Never clear a marker manually. Restore FAT
    bytes on the verified partition. Restore other files below from the trusted
@@ -910,7 +910,7 @@ and stat -c '%u:%g %a' $original $scratch/sample
 
 Keep private dated evidence per host: approved revisions and dependencies,
 backup verification, console readiness, observed differences and decisions,
-changed resources and actions, storage transaction outcome, activation or
+changed resources and actions, fstab & crypttab update outcome, activation or
 deferrals, fresh access, workloads, backup/restore result and recovery status.
 Share only sanitised outcomes. Retain old controllers, host trees, recovery
 images, offline tools and protected backups until all installations converge,
