@@ -21,3 +21,6 @@
     - name: Verify the machine, platform and privilege on each target
       ansible.builtin.import_tasks: _identity.yml
       become: true
+
+    - ansible.builtin.import_tasks: _storage-ready.yml
+      when: "'leap' in group_names"

@@ -40,6 +40,9 @@
   changed_when: false
   when: reboot_go | bool
 
+- ansible.builtin.import_tasks: _storage-ready.yml
+  when: reboot_go | bool
+
 # A timer a few seconds out lets this command return before the connection drops.
 - name: "If rebooting: reboot {{ inventory_hostname }}"
   ansible.builtin.raw: systemd-run --on-active=5 /usr/bin/systemctl reboot

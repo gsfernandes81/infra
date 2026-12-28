@@ -18,6 +18,7 @@
   gather_facts: false
   pre_tasks:
     - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+    - ansible.builtin.import_tasks: _storage-ready.yml
 
   vars:
     packages_file: "{{ control_checkout }}/leap/packages"
@@ -127,6 +128,9 @@
         fail_msg: Not confirmed. Nothing has been touched.
         success_msg: going on
 
+    - ansible.builtin.import_tasks: _storage-ready.yml
+      when: not ansible_check_mode
+
     - name: Install the update recipes every login shows
       ansible.builtin.copy:
         src: "{{ control_checkout }}/leap/motd"
@@ -191,6 +195,9 @@
         pins_untouched: >-
           The update's snapshot is built and waits for the next boot; leap/pins is the
           thing to look at.
+
+    - ansible.builtin.import_tasks: _storage-ready.yml
+      when: not ansible_check_mode
 
     - name: Reboot {{ inventory_hostname }}
       ansible.builtin.reboot:

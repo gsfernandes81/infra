@@ -9,6 +9,9 @@
   any_errors_fatal: true
   become: true
   tasks:
+    - ansible.builtin.import_tasks: _storage-ready.yml
+      when: power_selection is succeeded and host_identity is succeeded and 'leap' in group_names and not ansible_check_mode
+
     - name: Request shutdown
       community.general.shutdown:
         delay: 0

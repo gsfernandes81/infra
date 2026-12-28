@@ -73,6 +73,21 @@ class Connection(ConnectionBase):
                         log("find " + name)
                         return reply(files=[dict(path="/sbin/" + name)])
             raise AssertionError("unexpected module")
+        if "/root/infra-storage.pending" in cmd:
+            assert not alpine
+            assert "test -e /root/infra-storage.pending || test -L /root/infra-storage.pending" in cmd
+            if fault.startswith("storage"):
+                log("storage")
+                count = (root / "calls").read_text().splitlines().count(host + " storage")
+                if fault == f"storage-{host}-{count}":
+                    return 1, b"", b"Incomplete storage transaction; inspect offline"
+            return 0, b"", b""
+        if "fixture-update" in cmd:
+            log("update")
+            return 0, b"", b""
+        if "systemd-run --on-active" in cmd:
+            log("snapshot reboot")
+            return 0, b"", b""
         if "/proc/sys/kernel/random/boot_id" in cmd:
             boot = "new" if sent.exists() and fault != "stale" else "old"
             if sent.exists() and fault == "slow" and not (root / "retry").exists():
@@ -80,7 +95,7 @@ class Connection(ConnectionBase):
                 boot = "old"
             log(boot)
             return 0, boot.encode(), b""
-        if "hostname -s" in cmd:
+        if "hostname -s" in cmd or "systemctl is-system-running" in cmd:
             log("connected")
             return 0, host.encode(), b""
         if "/sbin/" in cmd:
@@ -102,8 +117,28 @@ class Power(unittest.TestCase):
             (root / "fixture.py").write_text(TRANSPORT)
             (root / "calls").touch()
             inventory = root / "inventory"
-            inventory.write_text("[fleet]\none\ntwo\n[leap]\none\n[control]\nlocalhost\n")
+            inventory.write_text("[fleet]\none\ntwo\nthree\n[leap]\none\nthree\n[control]\nlocalhost\n")
             play = ANSIBLE / f"playbooks/hosts/{operation}.yml"
+            (root / "_storage-ready.yml").write_bytes(play.with_name("_storage-ready.yml").read_bytes())
+            if operation == "snapshot":
+                # Exercise the setup reboot boundary without waiting for a real connection.
+                tasks = play.with_name("_leap-reboot.yml").read_text()
+                start = tasks.index('- name: "If rebooting: read the boot')
+                end = tasks.index('- name: "If rebooting: wait for it to answer')
+                (root / "boundary.yml").write_text(tasks[start:end])
+                play = root / "snapshot.yml"
+                play.write_text("- hosts: leap\n  gather_facts: false\n  vars: {reboot_go: true}\n"
+                                "  tasks:\n    - ansible.builtin.import_tasks: boundary.yml\n")
+            if operation == "update-leap" and fault != "storage-one-1":
+                # Keep the post-confirmation and pre-reboot guards around a stub update.
+                source = play.read_text()
+                start = source.index("    - ansible.builtin.import_tasks: _storage-ready", source.index("Check the answer"))
+                update = source.index("    - name: Install the update recipes")
+                restart = source.index("    - ansible.builtin.import_tasks: _storage-ready", update)
+                end = source.index("    - name: Prove the ways in")
+                play = root / "update.yml"
+                play.write_text("- hosts: leap\n  gather_facts: false\n  tasks:\n" + source[start:update]
+                                + "    - ansible.builtin.raw: fixture-update\n" + source[restart:end])
             if fault == "stale":
                 # Bound the upstream action's real retry loop only in this fixture.
                 for name in ("_power-targets.yml", "_identity.yml"):
@@ -142,6 +177,58 @@ class Power(unittest.TestCase):
     def test_missing_preflight(self):
         calls, _ = self.play("shutdown", "fleet", "--skip-tags", "always", failure="power_selection")
         self.assertFalse(calls)
+
+    def test_storage_marker(self):
+        # Run only the read-only probe against a disposable stand-in for /root.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            guard = (ANSIBLE / "playbooks/hosts/_storage-ready.yml").read_text()
+            (root / "guard.yml").write_text(guard.replace("/root", directory))
+            play = root / "probe.yml"
+            play.write_text("- hosts: localhost\n  gather_facts: false\n  tasks:\n"
+                            "    - ansible.builtin.import_tasks: guard.yml\n")
+            marker = root / "infra-storage.pending"
+            for kind in ("absent", "directory", "dangling"):
+                if kind == "directory":
+                    marker.mkdir()
+                elif kind == "dangling":
+                    marker.rmdir()
+                    marker.symlink_to(root / "missing")
+                result = subprocess.run(
+                    ["ansible-playbook", "-i", "localhost,", "-c", "local", "--check",
+                     "-e", '{"ansible_become":false}', str(play)], cwd=root,
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=45)
+                if kind == "absent":
+                    self.assertEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("changed=0", result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("Incomplete storage transaction; inspect offline", result.stdout)
+
+    def test_storage_preflight(self):
+        for op in ("reboot", "shutdown"):
+            for args in ((), ("--check",)):
+                calls, _ = self.play(op, "one,two,three", *args, fault="storage-three-1",
+                                     failure="Incomplete storage transaction")
+                self.assertCountEqual(calls, ["one identity", "two identity", "three identity",
+                                              "one storage", "three storage"])
+            calls, _ = self.play(op, fault="storage-one-2", failure="Incomplete storage transaction")
+            self.assertCountEqual(calls, ["one identity", "two identity", "one storage", "one storage"])
+
+    def test_maintenance_boundaries(self):
+        for args in ((), ("--check",)):
+            calls, _ = self.play("update-leap", "one", *args, fault="storage-one-1",
+                                 failure="Incomplete storage transaction")
+            self.assertEqual(calls, ["one storage"])
+        calls, _ = self.play("update-leap", "one", fault="storage-one-2", failure="Incomplete storage transaction")
+        self.assertEqual(calls, ["one storage", "one update", "one storage"])
+        calls, _ = self.play("update-leap", "one", fault="storage-clear")
+        self.assertEqual(calls[:4], ["one storage", "one update", "one storage", "one old"])
+        self.assertEqual(calls[-2:], ["one new", "one connected"])
+        calls, _ = self.play("snapshot", "one", fault="storage-one-1", failure="Incomplete storage transaction")
+        self.assertEqual(calls, ["one old", "one storage"])
+        calls, _ = self.play("snapshot", "one", fault="storage-clear")
+        self.assertEqual(calls, ["one old", "one storage", "one snapshot reboot"])
 
     def test_preview(self):
         for op in ("reboot", "shutdown"):

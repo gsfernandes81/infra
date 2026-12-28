@@ -2,6 +2,8 @@
 # Use raw until Python is installed. Build on the pending snapshot with --continue, adding the
 # signing key and repository before locks and packages. The snapshot captures /etc at
 # creation: finish live /etc changes before this task or defer them until after reboot.
+- ansible.builtin.import_tasks: _storage-ready.yml
+
 - name: "Build the package snapshot, {{ snap_place }}"
   ansible.builtin.raw: |
     set -e
