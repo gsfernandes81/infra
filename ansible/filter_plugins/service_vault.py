@@ -77,7 +77,7 @@ def source(path):
     return file.read_bytes()
 
 
-def credential(name, host, groups, hostvars):
+def service_credential(name, host, groups, hostvars):
     path = "vault/" + name
     if path not in designated(source(MANIFEST)) or host not in groups["fleet"]:
         raise ValueError("unapproved credential")
@@ -112,7 +112,7 @@ def credential(name, host, groups, hostvars):
 
 class FilterModule:
     def filters(self):
-        return {"service_credential": credential}
+        return {"service_credential": service_credential}
 
 
 if __name__ == "__main__":

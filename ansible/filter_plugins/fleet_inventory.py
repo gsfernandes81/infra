@@ -3,7 +3,7 @@
 # markdown layout, these own the parsing and classification.
 
 
-def classify_containers(containers):
+def fleet_classify_containers(containers):
     """Annotate container rows with the resolved "Published" column.
 
     ``containers`` is the list from ``community.general.from_csv`` with the
@@ -33,7 +33,7 @@ def classify_containers(containers):
     return annotated
 
 
-def parse_btrfs(stdout_lines):
+def fleet_parse_btrfs(stdout_lines):
     """Parse ``audit_btrfs.stdout_lines`` into renderable filesystems.
 
     Returns ``{'unreadable': [...], 'filesystems': [...]}``. Each filesystem
@@ -82,6 +82,6 @@ def parse_btrfs(stdout_lines):
 class FilterModule:
     def filters(self):
         return {
-            'fleet_classify_containers': classify_containers,
-            'fleet_parse_btrfs': parse_btrfs,
+            'fleet_classify_containers': fleet_classify_containers,
+            'fleet_parse_btrfs': fleet_parse_btrfs,
         }

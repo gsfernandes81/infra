@@ -62,7 +62,7 @@ class ClassifyContainers(unittest.TestCase):
             _row("gluetun", ports="0.0.0.0:8080->8080/tcp ", id="peer-abc-123"),
             _row("solo", project="", restart="no"),
         ]
-        out = {c["name"]: c for c in FILTERS.classify_containers(rows)}
+        out = {c["name"]: c for c in FILTERS.fleet_classify_containers(rows)}
         self.assertEqual(out["published"]["published"], "0.0.0.0:2283->2283/tcp")
         self.assertEqual(out["hostnet"]["published"], "host net — see Listening")
         # Shared namespace resolves the peer id to its stable name, not the id itself.
@@ -72,12 +72,12 @@ class ClassifyContainers(unittest.TestCase):
 
     def test_missing_peer_truncates_to_twelve_characters(self):
         rows = [_row("peer", network="container:aaaaaaaaaaaaaaaa")]
-        out = FILTERS.classify_containers(rows)
+        out = FILTERS.fleet_classify_containers(rows)
         self.assertEqual(out[0]["published"], "net of `aaaaaaaaaaaa`")
 
     def test_service_name_passes_through_unchanged(self):
         rows = [_row("edge", network="service:gluetun")]
-        out = FILTERS.classify_containers(rows)
+        out = FILTERS.fleet_classify_containers(rows)
         self.assertEqual(out[0]["published"], "net of `gluetun`")
 
     def test_eight_public_fields_preserved(self):
@@ -85,13 +85,13 @@ class ClassifyContainers(unittest.TestCase):
             _row("a", ports="0.0.0.0:80->80/tcp "),
             _row("b", network="host", project="", restart="no"),
         ]
-        for row in FILTERS.classify_containers(rows):
+        for row in FILTERS.fleet_classify_containers(rows):
             self.assertEqual(set(row), set(PUBLIC_FIELDS) | {"published"})
 
 
 class ParseBtrfs(unittest.TestCase):
     def test_mounts_subvolumes_and_top_level(self):
-        parsed = FILTERS.parse_btrfs([
+        parsed = FILTERS.fleet_parse_btrfs([
             "== mount aaaa / rw,relatime,subvolid=284,subvol=/@/.snapshots/6/snapshot",
             "== filesystem aaaa /",
             "ID 256 gen 9 top level 5 path <FS_TREE>/@",
@@ -113,7 +113,7 @@ class ParseBtrfs(unittest.TestCase):
         self.assertEqual(backup["top_level"], ["/media/backup"])
 
     def test_id_collision_stays_apart_by_uuid(self):
-        parsed = FILTERS.parse_btrfs([
+        parsed = FILTERS.fleet_parse_btrfs([
             "== mount aaaa / rw,subvolid=256,subvol=/@",
             "== filesystem aaaa /",
             "ID 256 gen 1 top level 5 path <FS_TREE>/@",
@@ -125,7 +125,7 @@ class ParseBtrfs(unittest.TestCase):
         self.assertEqual(parsed["filesystems"][1]["subvolumes"][0]["mounted"], ["/data"])
 
     def test_unreadable_preserves_order_and_partial_failure(self):
-        parsed = FILTERS.parse_btrfs([
+        parsed = FILTERS.fleet_parse_btrfs([
             "== mount aaaa / rw,relatime,subvolid=256,subvol=/@",
             "== filesystem aaaa /",
             "ID 256 gen 9 top level 5 path <FS_TREE>/@",
@@ -140,7 +140,7 @@ class ParseBtrfs(unittest.TestCase):
         self.assertEqual(parsed["filesystems"][1]["subvolumes"], [])
 
     def test_no_input_is_no_filesystems_not_unreadable(self):
-        self.assertEqual(FILTERS.parse_btrfs([]), {"unreadable": [], "filesystems": []})
+        self.assertEqual(FILTERS.fleet_parse_btrfs([]), {"unreadable": [], "filesystems": []})
 
 
 class GoldenReport(unittest.TestCase):
