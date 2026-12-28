@@ -119,11 +119,20 @@ ARG ANSIBLE_CORE_VERSION=2.21.3
 RUN pip install --no-cache-dir "ansible-core==${ANSIBLE_CORE_VERSION}" \
     && ansible --version
 
-RUN ansible-galaxy collection install --collections-path /usr/share/ansible/collections \
-        'ansible.posix:>=2.2.2' \
-        'community.general:>=13.3.0' \
-        'community.docker:>=5.2.2' \
-    && ansible-galaxy collection list
+# Use the official PyPI bundle so image builds do not depend on Galaxy.
+# Keep only the collections in ansible/requirements.yml and their shared dependency.
+ARG ANSIBLE_BUNDLE_VERSION=14.3.1
+ARG ANSIBLE_BUNDLE_SHA256=efa64b9aa99549d5ad35fa4dadedc258371138db5dc174f47dc026630eda90c9
+RUN --mount=type=tmpfs,target=/tmp/bundle set -eu; \
+    echo "ansible==${ANSIBLE_BUNDLE_VERSION} --hash=sha256:${ANSIBLE_BUNDLE_SHA256}" | \
+        pip install --no-cache-dir --no-deps --no-compile --only-binary=:all: \
+        --require-hashes --target /tmp/bundle -r /dev/stdin; \
+    dest=/usr/share/ansible/collections/ansible_collections; \
+    for collection in ansible/posix community/general community/docker community/library_inventory_filtering_v1; do \
+        mkdir -p "$dest/${collection%/*}"; \
+        cp -a "/tmp/bundle/ansible_collections/$collection" "$dest/$collection"; \
+    done; \
+    ansible-galaxy collection list
 
 # Only the client and Compose for offline config checks. No daemon or host socket.
 ARG DOCKER_VERSION=29.9.2
