@@ -99,6 +99,37 @@ class Tables(unittest.TestCase):
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
                 storage.validate(crypt, mount, set(), {})
 
+    def test_mapper_aliases(self):
+        for source in ("/dev//mapper/disk-a", "/dev/./mapper/disk-a", r"/dev/\155apper/disk-a",
+                       r"\057dev/mapper/disk\055a", "//dev/mapper/disk-a", r"/dev/\x6dapper/disk-a"):
+            with self.subTest(source=source):
+                with self.assertRaisesRegex(ValueError, "encryption requires"):
+                    storage.validate(MAPPER, f"{source} /data btrfs defaults\n", set(), {})
+                with self.assertRaisesRegex(ValueError, "unknown mapper"):
+                    storage.validate("", f"{source} /data btrfs noauto,nofail\n", set(), {})
+                with self.assertRaisesRegex(ValueError, "cyclic"):
+                    storage.validate(f"disk-a {source} none luks,noauto\n", "", set(), {})
+                storage.validate(MAPPER, MOUNT.replace("/dev/mapper/disk-a", source), set(), {})
+
+    def test_encrypted_source_aliases(self):
+        primary = MOUNT.replace("/dev/mapper/disk-a", "UUID=abc")
+        for source in (r"/dev//disk/./by-uuid/ABC", r"/dev/disk/by-\165uid/abc", r"UUID=\141bc"):
+            with self.subTest(source=source):
+                with self.assertRaisesRegex(ValueError, "encryption requires"):
+                    storage.validate(MAPPER, primary + f"{source} /other btrfs defaults\n", {"abc"}, {})
+                with self.assertRaisesRegex(ValueError, "duplicate encrypted device"):
+                    storage.validate(f"a UUID=abc none noauto\nb {source} none noauto\n", "", set(), {})
+        with self.assertRaisesRegex(ValueError, "duplicate encrypted device"):
+            storage.validate(MAPPER + "b /dev/disk/by-label/a none noauto\n", "", set(), {})
+        self.assertEqual(storage.source_key(r"LABEL=my\040disk"), storage.source_key(r"/dev/disk/by-label/my\x20disk"))
+        for source in (r"/dev/other/../mapper/disk-a", r"/dev/mapper/disk-a\000extra"):
+            with self.assertRaisesRegex(ValueError, "ambiguous storage source"):
+                storage.validate(MAPPER, f"{source} /data btrfs defaults\n", set(), {})
+        local = r"/images/my\040disk /mnt/my\040disk ext4 loop" + "\n"
+        full = storage.plan(local, None, MOUNT, MAPPER)[0]
+        storage.validate(MAPPER, full, set(), {})
+        self.assertTrue(full.startswith(local))
+
     def test_array(self):
         block, crypt = native("zero")
         rows = block.splitlines()

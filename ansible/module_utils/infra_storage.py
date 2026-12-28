@@ -44,10 +44,24 @@ def entries(text, name, *, managed=False):
 
 
 def source_key(source):
-    if source.startswith("/dev/disk/by-uuid/"):
-        source = "UUID=" + source.split("/")[-1]
-    if source.startswith("UUID="):
-        return "uuid=" + source[5:].strip("\"'").lower()
+    # Compare native fields without rewriting the tables or resolving symlinks
+    # against the running host (locked devices may not exist yet).
+    require(not re.search(r"\\[4-7][0-7]{2}", source), "ambiguous storage source")
+    source = re.sub(r"\\([0-3][0-7]{2})", lambda m: chr(int(m[1], 8)), source)
+    source = re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m[1], 16)), source)
+    require("\0" not in source and not source.startswith(("'", '"')), "ambiguous storage source")
+    if source.startswith("/"):
+        require(".." not in source.split("/"), "ambiguous storage source")
+        source = str(Path("/" + source.lstrip("/")))
+    link = re.fullmatch(r"/dev/disk/by-(uuid|label|partuuid|partlabel)/([^/]+)", source)
+    if link:
+        source = link[1].upper() + "=" + link[2]
+    tag, _, value = source.partition("=")
+    if tag in ("UUID", "LABEL", "PARTUUID", "PARTLABEL"):
+        value = value.strip("\"'")
+        if tag in ("UUID", "PARTUUID"):
+            return tag.lower() + "=" + value.lower()
+        return tag + "=" + value
     return source
 
 
@@ -81,8 +95,9 @@ def validate(crypt, fstab, known, encrypted):
     crypt_rows = list(entries(crypt, "crypttab"))
     for where, (name, device, _, options), _ in crypt_rows:
         require(name not in mappings, f"{where}: duplicate mapper")
-        require(source_key(device) not in devices, f"{where}: duplicate encrypted device")
-        devices.add(source_key(device))
+        device_key = source_key(device)
+        require(device_key not in devices, f"{where}: duplicate encrypted device")
+        devices.add(device_key)
         mappings[name] = unit(name)
         opts = options.split(",")
         require("noauto" in opts and "auto" not in opts, f"{where}: mapping requires noauto")
@@ -99,9 +114,9 @@ def validate(crypt, fstab, known, encrypted):
         # Unlock discovers the mount from its explicit ordering, even when
         # the source itself names the mapper.
         if primary is not None:
-            require(source_key(source) == source_key(primary["source"]),
+            require(source == source_key(primary["source"]),
                     f"{where}: wrong encrypted filesystem source")
-            require(refs == members[source_key(source)],
+            require(refs == members[source],
                     f"{where}: incomplete encrypted filesystem dependencies")
         if source.startswith("/dev/mapper/"):
             mapper = source[len("/dev/mapper/"):]
@@ -112,7 +127,7 @@ def validate(crypt, fstab, known, encrypted):
 
     edges = {}
     for where, (name, source, _, options), _ in crypt_rows:
-        edges[name] = dependencies(where, source, options.split(","))
+        edges[name] = dependencies(where, source_key(source), options.split(","))
     while edges:
         ready = {k for k, v in edges.items() if not v.intersection(edges)}
         require(ready, "crypttab: cyclic mapper dependency")
@@ -126,11 +141,12 @@ def validate(crypt, fstab, known, encrypted):
         require(key not in seen, f"{where}: duplicate mount or swap source")
         seen.add(key)
         source, _, _, options, dump, order = fields
+        source = source_key(source)
         require(re.fullmatch("[0-9]+", dump) and re.fullmatch("[0-9]+", order),
                 f"{where}: invalid dump or pass number")
         opts = set(options.split(","))
         refs = dependencies(where, source, opts, encrypted.get(key[1]) if key[0] == "mount" else None)
-        sources.setdefault(source_key(source), []).append((where, opts, refs))
+        sources.setdefault(source, []).append((where, opts, refs))
 
     require(all(("mount", target) in seen for target in encrypted), "missing primary encrypted mount")
     for source, group in sources.items():
