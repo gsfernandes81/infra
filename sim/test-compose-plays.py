@@ -101,7 +101,7 @@ if [ -e "$ROOT/deploy" ]; then
       if [ -e "$ROOT/oneshot" ] && [ ! -e "$ROOT/omit-init" ]; then
         if [ -e "$ROOT/running-init" ]; then echo 'books-init Up 1 minute'; else echo 'books-init Exited (0)'; fi
       fi
-      echo 'books-web Up 1 minute'
+      if [ -e "$ROOT/paused" ]; then echo 'books-web Up 1 minute (Paused)'; else echo 'books-web Up 1 minute (healthy)'; fi
       if [ ! -e "$ROOT/omit-db" ] && [ ! -e "$ROOT/omit-both" ]; then echo 'books-db Up 1 minute'; fi ;;
     *) echo "unexpected $*" >&2; exit 1 ;;
   esac
@@ -228,6 +228,18 @@ esac
         output = self.play("deploy", deployment="books", assume_yes=True)
         self.assertEqual(self.log.read_text(), "up\n", output)
         self.assertIn("recreated ['books-web']; unchanged ['books-db']", " ".join(output.split()))
+
+    def test_deploy_paused_status(self):
+        (self.root / 'deploy').touch()
+        paused = self.root / 'paused'
+        paused.touch()
+        output = self.play('deploy', deployment='books', assume_yes=True,
+                           failure='books-web is paused', expected_write='up\n')
+        self.assertNotIn('all containers up', output)
+        paused.unlink()
+        output = self.play('deploy', deployment='books', assume_yes=True)
+        self.assertIn('books: all containers up', output)
+        self.assertEqual(self.log.read_text(), 'up\nup\n')
 
     def test_deploy_incomplete_status(self):
         (self.root / 'deploy').touch()
