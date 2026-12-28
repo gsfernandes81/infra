@@ -303,12 +303,13 @@ local credential files before retrying.
 
 | Play | Selection and effects |
 | --- | --- |
-| [Create host tunnel](playbooks/cloudflare/host-tunnel.yml) | `--limit <new-host> -K`. Creates tunnel credentials and DNS for a new host. Follow the printed setup steps. |
+| [Create host tunnel](playbooks/cloudflare/host-tunnel.yml) | `--limit <new-host> -K`. Only for a first tunnel. Creation needs boolean `new_tunnel=true`. Retains recovery material privately on the controller and creates DNS. See [capture and recovery](../docs/service-vault.md#host-tunnels-and-backup-notifications). |
+| [Install host tunnel credential](playbooks/cloudflare/host-credential.yml) | `--limit <host> -K` with the Vault password file. Validates the tunnel ID and installs the designated host JSON without activation. |
 | [Create deployment tunnel](playbooks/cloudflare/deployment-tunnel.yml) | `-e deployment=calibre-web -K`. Reconciles tunnel, DNS and requested Access rules. For a new sidecar see [credential delivery](../docs/service-vault.md). |
 | [Create browser login](playbooks/cloudflare/browser-login.yml) | `-e host=three -e subdomain=syncthing-three`. Configures Access and DNS for a hostname on an existing host tunnel. |
 | [Create fleet SSH access](playbooks/cloudflare/fleet-ssh-access.yml) | `-e host=one`. Manages Cloudflare Access for that host. `-e remove=true` removes access; review the play first. |
 | [Create restore key](playbooks/storage/create-restore-key.yml) | `--limit zero -K`. Requires the tailnet. Creates a missing restore key and reports public details for three. |
-| [Store backup notification URL](playbooks/storage/store-backup-ntfy-url.yml) | `--limit zero -K`. Prompts privately, writes a root-only URL and optionally posts a test message. No current backup-age check consumes it. |
+| [Store backup notification URL](playbooks/storage/store-backup-ntfy-url.yml) | `--limit zero -K` with the Vault password file. Delivers a root-only topic URL. Add `-e '{"ntfy_test":true}'` to post one test after delivery. No current backup-age check consumes it. |
 
 ### Development and clients
 

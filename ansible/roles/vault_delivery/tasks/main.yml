@@ -10,6 +10,10 @@
       - vault_rotate | default(false) is boolean
     quiet: true
 
+- name: Validate host and notification payloads before any target changes
+  ansible.builtin.include_tasks: service.yml
+  when: not vault_name.startswith('deployments/')
+
 - name: Check credential destination and install as root
   become: true
   become_user: root
@@ -26,19 +30,10 @@
       register: _parent
       failed_when: >-
         _parent is failed or
-        (not _parent.stat.exists and not (vault_name.startswith('deployments/') and item in _credential.parents[-2:])) or
+        (not _parent.stat.exists and item != _credential.parents[-1] and
+        not (vault_name.startswith('deployments/') and item in _credential.parents[-2:])) or
         (_parent.stat.exists and (not _parent.stat.isdir | default(false)
         or _parent.stat.uid != 0 or _parent.stat.wgrp or _parent.stat.woth))
-
-    - name: Create missing Compose directories after validating the parent chain
-      ansible.builtin.file:
-        path: "{{ item.item }}"
-        state: directory
-        mode: '0755'
-      loop: "{{ _parent.results }}"
-      loop_control:
-        label: "{{ item.item }}"
-      when: not item.stat.exists
 
     - name: Require a missing or single-link regular file
       ansible.builtin.stat:
@@ -72,6 +67,21 @@
         that: _preview is not changed
         fail_msg: Existing credential differs. Review before requesting rotation.
         quiet: true
+
+    - name: Create required directories and keep the notification directory private
+      ansible.builtin.file:
+        path: "{{ item.item }}"
+        state: directory
+        follow: false
+        owner: root
+        group: root
+        mode: "{{ '0700' if vault_name.startswith('notifications/') else '0755' }}"
+      loop: "{{ _parent.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      when: >-
+        not item.stat.exists or
+        (vault_name.startswith('notifications/') and item.item == _credential.parents[-1])
 
     - name: Install {{ _credential.dest }}
       ansible.builtin.copy:

@@ -174,7 +174,6 @@
         name: cloudflare
         tasks_from: tunnel
       vars:
-        cf_sidecar: true
         cf_creds_path: "/opt/infra/{{ deployment }}/tunnel.json"
         cf_creds_become: true
         cf_dns_comment: "{{ deployment }} sidecar tunnel — ansible/playbooks/cloudflare/deployment-tunnel.yml"

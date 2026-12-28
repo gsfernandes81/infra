@@ -15,8 +15,8 @@ Routine deploys read installed credentials. Only explicit credential operations 
 | --- | --- |
 | `deployments/<name>/env.vault` | Complete Compose `.env`, including paths and nonsecret settings. Compose reads the installed environment as root for interpolation and `env_file`. Operator inputs include Immich DB credentials, Samba password, ProtonVPN credentials, Calibre settings and inactive Ionic Traces tokens and DB credentials. |
 | Deployment tunnel JSON | Calibre, Garmin, Send2ereader and dev bind `./tunnel.json` read-only with SELinux sharing (`z`). Match `TUNNEL_ID` (dev: `HUB_TUNNEL_ID`) to the JSON. Retire the obsolete `TUNNEL_CREDENTIALS` assignment when capturing the environment. |
-| Host tunnel JSON | `cloudflare/host-tunnel.yml` uses the same role. Host cloudflared reads `/etc/cloudflared/<host>.json` on all four hosts. Both JSON formats contain `AccountTag`, `TunnelID`, `TunnelSecret`. |
-| `notifications/backup-ntfy-url.vault` | One topic URL plus newline. `storage/store-backup-ntfy-url.yml` prompts, stores it on zero and optionally sends a test. No backup-age check currently consumes it. |
+| Host tunnel JSON | `cloudflare/host-credential.yml` installs `hosts/<host>/tunnel.json.vault` at `/etc/cloudflared/<host>.json` on Leap and Alpine. Both JSON formats contain `AccountTag`, `TunnelID`, `TunnelSecret`. |
+| `notifications/backup-ntfy-url.vault` | One HTTP(S) topic URL plus newline. `storage/store-backup-ntfy-url.yml` stores it on zero and optionally sends a test. No backup-age check currently consumes it. |
 
 Garmin requires the SSH user's absolute `src` directory as `SRC_ROOT` and the
 public HTTPS origin as `PUBLIC_BASE_URL`. Preserve the existing bearer token
@@ -87,6 +87,40 @@ All parents must be root-owned without group or other write access. Native copy 
 temporarily: protect both Ansible temp areas, trust the SSH account, disable
 debug logging and retained remote files, and inspect for leftovers after
 interruption.
+
+### Host tunnels and backup notifications
+
+Use the existing credential for an installed tunnel. Check account, tunnel ID
+and host against the provider privately before encrypting. The delivery play
+checks the ID and destination against the host's tracked cloudflared config.
+Verify independent access and a recovery procedure before replacing an SSH
+tunnel credential. Preserve the old credential privately. Restore it explicitly
+if needed; neither delivery play restarts services or creates host backups.
+
+On the phone or laptop, in `infra/ansible/`, preview each delivery separately:
+
+```fish
+ansible-playbook playbooks/cloudflare/host-credential.yml --limit two -K --check --vault-password-file ~/.config/infra/vault-password
+ansible-playbook playbooks/storage/store-backup-ntfy-url.yml --limit zero -K --check --vault-password-file ~/.config/infra/vault-password
+```
+
+Remove `--check` to install. Existing differences require a reconciled source,
+`-e '{"vault_rotate":true}'` and explicit confirmation on apply. To send one
+test from zero, add `-e '{"ntfy_test":true}'`. Preview and declined rotations
+send nothing. A rejected test leaves the installed URL in place. Keep the URL
+out of command lines, logs and chat.
+
+For a **first** host tunnel, verify the designated Vault path, absence of a
+tracked configuration, provider tunnel and recovery material, and the private
+controller directory `~/.config/infra` (0700). Preview `cloudflare/host-tunnel.yml`
+with one literal `--limit`, `-K` and `--check`. Only after reconciliation, omit
+`--check` and add `-e '{"new_tunnel":true}'`. Creation saves `secret` before
+the provider write, then `tunnel.json` before DNS, in a fresh private directory.
+After interruption reconcile the provider ID with the saved secret before retrying.
+Encrypt and verify the JSON as `vault/hosts/<host>/tunnel.json.vault`. Before the
+config exists, pass `-e tunnel_id=<verified-id>` to `cloudflare/host-credential.yml`.
+After delivery retry DNS with `cloudflare/host-tunnel.yml` without `new_tunnel`.
+Review the tracked config and Access policy before explicitly activating the connector.
 
 ### Compose operations
 

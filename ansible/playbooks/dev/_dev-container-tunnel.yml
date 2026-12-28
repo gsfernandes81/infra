@@ -88,7 +88,6 @@
         tasks_from: tunnel
       vars:
         cf_creds_path: "{{ infra_secrets }}/tunnel.json"
-        cf_sidecar: true
         cf_creds_become: true
         cf_dns_comment: >-
           {{ cf_name }} {{ 'via the dev tunnel' if dev_route else 'container tunnel' }}

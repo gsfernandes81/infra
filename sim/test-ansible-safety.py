@@ -113,12 +113,11 @@ class Safety(unittest.TestCase):
         # Only run always-tagged guards. No workload or secrets are needed.
         def guard(play, limit, failure=None, *args):
             selection = ["--limit", limit] if limit else []
-            return self.play("--tags", "always", *selection, *args,
-                             "-e", "ntfy_url=stub ntfy_test=n", name=f"{play}.yml",
+            return self.play("--tags", "always", *selection, *args, name=f"{play}.yml",
                              failure=failure)
 
         for play in ("hosts/setup-leap", "hosts/update-leap", "cloudflare/host-tunnel", "storage/create-restore-key",
-                     "storage/store-backup-ntfy-url", "dev/start", "containers/prune-images"):
+                     "cloudflare/host-credential", "storage/store-backup-ntfy-url", "dev/start", "containers/prune-images"):
             with self.subTest(play=play):
                 guard(play, "leap", "Use --limit")
         guard("hosts/update-leap", "gamma", "Use --limit")
