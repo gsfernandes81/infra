@@ -235,7 +235,13 @@ sim_before_checks() {
 		echo "FAIL the play exited $unlock_rc, asked for '${unlock_prompts:-nothing}'"
 	zero_says first "zero /media/immich: unlocked, and mounted" "the play opens both members and mounts the array"
 	zero_says first ".*volumes WXB2D76H9RCN, WX12D96442JJ" "the summary names both volumes of the one mount"
-	root_sh 'mountpoint -q /media/syncthing' &&
+	# The dependent mount can finish after systemctl start returns for Immich.
+	# Observe it without starting it ourselves: the wanted-by edge must work.
+	root_sh 'for ((i=0; i<30; i++)); do
+		mountpoint -q /media/syncthing && exit 0
+		sleep 1
+	done
+	mountpoint -q /media/syncthing' &&
 		echo "PASS /media/syncthing came in with /media/immich, by its wanted-by" ||
 		echo "FAIL /media/syncthing was not mounted by the play's mount of /media/immich"
 	# The passphrase is nowhere in the box's journal, as on three; its file is read by grep -f,
