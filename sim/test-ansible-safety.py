@@ -1,4 +1,5 @@
 """Exercise the real plays with local Git repositories and stub inventory."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,155 @@ class Guide(unittest.TestCase):
         guide = (PLAYS.parent / "README.md").read_text()
         for play in PLAYS.rglob("[!_]*.yml"):
             self.assertIn(f"](playbooks/{play.relative_to(PLAYS)})", guide, play.name)
+
+
+class Unlock(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = root = Path(tmp.name)
+        for folder in ("root", "etc", "mapper", "systemd/system", "playbooks/files"):
+            (root / folder).mkdir(parents=True, mode=0o700)
+        self.pending = root / "root/infra-storage.pending"
+        self.opened = root / "mapper/disk"
+        self.calls = root / "calls"
+        self.calls.touch()
+        (root / "mounts").touch()
+        (root / "etc/crypttab").write_text("disk UUID=stub none luks,noauto\n")
+        (root / "etc/fstab").write_text("/dev/mapper/disk /data btrfs noauto 0 0\n")
+        # Use only synthetic paths and commands, even for helpers launched by the play.
+        script = (PLAYS / "files/unlock-volumes.sh").read_text()
+        for old, new in (("/root", "root"), ("/etc", "etc"), ("/dev/mapper", "mapper"),
+                         ("/proc/self/mounts", "mounts"), ("/run/systemd", "systemd"),
+                         ("/usr/lib/systemd/systemd-reply-password /lib/systemd/systemd-reply-password", "reply"),
+                         ("systemctl", "ctl"), ("systemd-escape", "escape"), ("journalctl", "journal")):
+            self.assertIn(old, script)
+            script = script.replace(old, str(root / new))
+        script = script.replace("os.geteuid() != 0", f"os.geteuid() != {os.geteuid()}")
+        script = script.replace("home.st_uid != 0", f"home.st_uid != {os.geteuid()}")
+        self.helper = root / "playbooks/files/unlock-volumes.sh"
+        self.helper.write_text(script)
+        for command in ("ctl", "escape", "reply", "journal"):
+            stub = root / command
+            stub.write_text(f"""#!/bin/sh
+cd {root} || exit 1
+case "${{0##*/}} $1" in
+    'escape -p') echo data.mount ;;
+    escape*) echo systemd-cryptsetup@disk.service ;;
+    'ctl show')
+        case $3 in
+            After) echo systemd-cryptsetup@disk.service ;;
+            LoadState) echo loaded ;;
+            ActiveState) echo active ;;
+        esac ;;
+    'ctl reset-failed'|'ctl start')
+        # The writer must still be excluded after the Python probe exits.
+        {sys.executable} -I -c '
+import fcntl, os
+try:
+    fcntl.flock(os.open("etc", os.O_DIRECTORY), fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    raise SystemExit(0)
+raise SystemExit(1)' </dev/null || exit 1
+        echo "$*" >> calls
+        if [ "$2" = data.mount ]; then
+            echo '{root}/mapper/disk /data btrfs rw 0 0' > mounts
+        elif [ "$1" = start ]; then
+            touch mapper/disk
+        fi
+        if [ -f late ] && [ "$(cat late)" = "$1" ]; then
+            ln -s missing root/infra-storage.pending
+        fi ;;
+    *) echo unexpected >> calls; exit 1 ;;
+esac
+""")
+            stub.chmod(0o700)
+
+    def play(self, *args, failure=False):
+        inventory = self.root / "inventory"
+        inventory.write_text(f"[fleet]\nalpha ansible_connection=local ansible_python_interpreter={sys.executable}\n")
+        sentinel = "synthetic-unlock-input"
+        result = subprocess.run(
+            [sys.executable, "-I", Path(__file__).parent / "microos/host/play-prompts.py",
+             "ansible-playbook", "-i", inventory, PLAYS / "storage/unlock.yml", "--limit", "alpha",
+             "-e", json.dumps(dict(ansible_root=str(self.root), ansible_become=False)), *args],
+            cwd=self.root, env=dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_PIPELINING="1",
+                                    SIM_ANSWERS=json.dumps({"/data on alpha": sentinel})),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=90)
+        self.assertFalse(sentinel in result.stdout, "passphrase in play output")
+        self.assertEqual(result.returncode != 0, failure, result.stdout)
+        return result.stdout
+
+    def test_preflight(self):
+        self.pending.mkdir()
+        out = self.play("--check")
+        self.assertIn("DRY RUN: locked", out)
+        self.assertNotIn("prompted:", out)
+        out = self.play(failure=True)
+        self.assertIn("Incomplete storage transaction; inspect offline", out)
+        self.assertNotIn("prompted:", out)
+        self.pending.rmdir()
+        self.pending.symlink_to("missing")
+        self.opened.touch()
+        out = self.play(failure=True)
+        self.assertIn("Incomplete storage transaction; inspect offline", out)
+        self.assertNotIn("prompted:", out)
+        self.assertEqual(self.calls.read_text(), "")
+
+    def test_clear(self):
+        out = self.play("-vvv")
+        self.assertIn("prompted: /data on alpha", out)
+        self.assertIn("unlocked, and mounted", out)
+        self.assertTrue(self.opened.exists())
+        self.assertIn("start data.mount", self.calls.read_text())
+        self.calls.write_text("")
+        (self.root / "mounts").write_text("")
+        out = self.play()
+        self.assertNotIn("prompted:", out)
+        self.assertIn("was open; mounted", out)
+        self.assertIn("start data.mount", self.calls.read_text())
+
+    def test_late_marker(self):
+        late = self.root / "late"
+        late.write_text("reset-failed")
+        out = self.play(failure=True)
+        self.assertIn("prompted: /data on alpha", out)
+        self.assertIn("storage busy, incomplete or unverifiable", out)
+        self.assertEqual(self.calls.read_text(), "reset-failed systemd-cryptsetup@disk.service\n")
+        self.assertFalse(self.opened.exists())
+        self.pending.unlink()
+        self.opened.touch()
+        late.write_text("start")
+        out = self.play(failure=True)
+        self.assertIn("storage busy, incomplete or unverifiable", out)
+        self.assertIn("start --no-block", self.calls.read_text())
+        self.assertNotIn("start data.mount", self.calls.read_text())
+        self.assertEqual((self.root / "mounts").read_text(), "")
+
+    def test_helper_refuses_before_first_mutation(self):
+        self.opened.touch()
+
+        def refused(reason):
+            for args in (("unlock", "disk"), ("mount", "/data", "disk")):
+                result = subprocess.run(["sh", self.helper, *args], input="stub\n", text=True,
+                                        capture_output=True, check=True)
+                self.assertIn("result=failed\nreason=storage busy, incomplete or unverifiable", result.stdout)
+                self.assertIn(reason, result.stderr)
+                self.assertEqual(self.calls.read_text(), "")
+
+        self.pending.mkdir()
+        refused("Incomplete storage transaction")
+        self.pending.rmdir()
+        self.pending.symlink_to("missing")
+        refused("Incomplete storage transaction")
+        self.pending.unlink()
+        self.pending.parent.chmod(0o777)
+        refused("Cannot verify storage recovery directory")
+        self.pending.parent.chmod(0o700)
+        fd = os.open(self.root / "etc", os.O_DIRECTORY)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        refused("Storage transaction in progress")
 
 
 class Safety(unittest.TestCase):

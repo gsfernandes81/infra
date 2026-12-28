@@ -125,9 +125,10 @@
     # Before any prompt, so a missing or wrong sudo password stops this host here, readably,
     # and never after a passphrase has been typed for it: the unlock is no_log, and a sudo
     # failure there would show only that its output was hidden. Not no_log, so the reason
-    # prints. Skipped when nothing on the host needs root.
+    # prints. Check storage here too, including open volumes awaiting mount.
     - name: Check sudo answers on {{ inventory_hostname }}
-      ansible.builtin.command: "true"
+      ansible.builtin.command:
+        argv: [sh, -c, "{{ unlock_script }}", unlock-volumes, check]
       register: unlock_sudo
       changed_when: false
       become: true
@@ -306,7 +307,7 @@
           {%-     set _ = lines.append(h ~ ': unreachable, ' ~ hv.unlock_unreachable) -%}
           {%-   else -%}
           {%-     if hv.unlock_sudo is defined and hv.unlock_sudo is failed -%}
-          {%-       set why = 'not unlocked: sudo did not answer, ' ~ hv.unlock_sudo.msg | default('')
+          {%-       set why = 'not unlocked: sudo or storage check failed, ' ~ (hv.unlock_sudo.stderr | default('') or hv.unlock_sudo.msg | default(''))
                       | regex_replace('\\s+', ' ') | truncate(160) -%}
           {%-     else -%}
           {%-       set why = 'not unlocked: the play stopped on this host before its outcome, at the sudo check if -K was missing or wrong; the error is above' -%}

@@ -1,12 +1,13 @@
 # shellcheck shell=sh
 # Finds, reads, unlocks and mounts the encrypted volumes a host keeps behind a typed
 # passphrase. Run on that host by storage/unlock.yml, as `sh -c <this file>
-# unlock-volumes <verb> ...`, as root for unlock and mount; never by hand, and never with a
+# unlock-volumes <verb> ...`, as root for check, unlock and mount; never by hand, and never with a
 # passphrase on its command line.
 #
 #   discover                                   one line per volume: mount, name, by a tab;
 #                                              "+", mount, name for each further mount
 #   read   <name> <mount> [<name> <mount>]...  one line per volume: name, need, reason
+#   check                                      refuse unsafe storage before prompting
 #   unlock <name>                              the passphrase on stdin, one line
 #   mount  <mount> <name>...                   every volume open: mount, ask nothing
 #
@@ -49,6 +50,30 @@ set -u
 result() {
 	printf 'result=%s\nreason=%s\n' "$1" "$2"
 	exit 0
+}
+
+# Share the /etc lock with other unlock helpers, excluding infra_storage's
+# writer until this shell closes fd 9. Only ENOENT means a clear marker.
+storage_ready() {
+	/usr/bin/python3 -I -c '
+import fcntl, os, stat
+try:
+    fcntl.flock(9, fcntl.LOCK_SH | fcntl.LOCK_NB)
+except BlockingIOError:
+    raise SystemExit("Storage transaction in progress; retry after verification")
+home = os.lstat("/root")
+if os.geteuid() != 0 or home.st_uid != 0 or not stat.S_ISDIR(home.st_mode) or home.st_mode & 0o022:
+    raise SystemExit("Cannot verify storage recovery directory")
+try:
+    os.lstat("/root/infra-storage.pending")
+except FileNotFoundError:
+    pass
+else:
+    raise SystemExit("Incomplete storage transaction; inspect offline")
+' </dev/null || {
+		[ "$verb" != check ] || exit 1
+		result failed "storage busy, incomplete or unverifiable; inspect offline"
+	}
 }
 
 init_system() {
@@ -181,6 +206,7 @@ read_systemd() {
 ensure_unit_active() {
 	name=$1 since=$2
 	unit=$(crypt_unit "$name")
+	storage_ready
 	systemctl start --no-block "$unit" || result failed "systemctl could not start $unit"
 	i=0 started=no
 	while :; do
@@ -189,6 +215,7 @@ ensure_unit_active() {
 		active) break ;;
 		failed)
 			why=$(said "$unit" "$since")
+			storage_ready
 			systemctl reset-failed "$unit" 2> /dev/null
 			result failed "$unit failed on the open volume: ${why:-it said nothing}"
 			;;
@@ -216,6 +243,7 @@ mount_systemd() {
 		[ -e "/dev/mapper/$n" ] || result failed "$n is not open, so $mount is not mounted"
 		ensure_unit_active "$n" "$since"
 	done
+	storage_ready
 	systemctl start "$munit" || result failed "$munit did not start: $(said "$munit" "$since") Its dependencies: $(deps "$munit")"
 	mounted_from_any "$mount" "$@" ||
 		result failed "$munit started, but $mount is not mounted from any of: $*"
@@ -236,7 +264,9 @@ unlock_systemd() {
 	IFS= read -r pw || true
 	[ -n "$pw" ] || result failed "no passphrase arrived"
 	since=$(date +%s)
+	storage_ready
 	systemctl reset-failed "$unit" 2> /dev/null
+	storage_ready
 	systemctl start --no-block "$unit" || result failed "systemctl could not start $unit"
 	# The request is a file in /run/systemd/ask-password whose PID= is the unit's own
 	# process: systemd-cryptsetup asks for itself. Each file answered is remembered, so the
@@ -258,6 +288,7 @@ unlock_systemd() {
 			fi
 			case " $answered " in *" $f "*) continue ;; esac
 			sock=$(sed -n 's/^Socket=//p' "$f")
+			storage_ready
 			if [ -z "$answered" ]; then
 				# printf is the shell's own, so the passphrase is in no process's arguments.
 				printf '%s\n' "$pw" | "$reply" 1 "$sock"
@@ -288,6 +319,7 @@ unlock_systemd() {
 			i=$((i + 1))
 			sleep 1
 		done
+		storage_ready
 		systemctl reset-failed "$unit" 2> /dev/null
 		if [ -e "/dev/mapper/$name" ]; then
 			result failed "the passphrase was asked for again, yet /dev/mapper/$name exists; check by hand"
@@ -296,6 +328,7 @@ unlock_systemd() {
 		;;
 	failed)
 		why=$(said "$unit" "$since")
+		storage_ready
 		systemctl reset-failed "$unit" 2> /dev/null
 		# With the cache on, a wrong answer is cached too, and the unit's last try reads it
 		# back without asking, so it fails instead of making the second request: its journal
@@ -310,6 +343,7 @@ unlock_systemd() {
 	*)
 		if [ -z "$answered" ]; then
 			# The start job would otherwise wait on, for a request nobody answers.
+			storage_ready
 			systemctl stop --no-block "$unit"
 			asks=$(grep -h '^PID=\|^Id=' /run/systemd/ask-password/ask.* 2> /dev/null | tr '\n' ' ')
 			result failed "$unit asked for no passphrase within 60 s (requests open: ${asks:-none}): $(said "$unit" "$since")"
@@ -324,6 +358,13 @@ verb=${1:-}
 [ $# -gt 0 ] && shift
 init=$(init_system)
 case $verb in
+check|unlock|mount)
+	exec 9</etc
+	storage_ready
+	;;
+esac
+case $verb in
+check) ;;
 discover)
 	if [ "$init" = systemd ]; then
 		discover_systemd
@@ -358,7 +399,7 @@ mount)
 	result mounted "$1 mounted"
 	;;
 *)
-	echo "usage: discover | read <name> <mount>... | unlock <name> | mount <mount> <name>..." >&2
+	echo "usage: discover | read <name> <mount>... | check | unlock <name> | mount <mount> <name>..." >&2
 	exit 2
 	;;
 esac
