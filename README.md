@@ -13,6 +13,9 @@ in [host_vars](ansible/host_vars/).
 `zero`, `one` and `three` run Docker Compose on openSUSE Leap Immutable.
 `two` runs Alpine.
 
+For existing installations, use the [per-host migration and recovery runbook](docs/migration.md)
+before switching controllers or changing host checkouts.
+
 ## Where to make a change
 
 - **For Services:** Edit the Compose files in [deployments/](deployments/).

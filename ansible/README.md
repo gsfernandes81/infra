@@ -4,6 +4,9 @@ Run `ansible-playbook` from `infra/ansible/` on the phone (Termux) or laptop
 (WSL). This loads [the configuration](ansible.cfg), [inventory](inventory)
 and roles. The development container cannot reach the fleet.
 
+Moving an existing installation? Follow the [migration and recovery runbook](../docs/migration.md)
+before the first apply.
+
 **Choosing a target:** `--limit` narrows a fleet play. Where a single host is required,
 use its literal inventory name, e.g. `--limit one`. `-e deployment=torrents`
 follows the repository's placement for that deployment. Use only the selectors
