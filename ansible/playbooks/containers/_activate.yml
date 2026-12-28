@@ -12,17 +12,10 @@
   become: true
   delegate_to: "{{ dep.host }}"
 
-- name: Note the one-shots of {{ dep.name }}
-  # Discard blank lines and diagnostics from the SSH pseudo-terminal before matching container
-  # names. With no one-shots, (?!) matches nothing.
-  vars:
-    names: >-
-      {{ dep_oneshot_out.stdout_lines | default([]) | map('trim')
-         | select('match', '^[A-Za-z0-9][A-Za-z0-9_.-]*$') | list }}
+- name: Note active containers and one-shots of {{ dep.name }}
   ansible.builtin.set_fact:
-    dep_oneshot: "{{ names }}"
-    dep_oneshot_done_re: >-
-      {{ '^(' ~ (names | map('regex_escape') | join('|')) ~ ') Exited [(]0[)]' if names else '(?!)' }}
+    dep_expected: "{{ (dep_oneshot_out.stdout | from_json).expected }}"
+    dep_oneshot: "{{ (dep_oneshot_out.stdout | from_json).oneshots }}"
 
 - name: Plan container changes
   when: not dep_files_only
@@ -167,6 +160,7 @@
         tasks_from: storage
       vars:
         compose_deployment_item: "{{ dep }}"
+        compose_candidate_only: true
       when: dep_go
 
     - name: Install approved changes
@@ -178,6 +172,14 @@
     - name: Separate activation from file delivery
       ansible.builtin.set_fact:
         dep_up_go: "{{ dep_go and dep_activate }}"
+
+    - name: Verify the installed project and backing storage before activation
+      ansible.builtin.include_role:
+        name: compose_deployment
+        tasks_from: storage
+      vars:
+        compose_deployment_item: "{{ dep }}"
+      when: dep_up_go
 
     - name: Stat the prepare hook for {{ dep.name }}
       ansible.builtin.stat:
@@ -261,12 +263,16 @@
       # A one-shot must exit 0 with a new finish time to prove it ran this time.
       ansible.builtin.set_fact:
         dep_not_up: >-
-          {% set out = dep_status.stdout_lines | default([]) | reject('search', ' Up (?!.*unhealthy)') | reject('match', dep_oneshot_done_re) | list %}{% for i in range(dep_oneshot | length) %}{% if (dep_oneshot_fin_before.results[i].stdout | default('')) == (dep_oneshot_fin_after.results[i].stdout | default('')) %}{% set _ = out.append(dep_oneshot[i] ~ ' did not run in this up') %}{% endif %}{% endfor %}{{ out }}
+          {{ dep_status.stdout_lines | compose_status_errors(
+               dep_expected, dep_up.containers | map(attribute='Name') | list,
+               dep_oneshot, dep_oneshot_fin_before.results | default([]),
+               dep_oneshot_fin_after.results | default([])) }}
+      no_log: true
       when: dep_up_go | bool
 
     - name: "If going ahead: check {{ dep.name }} is all up"
       ansible.builtin.assert:
-        that: dep_status.stdout_lines | length > 0 and dep_not_up | length == 0
+        that: dep_up.containers | length > 0 and dep_not_up | length == 0
         fail_msg: >-
           Not up after the redeploy on {{ dep.host }}:
           {{ dep_not_up | join('; ') }}.

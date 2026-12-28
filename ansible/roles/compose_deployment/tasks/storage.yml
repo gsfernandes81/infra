@@ -13,11 +13,26 @@
       - compose_required_mounts is sequence
       - compose_required_mounts is not string and compose_required_mounts is not mapping
       - compose_required_mounts | reject('string') | list | length == 0
-      - compose_required_mounts | reject('match', '^/[^/]+') | list | length == 0
+      - compose_required_mounts | reject('match', '^(/(?![.]{1,2}(/|$))[A-Za-z0-9_.-]+)+\Z') | list | length == 0
+      - compose_required_mounts | unique(case_sensitive=true) | length == compose_required_mounts | length
+      - compose_deployment_item.name != 'immich' or '/media/immich' in compose_required_mounts
     fail_msg: >-
       Check x-required-mounts in deployments/{{ compose_deployment_item.name }}/compose.yaml.
       Use [] only when no backing mounts are required.
     quiet: true
+
+- name: Reconcile installed x-required-mounts before starting existing workloads
+  ansible.builtin.script:
+    cmd: >-
+      {{ ansible_root }}/playbooks/files/compose-mounts.py
+      {{ (compose_root | default('/opt/infra') ~ '/' ~ compose_deployment_item.name) | quote }}
+      {{ compose_required_mounts | map('quote') | join(' ') }}
+    executable: /usr/bin/python3
+  become: true
+  delegate_to: "{{ compose_deployment_item.host }}"
+  check_mode: false
+  changed_when: false
+  when: not (compose_candidate_only | default(false))
 
 - name: Check backing filesystems for {{ compose_deployment_item.name }}
   ansible.builtin.command:

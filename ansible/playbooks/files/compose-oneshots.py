@@ -88,4 +88,13 @@ for svc in services.values():
         if isinstance(cond, dict) and cond.get("condition") == "service_completed_successfully":
             target = services.get(dep) or {}
             names.add(target.get("container_name") or f"{cfg['name']}-{dep}-1")
-sys.stdout.write("".join(n + "\n" for n in sorted(names)))
+if sys.argv[1:]:
+    # A deploy must also account for services absent from both snapshots.
+    expected = []
+    for service, spec in services.items():
+        count = spec.get('scale', spec.get('deploy', {}).get('replicas', 1))
+        for index in range(1, count + 1):
+            expected.append(spec.get('container_name') or f"{cfg['name']}-{service}-{index}")
+    print(json.dumps(dict(expected=expected, oneshots=sorted(names))))
+else:
+    sys.stdout.write("".join(n + "\n" for n in sorted(names)))

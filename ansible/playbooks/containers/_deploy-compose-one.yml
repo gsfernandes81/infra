@@ -5,6 +5,7 @@
     tasks_from: storage
   vars:
     compose_deployment_item: "{{ dep }}"
+    compose_candidate_only: true
 
 # Older Compose fails `compose images` after containerd drops an old image
 # record (docker/compose#14014). The module runs that even during a preview.

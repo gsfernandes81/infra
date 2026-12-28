@@ -41,6 +41,13 @@
           '; they run on one' }}. Nothing has run.
         success_msg: found
 
+    - name: Check installed storage requirements before make up
+      ansible.builtin.import_role:
+        name: compose_deployment
+        tasks_from: storage
+      vars:
+        compose_deployment_item: {host: "{{ inventory_hostname }}", name: dev}
+
     - name: Read the dev image and containers before make up
       ansible.builtin.shell: "{{ devc_state }}"
       register: devc_before

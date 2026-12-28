@@ -48,6 +48,17 @@ class Compose(unittest.TestCase):
         for tool, body in {
             "mountpoint": 'test -e "$ROOT/mounted"',
             "docker": r'''
+if [ "$*" = 'compose config --format json' ]; then
+  python3 - <<'PY'
+import json
+config = json.load(open('compose.yaml'))
+config['private'] = 'private-synthetic-sentinel'
+config['services'] = {'web': {'depends_on': {'init': {'condition': 'service_completed_successfully'}}},
+                      'init': {'container_name': 'books-init'}}
+print(json.dumps(config))
+PY
+  exit 0
+fi
 if [ -e "$ROOT/prune" ]; then
   case "$*" in
     'compose config --images') test "$PWD" = "$ROOT/live/books"; echo installed ;;
@@ -69,9 +80,10 @@ if [ -e "$ROOT/deploy" ]; then
     *" config "*)
       if [ -e "$ROOT/config-error" ]; then echo private-synthetic-sentinel >&2; exit 1; fi
       if [ -e "$ROOT/oneshot" ]; then
-        echo '{"services":{"web":{"depends_on":{"init":{"condition":"service_completed_successfully"}}},"init":{"container_name":"books-init"}}}'
-      else echo '{"services":{}}'; fi ;;
-    *" inspect "*FinishedAt*) echo yesterday ;;
+        echo '{"name":"books","services":{"web":{"container_name":"books-web","depends_on":{"init":{"condition":"service_completed_successfully"}}},"init":{"container_name":"books-init"}}}'
+      else echo '{"name":"books","private":"private-synthetic-sentinel","services":{"web":{"container_name":"books-web"},"db":{"container_name":"books-db"}}}'; fi ;;
+    *" inspect "*FinishedAt*)
+      if [ -e "$ROOT/fresh" ]; then wc -l < "$ROOT/writes"; else echo yesterday; fi ;;
     *" up "*)
       test ! -e "$ROOT/noop" || exit 0
       echo '{"id":"Container books-web","status":"working","text":"Recreate"}' >&2
@@ -81,12 +93,16 @@ if [ -e "$ROOT/deploy" ]; then
       id=old
       grep -q '^up$' "$ROOT/writes" && id=new
       echo "{\"Name\":\"books-web\",\"ID\":\"$id\"}"
+      if [ -e "$ROOT/omit-both" ]; then exit 0; fi
       echo '{"Name":"books-db","ID":"same"}' ;;
     *" ps "*"--no-trunc "*"{{.ID}}"*) printf 'old\nsame\n' ;;
     *" ps "*"{{.Status}}"*)
       if [ -e "$ROOT/unhealthy" ]; then echo 'books-web Up 2 minutes (unhealthy)'; exit 0; fi
-      if [ -e "$ROOT/oneshot" ]; then echo 'books-init Exited (0)'; fi
-      printf 'books-web Up 1 minute\nbooks-db Up 1 minute\n' ;;
+      if [ -e "$ROOT/oneshot" ] && [ ! -e "$ROOT/omit-init" ]; then
+        if [ -e "$ROOT/running-init" ]; then echo 'books-init Up 1 minute'; else echo 'books-init Exited (0)'; fi
+      fi
+      echo 'books-web Up 1 minute'
+      if [ ! -e "$ROOT/omit-db" ] && [ ! -e "$ROOT/omit-both" ]; then echo 'books-db Up 1 minute'; fi ;;
     *) echo "unexpected $*" >&2; exit 1 ;;
   esac
   exit 0
@@ -149,6 +165,7 @@ esac
         mounts = ["/media/immich"] if name == "immich" else []
         (folder / "compose.yaml").write_text(json.dumps({"name": name, "x-required-mounts": mounts}))
         (self.root / "live" / name).mkdir(parents=True, exist_ok=True)
+        (self.root / "live" / name / "compose.yaml").write_bytes((folder / "compose.yaml").read_bytes())
         variables = self.root / "host_vars"
         variables.mkdir(exist_ok=True)
         self.placements.setdefault(host, []).append(name)
@@ -162,6 +179,7 @@ esac
              "-e", json.dumps(variables), *args], cwd=ANSIBLE, text=True, timeout=480,
             env=dict(os.environ, ROOT=str(self.root), PATH=f"{self.root}:{os.environ['PATH']}"),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertNotIn('private-synthetic-sentinel', run.stdout)
         if failure:
             self.assertNotEqual(run.returncode, 0, run.stdout)
             self.assertIn(failure, run.stdout)
@@ -211,6 +229,26 @@ esac
         self.assertEqual(self.log.read_text(), "up\n", output)
         self.assertIn("recreated ['books-web']; unchanged ['books-db']", " ".join(output.split()))
 
+    def test_deploy_incomplete_status(self):
+        (self.root / 'deploy').touch()
+        for flag in ('omit-db', 'omit-both'):
+            (self.root / flag).touch()
+            output = self.play('deploy', '-v', '--diff', deployment='books', assume_yes=True,
+                               failure='books-db missing or duplicate status', expected_write='up\n')
+            self.assertNotIn('all containers up', output)
+            (self.root / flag).unlink()
+
+    def test_deploy_oneshot_coverage(self):
+        for flag in ('deploy', 'oneshot', 'fresh'):
+            (self.root / flag).touch()
+        for flag, failure in [('omit-init', 'books-init missing or duplicate status'),
+                              ('running-init', 'books-init did not exit successfully')]:
+            (self.root / flag).touch()
+            self.play('deploy', deployment='books', assume_yes=True, failure=failure, expected_write='up\n')
+            (self.root / flag).unlink()
+        output = self.play('deploy', deployment='books', assume_yes=True)
+        self.assertIn('books-init ran and exited 0', output)
+
     def test_preview_decline_and_rerun(self):
         (self.root / 'deploy').touch()
         live = self.root / 'live/books/compose.yaml'
@@ -227,6 +265,7 @@ esac
         self.assertEqual(self.log.read_text(), '')
 
     def test_prune_pending_and_installed(self):
+        (self.root / 'live/books/compose.yaml').unlink()
         (self.root / 'prune').touch()
         (self.root / 'deployments/books/compose.yaml').write_text('name: books\nservices: {web: {image: pending}}\n')
         self.play('prune-images', '--limit', 'one', '--check', failure='Missing ')
@@ -239,6 +278,7 @@ esac
 
     def test_files_only_preserves_stopped(self):
         (self.root / 'deploy').touch()
+        (self.root / 'live/books/compose.yaml').unlink()
         (self.root / 'live/books').rmdir()
         output = self.play('deploy', deployment='books', files_only=True, assume_yes=True)
         self.assertIn('files delivered', output)
@@ -253,6 +293,7 @@ esac
 
     def test_deploy_validation_and_health(self):
         (self.root / 'deploy').touch()
+        (self.root / 'live/books/compose.yaml').unlink()
         bad = self.root / 'config-error'
         bad.touch()
         output = self.play('deploy', '--diff', '-v', deployment='books', assume_yes=True,
@@ -283,6 +324,41 @@ esac
     def test_missing_storage_declaration(self):
         (self.root / "deployments/books/compose.yaml").write_text("services: {}\n")
         self.play("start", deployment="books", failure="Check x-required-mounts")
+
+    def test_installed_mount_drift(self):
+        live = self.root / 'live/books/compose.yaml'
+        for mounts in (['/media/old'], 'relative', None):
+            config = {'name': 'books'}
+            if mounts is not None:
+                config['x-required-mounts'] = mounts
+            live.write_text(json.dumps(config))
+            self.play('start', '-v', '--diff', deployment='books', assume_yes=True,
+                      failure='Reconcile installed Compose files')
+        live.write_text(json.dumps({'name': 'books', 'x-required-mounts': ['/media/old']}))
+        (self.root / 'running').touch()
+        self.play('stop', deployment='books', assume_yes=True)
+        self.assertEqual(self.log.read_text(), 'compose stop web\n')
+        (self.root / 'deploy').touch()
+        self.play('deploy', '--check', deployment='books')
+        self.assertEqual(json.loads(live.read_text())['x-required-mounts'], ['/media/old'])
+
+    def test_installed_immich_drift(self):
+        (self.root / 'mounted').touch()
+        live = self.root / 'live/immich/compose.yaml'
+        live.write_text(json.dumps({'name': 'immich', 'x-required-mounts': []}))
+        self.play('start-immich', failure='Reconcile installed Compose files')
+        self.play('start', '--limit', 'zero', '--check', failure='Reconcile installed Compose files')
+        live.unlink()
+        live.symlink_to(self.root / 'deployments/immich/compose.yaml')
+        self.play('start-immich', failure='Reconcile installed Compose files')
+
+    def test_dev_start_storage(self):
+        self.place('one', 'dev')
+        live = self.root / 'live/dev'
+        (live / 'Makefile').touch()
+        self.play('../dev/start', '--limit', 'one', '--check')
+        (live / 'compose.yaml').write_text(json.dumps({'name': 'dev', 'x-required-mounts': ['/media/old']}))
+        self.play('../dev/start', '--limit', 'one', '--check', failure='Reconcile installed Compose files')
 
     def test_recovery_requires_immich_on_zero(self):
         (self.root / "host_vars/zero.yml").write_text("compose_deployments: []\n")
