@@ -207,6 +207,11 @@ new installation media, network, Git or a functioning tunnel.
 
 ### Baseline and stop conditions
 
+No unlock, mount, Docker query (socket activation) or job restart yet.
+Before touching zero, include three's receiver in the backup pause below;
+arrange its helper and console first. If three cannot participate, defer
+the coupled work. Keep the application cutovers sequential.
+
 Choose a single literal target each time. Verify fingerprints independently,
 fresh logins and sudo; repeat after configuration, activation and recovery.
 
@@ -277,10 +282,6 @@ findmnt -o TARGET,SOURCE,FSTYPE
 lsblk -f
 test ! -e /root/infra-storage.pending; and test ! -L /root/infra-storage.pending
 getenforce
-docker version
-docker compose version
-docker ps -a --no-trunc --format '{{.ID}} {{.Names}} {{.Status}}'
-docker volume ls
 ```
 
 Require full `visudo -c` success on the **actual Leap host**, update timer
@@ -290,10 +291,173 @@ disposable guest fixture fixes. Resolve pending transactions, snapshot/default
 root differences or storage markers before proceeding. Verify which `/etc`
 will boot; `/opt`, `/usr/local`, `/root`, FAT and data may be independent.
 Protect the current bootable snapshot against cleanup. Snapshots can retain
-secrets and cannot restore all these paths together. Require Compose ≥5.5.0,
-matching root/operator plugin and correct daemon. If Docker is intentionally
-down or storage locked, defer until owner-approved access to the actual state;
-unlocking three can start Docker and catch-up jobs.
+secrets and cannot restore all these paths together.
+
+### Pause backup before any unlock
+
+**Zero and three only, once as a pair.** Skip to the container baseline on
+one and the host checklist on two. When moving from zero to three, verify
+the existing holds and original record; never recapture stopped state as
+the baseline. Include this pause in the agreed outage and recovery plan.
+
+Before even an early baseline unlock, check **both** endpoints above.
+Refuse unlock or mount during a pending transaction, including a dangling
+`/root/infra-storage.pending` link, unreadable state or an uncertain snapshot.
+Use offline recovery below. Repeat the marker check immediately before every
+unlock and thaw; keep competing operations excluded. Treat this as an
+operator gate even when using `storage/unlock.yml`.
+
+Review installed definitions and effective dependencies against the
+[sender](../ansible/roles/backup/files/sender/) and
+[receiver](../ansible/roles/backup/files/receiver/). Record boot ID, mount,
+Docker/socket, timers, workers, masks (including runtime), enabled state,
+drop-ins and next triggers privately. No outstanding manager reload, failed
+units, conflicting drop-ins, queued starts or unexplained dependencies.
+Leave pre-existing masks and disabled policy intact; stop for owner review
+on masked or missing participants. Never unmask or enable to get a passing
+check. Hold other schedulers and manual writers by agreement.
+
+On three first, then zero, in `/`, as root in separate retained fish sessions:
+
+```fish
+set boot (cat /proc/sys/kernel/random/boot_id)
+switch (hostname -s)
+    case three
+        set timers backup-pull.timer backup-scrub.timer
+        set workers backup-pull.service backup-snapshot.service backup-scrub.service
+        set array /media/backup
+    case zero
+        set timers snapper-immich.timer
+        set workers snapper-immich.service
+        set array /media/immich
+end
+systemctl show $timers $workers docker.service docker.socket (systemd-escape -p --suffix=mount $array) -p Id -p LoadState -p ActiveState -p SubState -p UnitFileState -p FragmentPath -p DropInPaths -p NeedDaemonReload -p Wants -p PartOf -p NextElapseUSecRealtime
+systemctl list-jobs
+```
+
+Three's `media-backup.mount` **wants** Docker and both timers; `PartOf`
+propagates stops. Both timers can catch up on start. Stopping them alone
+doesn't survive mount activation. A runtime mask can lose to a unit in
+`/etc/systemd/system`. Instead temporarily condition each timer on the
+absence of its own drop-in. When three is locked also fence inactive
+Docker before mounting. Require Docker and its socket idle then; exclude
+socket users. Zero's timer is boot-enabled, hourly and nonpersistent;
+its service checks the mount. Verify zero's Docker store independently.
+
+Use only trusted real directories under `/run/systemd/system`, no symlinks
+or previous fence files at any precedence. Record the lists `resume` and
+`held` independently before installing anything. Require `resume` to match
+the recorded active timers exactly. Stop on any failed step, retaining the
+partial list and existing holds for recovery.
+
+On three first, then zero, in `/`, as root:
+
+```fish
+set -g resume
+set held $timers
+if test (hostname -s) = three; and not mountpoint -q /media/backup
+    set -a held docker.service
+end
+function record_jobs
+    for unit in $held $workers
+        test (systemctl show -p LoadState --value $unit) = loaded; or return 1
+    end
+    for unit in $timers
+        switch (systemctl show -p ActiveState --value $unit)
+            case active
+                set -ga resume $unit
+            case inactive
+            case '*'
+                return 1
+        end
+    end
+    echo held $held resume $resume
+end
+record_jobs
+```
+
+Stop the timers, let in-flight work finish including the pull's `OnSuccess`
+snapshot, and check the queue again. Require each worker inactive, successful
+and no running scrub or partial pull. Never kill a pull or interrupt cleanup.
+
+On three first, then zero, in `/`, as root:
+
+```fish
+systemctl stop $timers
+and systemctl show $timers $workers -p Id -p ActiveState -p SubState -p Result
+and systemctl list-jobs
+```
+
+On each endpoint, in `/`, as root after draining:
+
+```fish
+function hold_jobs
+    for unit in $held
+        test (systemctl show -p LoadState --value $unit) = loaded; or return 1
+        test (systemctl show -p ActiveState --value $unit) = inactive; or return 1
+        set file /run/systemd/system/$unit.d/99-infra-migration.conf
+        mkdir -p (dirname $file); or return 1
+        printf '[Unit]\nConditionPathExists=!%s\n' $file >? $file; or return 1
+    end
+    systemctl daemon-reload; or return 1
+    systemctl show $held -p Id -p DropInPaths -p Conditions -p ActiveState
+end
+hold_jobs
+```
+
+Require each effective negated condition, exact path and inactive state.
+Recheck after every reload and mount. Do not proceed on any discrepancy.
+These holds vanish at reboot; prohibit reboot and remount, and re-establish
+the baseline after any interruption. Keep the timers held through **both**
+cutovers. Expected inactive held units are exceptions to repeat health checks.
+
+For an agreed early unlock only, verify the actual device IDs, installed
+tables and generated units first. Require no active or restarting containers
+or other writers using the affected paths, including zero's dependent mounts;
+defer if uncertain. Select just the intended array (substitute
+`zero` and `^/media/immich$` together for zero). Check both members on zero
+and its dependent Syncthing mount. A skipped volume fails this gate.
+
+On the new controller, in `infra/ansible/`, for the selected array:
+
+```fish
+ansible-playbook playbooks/storage/unlock.yml --limit three -e 'only=^/media/backup$' --check -K
+```
+
+On the selected endpoint, in `/`, as root immediately before unlock:
+
+```fish
+test ! -e /root/infra-storage.pending; and test ! -L /root/infra-storage.pending; and echo clear
+```
+
+On the new controller, in `infra/ansible/`, only after confirming `clear` and the holds:
+
+```fish
+ansible-playbook playbooks/storage/unlock.yml --limit three -e 'only=^/media/backup$' -K
+```
+
+Check mount identity, subvolumes, owners and labels before releasing any
+writers. If Docker was inactive, **defer** Docker inspection and migration.
+Do not start it to obtain a baseline: restart policies can start containers.
+On cancellation return a temporarily opened array to its recorded state under the holds
+using the agreed lock procedure after confirming no users or jobs. Release
+holds without starting inactive units as below. Arrange a separate approved
+operational baseline before rescheduling. Never silently adopt mount-triggered
+activity as the previous running set.
+
+### Container baseline
+
+Only query an already running Docker daemon with confirmed storage.
+Require Compose ≥5.5.0, matching root/operator plugin and correct daemon.
+
+On the current Leap host, in `/`, as root:
+
+```fish
+docker version
+docker compose version
+docker ps -a --no-trunc --format '{{.ID}} {{.Names}} {{.Status}}'
+docker volume ls
+```
 
 On the current Leap host, in `/`, as root:
 
@@ -423,18 +587,27 @@ changes on failure. Leap only: review exact unmarked fstab adoption, preserved
 local lines and complete crypttab on zero/three (one leaves it alone). Check
 mappers, escaped dependencies, UUIDs, `noauto` and `nofail` against actual
 storage. Stop on conflicts or unexpected additions/removals. Review each
-preview before running the next command. Retain the reported backup basename.
+preview before running the next command. Review the storage diff privately
+against the native host files; compare unrelated live rows locally because
+the diff omits them. Retain the reported backup basename.
 
 On the new controller, in `infra/ansible/`, for the selected Leap host:
 
 ```fish
-ansible-playbook playbooks/hosts/configure.yml --limit $h --tags storage --check -K
+ansible-playbook playbooks/hosts/configure.yml --limit $h --tags storage --check --diff -K
 ansible-playbook playbooks/hosts/configure.yml --limit $h --tags storage -K
 ansible-playbook playbooks/hosts/configure.yml --limit $h --tags storage --check -K
 ```
 
 Require a clean second check. No setup, package updates, power operations,
 automatic unlock or firewall reload. Check the full configuration again.
+Host policy tasks can suppress content diffs even with `--diff`. Before
+applying, privately compare each changed destination with the reviewed
+source or rendered candidate (including host-specific wired settings).
+Use the protected capture procedure above and `cmp -s` on private copies;
+inspect discrepancies in a secure local editor, including untracked fixes,
+and compare owner, mode, ACLs and labels separately. Stop if any candidate
+or difference cannot be accounted for. Never publish these comparisons.
 
 On the new controller, in `infra/ansible/`, for the selected host:
 
@@ -516,6 +689,10 @@ routes. Resolve unexpected plans before moving on.
    only affected writers by confirmed ID. Check for in-flight tasks, mixed
    files or containers and pending storage. Do not retry blindly. Keep verified
    hosts in place unless a shared dependency needs coordinated recovery.
+   Retain the timer holds. If already released, repeat the pause and drain
+   before restoration, preserving the original resume list. Never reload
+   against a mixed storage pair. After offline recovery treat lost runtime
+   holds as unsafe and inspect actual job activity before proceeding.
 2. Restore affected files first. For a pending or completed storage transaction
    use [offline inspect then restore](../ansible/README.md#leap-storage-tables)
    against the correct snapshot and matching `/root`, including the saved
@@ -598,8 +775,92 @@ from a newer tree or allow implicit pulls. If recreation cannot safely
 reconcile a partial rename, stop for owner review. Repeat baseline and
 application checks against **old** paths, labels, images, volumes, states and
 credentials. Verify both controller access routes. Resume only by agreement.
+Use the same release checks below against restored files and identities.
+
+## Release the pause inside the maintenance window
+
+On success or rollback, restore only recorded active jobs. For one and two
+resume agreed local writers after verification and skip the backup commands.
+For zero and three keep the pause until both are safe. Before releasing
+backup, require both endpoints coherent, no pending transaction, correct
+mounted sources, IDs, subvolumes, snapshot trees, free space and labels,
+verified account IDs, locked identities, forced commands, sudo policy,
+SSH fingerprints and restricted paths. Verify no partial pull, unexpected
+cleanup, changed mounts or queued work. Confirm each effective unit matches
+the reviewed or restored version. Resume other quiesced writers individually
+by recorded state after checking their data and access; verify service health.
+Account for any writes since cutover before considering rollback.
+
+Compare `boot`, `held` and `resume` to the independent record. Do not
+recompute `resume` from stopped timers. On a partial hold or release, inspect
+every unit; reconcile only proven migration files and outstanding starts
+individually. Never remove another drop-in. If prerequisites fail, leave
+holds in place, report the backup gap and arrange supervised recovery before
+leaving the window. For a cancelled early inspection with an originally
+locked, inactive receiver, verify it is locked again and `resume` empty;
+release its holds without starting anything.
+
+On zero then three, in `/`, as root with the original session variables:
+
+```fish
+function release_jobs
+    test (cat /proc/sys/kernel/random/boot_id) = "$boot"; or return 1
+    test ! -e /root/infra-storage.pending; and test ! -L /root/infra-storage.pending; or return 1
+    if test (count $resume) -gt 0
+        mountpoint -q $array; or return 1
+    end
+    for unit in $held
+        test (systemctl show -p LoadState --value $unit) = loaded; or return 1
+        set file /run/systemd/system/$unit.d/99-infra-migration.conf
+        test -f $file; and test ! -L $file; or return 1
+        printf '[Unit]\nConditionPathExists=!%s\n' $file | cmp -s - $file; or return 1
+        test (systemctl show -p ActiveState --value $unit) = inactive; or return 1
+    end
+    for unit in $held
+        rm -- /run/systemd/system/$unit.d/99-infra-migration.conf; or return 1
+    end
+    systemctl daemon-reload; or return 1
+    systemctl show $held -p Id -p DropInPaths -p LoadState -p ActiveState -p UnitFileState
+end
+release_jobs
+```
+
+Verify original masks, boot policy, inactive state and absence of the
+temporary conditions. No `enable`, `unmask` or direct service starts.
+Review missed triggers **before** restarting each timer. Three's persistent
+pull can immediately rewrite `current/` with `--delete` and trigger snapshot
+cleanup; the persistent monthly scrub can also catch up (up to six hours
+random delay). Require capacity, monitoring and approval for catch-up first.
+Leave originally inactive timers alone, including after a temporary unlock.
+
+On zero then three, in `/`, as root, once for each recorded active timer:
+
+```fish
+read -P 'Previously active timer: ' unit
+contains -- "$unit" $resume
+and contains -- "$unit" $timers
+and test ! -e /root/infra-storage.pending
+and test ! -L /root/infra-storage.pending
+and mountpoint -q $array
+and systemctl start $unit
+and systemctl is-active $unit
+and systemctl show $unit -p SubState -p Result -p NextElapseUSecRealtime -p LastTriggerUSec
+```
+
+Check the running set, next triggers, failed units and any catch-up workers
+after each start. On failure stop progression, drain work and re-fence before
+any rollback. Close the short outage after access, workloads and schedules
+are restored and monitoring is assigned. Record scheduled acceptance pending.
 
 ## Backup acceptance and retention
+
+**Follow-up outside the outage:** zero snapshots hourly without catch-up.
+Three pulls daily at 01:00 UTC plus up to ten minutes random delay
+(`Persistent=true`); check the actual next trigger. Observe the next
+scheduled cycle with both arrays mounted, allowing for transfer and snapshot
+time. A catch-up alone does not prove the next scheduled cycle. If an
+endpoint was intentionally inactive, defer acceptance until its separately
+approved return to service. Keep recovery material throughout.
 
 After both endpoints migrate, verify restricted keys, fingerprints and mount
 conditions. Check zero's hourly timer and a fresh finished snapshot. Verify

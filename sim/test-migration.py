@@ -27,6 +27,108 @@ class Migration(unittest.TestCase):
         for commands in BLOCKS:
             subprocess.run(["fish", "--no-config", "-n", "-c", commands], check=True)
 
+    def test_pause_and_release(self):
+        # Redirect the documented runtime paths and replace all host operations.
+        setup = r"""
+function hostname
+    echo $machine
+end
+function mountpoint
+    test "$mounted" = yes
+end
+function systemctl
+    switch $argv[1]
+        case show
+            switch $argv[3]
+                case LoadState
+                    if test "$masked" = "$argv[-1]"
+                        echo masked
+                    else
+                        echo loaded
+                    end
+                case ActiveState
+                    if contains -- "$argv[-1]" $active
+                        echo active
+                    else
+                        echo inactive
+                    end
+            end
+        case stop
+            set -g active
+        case start
+            test ! -e units/$argv[2].d/99-infra-migration.conf; or return 1
+            echo $argv[2] >> starts
+            set -ga active $argv[2]
+        case is-active
+            contains -- "$argv[2]" $active
+        case daemon-reload list-jobs
+            return 0
+        case '*'
+            exit 91
+    end
+end
+"""
+        record = block("set boot ") + block("set -g resume\n")
+        pause = block("systemctl stop $timers") + block("function hold_jobs")
+        release = block("function release_jobs")
+        start = block("read -P 'Previously active timer:")
+
+        def run(script, machine="three", timer="backup-pull.timer", mounted="yes",
+                expected=0, requested="", masked=""):
+            with tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / "boot").write_text("initial")
+                commands = (script.replace("/run/systemd/system/", "units/")
+                            .replace("/root/infra-storage.pending", "pending")
+                            .replace("/proc/sys/kernel/random/boot_id", "boot"))
+                result = subprocess.run(["fish", "--no-config", "-c", setup + commands],
+                                        cwd=root, input=requested + "\n", text=True,
+                                        env=dict(PATH="/usr/bin:/bin", machine=machine,
+                                                 mounted=mounted, masked=masked, active=timer),
+                                        capture_output=True)
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+                for path in root.glob("units/*/*.conf"):
+                    if "echo altered" not in script:
+                        self.assertEqual(path.read_text(),
+                                         f"[Unit]\nConditionPathExists=!{path.relative_to(root)}\n")
+                starts = root / "starts"
+                return (starts.read_text().splitlines() if starts.exists() else [],
+                        sorted(p.parent.name for p in root.glob("units/*/*.conf")))
+
+        sequence = record + pause + release + start
+        for host, timer in (("zero", "snapper-immich.timer"), ("three", "backup-pull.timer")):
+            self.assertEqual(run(sequence, host, timer, requested=timer), ([timer], []))
+        self.assertEqual(run(sequence, requested="backup-scrub.timer", expected=1), ([], []))
+        self.assertEqual(run(record, masked="backup-pull.timer", expected=1), ([], []))
+        both = ["backup-pull.timer.d", "backup-scrub.timer.d"]
+        self.assertEqual(run(record + pause, timer="", mounted="no"),
+                         ([], both + ["docker.service.d"]))
+        self.assertEqual(run(record + pause + release, timer="", mounted="no"), ([], []))
+        clear = block("test ! -e /root/infra-storage.pending;")
+        self.assertEqual(run("ln -s missing pending\n" + clear, expected=1), ([], []))
+        for change in ("ln -s missing pending", "echo reboot >boot", "set mounted no",
+                       "echo altered >units/backup-scrub.timer.d/99-infra-migration.conf"):
+            self.assertEqual(run(record + pause + change + "\n" + release, expected=1),
+                             ([], both))
+
+    def test_documented_unit_contract(self):
+        units = ROOT / "ansible/roles/backup/files"
+        pull = (units / "receiver/backup-pull.timer").read_text()
+        self.assertIn("OnCalendar=*-*-* 01:00:00 UTC", pull)
+        self.assertIn("RandomizedDelaySec=10min", pull)
+        for timer in (pull, (units / "receiver/backup-scrub.timer").read_text()):
+            self.assertIn("Persistent=true", timer)
+            self.assertIn("PartOf=media-backup.mount", timer)
+        self.assertIn("Wants=docker.service backup-pull.timer backup-scrub.timer",
+                      (units / "receiver/backup-mount.conf").read_text())
+        self.assertIn("OnSuccess=backup-snapshot.service",
+                      (units / "receiver/backup-pull.service").read_text())
+        sender = (units / "sender/snapper-immich.timer").read_text()
+        self.assertIn("OnCalendar=hourly", sender)
+        self.assertNotIn("Persistent=true", sender)
+        self.assertIn("--tags storage --check --diff -K",
+                      block("ansible-playbook playbooks/hosts/configure.yml --limit $h --tags"))
+
     def test_private_comparison(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
