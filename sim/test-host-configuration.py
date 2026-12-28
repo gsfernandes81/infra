@@ -1,5 +1,7 @@
 """Run configure.yml on local filesystem fixtures, without becoming root."""
 import configparser
+import hashlib
+import importlib.util
 import os
 from pathlib import Path
 import re
@@ -7,8 +9,52 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
+
+
+class Sudoers(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("policy", REPO / "ansible/module_utils/infra_sudoers.py")
+        self.policy = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.policy)
+        self.ok = b"/etc/sudoers.d/50-gavin: parsed OK\n"
+        self.error = b"/usr/etc/sudoers: bad permissions, should be mode 0440\n"
+        self.digest = hashlib.sha256(b"policy").hexdigest().encode()
+        self.record = b"/usr/etc/sudoers 6 0 " + self.digest + b" 0100444 root root 0 0 0 X\n"
+
+    def check(self, error=None, rpm=None, mode=0o100444, uid=0, links=1, code=1,
+              explicit=0, includes=None, distro="opensuse-leap"):
+        def command(*args):
+            if args == ("/usr/sbin/visudo", "-c"):
+                return subprocess.CompletedProcess(args, code, self.ok, self.error if error is None else error)
+            if args == ("/usr/bin/rpm", "-q", "--dump", "sudo"):
+                return subprocess.CompletedProcess(args, 0, self.record if rpm is None else rpm, b"")
+            self.assertEqual(args, ("/usr/sbin/visudo", "-cf", "/usr/etc/sudoers"))
+            return subprocess.CompletedProcess(args, explicit, b"/usr/etc/sudoers: parsed OK\n" +
+                                               (self.ok if includes is None else includes), b"")
+
+        meta = os.stat_result((mode, 1, 1, links, uid, 0, 6, 0, 0, 0))
+        with patch.object(self.policy, "check", command), \
+                patch.object(Path, "read_text", return_value=f'ID="{distro}"'), \
+                patch.object(Path, "lstat", return_value=meta), \
+                patch.object(Path, "read_bytes", return_value=b"policy"):
+            self.policy.validate_policy()
+
+    def test_vendor_policy(self):
+        self.check()
+        self.check(code=0, error=b"", distro="other")
+        for case in [
+            dict(error=b""), dict(code=2), dict(error=self.error + b"private syntax error\n"),
+            dict(error=self.error.replace(b"/usr/etc/sudoers", b"/etc/sudoers.d/60-restore")),
+            dict(mode=0o100644), dict(mode=0o120444), dict(uid=1), dict(links=2),
+            dict(rpm=b""), dict(rpm=self.record.replace(self.digest, b"bad")),
+            dict(rpm=self.record.replace(b"0100444", b"0100440")), dict(distro="other"),
+            dict(explicit=1), dict(includes=b""),
+        ]:
+            with self.subTest(case=case), self.assertRaisesRegex(ValueError, "^full sudo policy validation failed$"):
+                self.check(**case)
 
 
 class Configure(unittest.TestCase):
@@ -59,6 +105,8 @@ class Configure(unittest.TestCase):
         (self.root / "mountinfo").touch()
         text = text.replace("/proc/self/mountinfo", str(self.root / "mountinfo"))
         module.write_text(re.sub(r'"/(etc|usr|root|run)', '"' + str(self.root) + r'/\1', text))
+        policy = self.controller / "module_utils/infra_sudoers.py"
+        policy.write_text(policy.read_text().replace('"/usr/sbin/visudo"', f'"{self.root}/usr/sbin/visudo"'))
         (library / "fixture_state.py").write_text(f"""#!/usr/bin/python
 from pathlib import Path
 from ansible.module_utils.basic import AnsibleModule
@@ -366,6 +414,16 @@ esac
         (self.root / "rsyncd-munged").symlink_to(self.repo / "absent")
         self.play("three", failure="rsyncd-munged to be absent")
         self.assertFalse((self.root / "etc/rsyncd-restore.conf").exists())
+
+    def test_active_sudo_policy(self):
+        dest = self.root / "etc/sudoers.d/60-backup"
+        dest.parent.mkdir()
+        dest.write_text("COMBINED\n")
+        dest.chmod(0o440)
+        for args in [("--check",), ()]:
+            self.play("zero", *args, failure="full sudo policy validation failed")
+            self.assertFalse((self.root / "etc/ssh").exists())
+            self.assertEqual(dest.read_text(), "COMBINED\n")
 
     def test_backup_sudo(self):
         source = self.controller / "roles/backup/files/sender/sudoers-backup"
