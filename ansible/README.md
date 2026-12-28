@@ -165,6 +165,11 @@ Requests run one host at a time in inventory order and stop on reported
 failure. Use separate invocations when you need to verify a host before
 proceeding. On Alpine the actions use OpenRC-compatible `reboot` and `poweroff`.
 
+On Leap, a pending [storage transaction](#leap-storage-tables) blocks power
+requests, setup and updates. Avoid concurrent maintenance. If the guard stops
+a reboot after an update has staged a snapshot, inspect both storage tables
+and the pending snapshot before resuming. Keep the recovery marker intact.
+
 Expect interrupted sessions and workloads. Save work, check pending snapshots
 and arrange independent console access and a recovery plan first. Three needs
 a capable helper on site. Shutdown also needs a way to restore power.
