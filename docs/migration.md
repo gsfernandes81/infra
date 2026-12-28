@@ -253,7 +253,11 @@ hostname -s
 cat /etc/os-release
 python3 --version
 sshd -t
-cloudflared --version
+if test -d /run/systemd/system
+    /usr/local/bin/cloudflared --version
+else
+    /usr/bin/cloudflared --version
+end
 df -h
 ```
 
@@ -265,10 +269,14 @@ rc-update show
 sh -n /etc/init.d/cloudflared
 ```
 
+For each Leap host, bring the reviewed [sudo policy validator](../ansible/module_utils/infra_sudoers.py)
+on trusted recovery media. Verify its SHA-256 against the approved controller
+copy before running it as root. Substitute its actual absolute path below.
+
 On one, zero and three individually, in `/`, as root:
 
 ```fish
-visudo -c
+python3 -I /mnt/recovery/infra_sudoers.py
 systemctl show transactional-update.timer -p LoadState -p ActiveState -p SubState -p Result
 systemctl --failed
 systemctl list-timers --all
@@ -284,7 +292,10 @@ test ! -e /root/infra-storage.pending; and test ! -L /root/infra-storage.pending
 getenforce
 ```
 
-Require full `visudo -c` success on the **actual Leap host**, update timer
+Require `Full sudo policy validated` on the **actual Leap host**. The validator
+runs `visudo -c` and handles only the [verified Leap vendor mode](../ansible/README.md#installed-host-configuration).
+Stop on failure; never change vendor permissions to pass this check.
+Require the update timer
 masked and inactive with successful result, expected timers healthy and no
 unexplained failed units. Repeat after apply and recovery. Never apply
 disposable guest fixture fixes. Resolve pending transactions, snapshot/default

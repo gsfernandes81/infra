@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from ansible.module_utils.basic import AnsibleModule
+from ansible.module_utils.infra_sudoers import validate_sudoers_policy
 
 
 def check_parents(directory):
@@ -41,7 +42,7 @@ def run(*args):
     subprocess.run(args, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def validate(kind, path, live=False):
+def validate(kind, path):
     if kind == "sshd":
         run("/usr/sbin/sshd", "-t", "-f", path)
         # Before installation this calibrates the check; afterwards it
@@ -50,8 +51,7 @@ def validate(kind, path, live=False):
         run("/usr/sbin/sshd", "-t")
     elif kind == "sudoers":
         run("/usr/sbin/visudo", "-cf", path)
-        if live:
-            run("/usr/sbin/visudo", "-c")
+        validate_sudoers_policy()
     elif kind == "openrc":
         run("sh", "-n", path)
     elif kind == "cloudflared":
@@ -159,7 +159,7 @@ def install(module):
         replace(path, new)
         if read(path, modeless, labeled) != new:
             raise ValueError("installed bytes or metadata differ")
-        validate(kind, path, live=True)
+        validate(kind, path)
         if kind == "openrc":
             cache = True
             run("rc-update", "-u")
@@ -173,6 +173,8 @@ def install(module):
                 replace(path, old)
             if read(path, modeless, labeled) != old:
                 raise ValueError("restored bytes or metadata differ")
+            if kind == "sudoers":
+                validate_sudoers_policy()
             if cache:
                 run("rc-update", "-u")
         except (ValueError, OSError, subprocess.CalledProcessError) as recovery:

@@ -216,6 +216,13 @@ metadata or removes a newly created file. Earlier changes remain in place.
 Ordinary `copy` changes and interrupted runs require manual recovery. Verify
 affected files and metadata from independent access before resuming.
 
+The [sudo policy validator](module_utils/infra_sudoers.py) checks the active
+policy during preview, before and after sudoers replacement, and after rollback.
+If `visudo -c` reports only that `/usr/etc/sudoers` should be 0440, Leap can
+pass with a single-link root:root 0444 regular file matching the installed
+`sudo` RPM's mode, owner, group and SHA-256. An explicit parse must also succeed
+with the same included files. Managed drop-ins still require 0440.
+
 ### fstab & crypttab
 
 On Leap, the `fstab_crypttab` role edits mount entries in `/etc/fstab` and,

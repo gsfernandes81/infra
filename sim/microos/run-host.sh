@@ -56,6 +56,7 @@ if [ "$host" = zero ]; then expect_uid=1001; fi
 echo "$expect_uid" > "$s/uid"
 password=$(openssl rand -hex 12)
 c=$s/fixture
+cp "$repo/ansible/module_utils/infra_sudoers.py" "$c/"
 mkdir -p "$c/ssh" "$c/shadow" "$c/gavin" "$c/cloudflared" "$c/env" "$c/sidecars" "$c/volumes"
 ssh-keygen -q -t ed25519 -N '' -C "sim $host" -f "$c/ssh/ssh_host_ed25519_key"
 root_password=$(openssl rand -hex 12)
