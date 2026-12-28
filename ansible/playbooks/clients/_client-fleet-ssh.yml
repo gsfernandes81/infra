@@ -120,12 +120,12 @@
     - name: Check each tailnet address is a literal in 100.64/10
       ansible.builtin.assert:
         that:
-          - item.key in fleet_boxes
+          - item.key in fleet_boxes + ungated_boxes
           - item.value is string
           - item.value is match('^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$')
         fail_msg: >-
           tailnet_addresses in group_vars/all.yml has {{ item.key }}: {{ item.value }}.
-          Each key must be one of {{ fleet_boxes | join(', ') }} and each value a literal
+          Each key must be one of {{ (fleet_boxes + ungated_boxes) | join(', ') }} and each value a literal
           IPv4 address in Tailscale's 100.64.0.0/10, as `tailscale ip -4` prints it.
         quiet: true
       loop: "{{ tailnet_addresses | dict2items }}"
@@ -380,8 +380,8 @@
                   if (windows_home | length == 0 or windows_ssh_config | length == 0)
                   else 'not reachable from here — paste from ' ~ windows_out) }}
           - >-
-            tailnet: {{ fleet_boxes | select('in', tailnet_addresses) | map('regex_replace', '$', '-ts')
+            tailnet: {{ (fleet_boxes + ungated_boxes) | select('in', tailnet_addresses) | map('regex_replace', '$', '-ts')
             | join(', ') | default('no box', true) }} written;
-            {{ fleet_boxes | reject('in', tailnet_addresses) | join(', ') | default('none', true) }}
+            {{ (fleet_boxes + ungated_boxes) | reject('in', tailnet_addresses) | join(', ') | default('none', true) }}
             without, having no address in tailnet_addresses (group_vars/all.yml)
           - "verify with: ssh -G two-zero | grep -E 'proxycommand|hostname|user'"

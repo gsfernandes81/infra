@@ -15,6 +15,7 @@ zero
 one
 two
 three
+four
 
 # Hosts that run containers, and are therefore worth auditing for them. `two` is absent
 # on purpose: it runs no deployment or containers. It stays in [fleet] and reports OS
@@ -23,12 +24,14 @@ three
 zero
 one
 three
+four
 
 # Platform selection for Leap configuration and updates.
 [leap]
 zero
 one
 three
+four
 
 # Declared so host_vars/localhost.yml is loaded for the delegated report task. Termux
 # needs both an interpreter and a tmp path that Ansible's defaults get wrong there.

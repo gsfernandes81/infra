@@ -168,6 +168,17 @@ grep -qE '^Host [a-z]+-ts$' "$posix" && fail "a -ts entry with no address record
 says 'tailnet: no box written' && pass "the play says no -ts was written" || fail "the play's output does not say no -ts was written"
 [ "$(resolved "$posix" zero hostkeyalias)" = zero ] && pass "the bare names keep their HostKeyAlias" || fail "zero lost its HostKeyAlias"
 
+if play -e "windows_home=$win" -e "windows_cloudflared_wsl=$win_cfd" -e '{"tailnet_addresses":{"four":"100.64.0.4"}}'; then
+	for cfg in "$posix" "$wcfg"; do
+		[ "$(resolved "$cfg" four-ts hostname)" = 100.64.0.4 ] &&
+			[ "$(resolved "$cfg" four-ts hostkeyalias)" = four ] &&
+			[ -z "$(resolved "$cfg" four-ts proxycommand)" ] &&
+			pass "four-ts uses the enrolled address and pinned identity" || fail "wrong four-ts alias"
+	done
+else
+	fail "refused a valid tailnet address for four"
+fi
+
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails check(s) FAILED"; exit 1; fi
 echo "all checks passed"

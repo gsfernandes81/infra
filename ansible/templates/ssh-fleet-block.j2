@@ -76,6 +76,13 @@ Host {{ h }} {{ h }}-cf
   HostName ssh-{{ h }}.{{ dns_zone }}
   ProxyCommand {{ cloudflared }} access ssh --hostname %h
   HostKeyAlias {{ h }}
+{% if h in tailnet_addresses %}
+
+Host {{ h }}-ts
+  HostName {{ tailnet_addresses[h] }}
+  HostKeyAlias {{ h }}
+  ConnectTimeout 10
+{% endif %}
 {% endfor %}
 
 # -- the default path, the tunnel, and the tailnet -----------------------------

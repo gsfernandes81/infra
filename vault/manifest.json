@@ -14,6 +14,7 @@
   "hosts/one/tunnel.json.vault",
   "hosts/two/tunnel.json.vault",
   "hosts/three/tunnel.json.vault",
+  "hosts/four/tunnel.json.vault",
   "hosts/zero/tunnel.json.vault",
   "notifications/backup-ntfy-url.vault"
 ]

@@ -33,6 +33,17 @@
       check_mode: true
       changed_when: false
 
+    - name: Check permanent zone support before configuring an exit node
+      ansible.posix.firewalld:
+        zone: public
+        interface: tailscale0
+        state: enabled
+        permanent: true
+        immediate: false
+      when: "'leap' in group_names and tailscale_exit_interface is defined"
+      check_mode: true
+      changed_when: false
+
   roles:
     - role: fstab_crypttab
       when: "'leap' in group_names"
@@ -43,3 +54,5 @@
       when: "'leap' in group_names"
     - role: leap_system
       when: "'leap' in group_names"
+    - role: tailscale_exit
+      when: "'leap' in group_names and tailscale_exit_interface is defined"

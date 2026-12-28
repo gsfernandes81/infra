@@ -1,12 +1,21 @@
 ---
-- name: Require an explicit wired profile
+- name: Require exactly one network configuration
   ansible.builtin.assert:
     that:
-      - (leap_wired_dhcp | default(false)) != (leap_static_address is defined)
+      - "[leap_wifi_only | default(false), leap_wired_dhcp | default(false), leap_static_address is defined] | select | list | length == 1"
     quiet: true
+
+- name: Keep the Wi-Fi regulatory domain without touching the private NetworkManager profile
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../_shared/_install-policy.yml"
+  vars:
+    policy_dest: /etc/modprobe.d/50-infra-cfg80211.conf
+    policy_mode: "0644"
+    policy_content: "{{ lookup('file', control_checkout ~ '/' ~ host_system_dir ~ '/cfg80211.conf', rstrip=false) }}"
+  when: leap_wifi_only | default(false)
 
 - name: Install the wired profile without reloading NetworkManager
   ansible.builtin.include_tasks: "{{ playbook_dir }}/../_shared/_install-policy.yml"
+  when: not leap_wifi_only | default(false)
   vars:
     wired_profile: "{{ 'wired-dhcp.nmconnection' if leap_wired_dhcp | default(false) else 'wired.nmconnection' }}"
     policy_dest: "/etc/NetworkManager/system-connections/{{ wired_profile }}"

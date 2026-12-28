@@ -5,9 +5,8 @@
 # infra-mode: 0644
 #
 # four's tunnel routing. The tunnel is locally managed, so this file is the routing.
-# leap/make-image checks that the tunnel id here matches the credential it puts in the
-# image. The hostname is intentionally not behind a Cloudflare Access application for the
-# first bring-up; gating it is a later fleet play.
+# Match the existing tunnel credential before delivery. The client uses cloudflared
+# directly until a Cloudflare Access application is in place.
 tunnel: 0e7b8fce-9981-48d2-a285-26579b45dc22
 credentials-file: /etc/cloudflared/four.json
 metrics: 127.0.0.1:20241

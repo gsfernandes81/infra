@@ -1,0 +1,12 @@
+---
+fstab_crypttab_manage_crypttab: false
+leap_wifi_only: true
+compose_deployments: []
+host_access_extra:
+  - src: sudoers-kevin
+    dest: /etc/sudoers.d/50-kevin
+    mode: "0440"
+    validator: sudoers
+
+tailscale_exit_interface: wlan0
+tailscale_exit_tag: tag:four
