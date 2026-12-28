@@ -39,6 +39,11 @@ Add `--check` to either play to read current state without unlocking or
 starting. A preview of unlock leaves the array locked, so a subsequent
 start preview will still refuse it.
 
+Before unlocking, resolve any [pending storage transaction](#leap-storage-tables).
+Even an already open volume can trigger a mount. On three this can start
+Docker and overdue backup jobs. During migration follow the
+[runbook](../docs/migration.md) before bringing storage online.
+
 ## Start, stop or deploy?
 
 | Intent | Play | What a real run does |

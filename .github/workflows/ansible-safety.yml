@@ -6,6 +6,8 @@ on:
       - 'hosts/**/system/**'
       - 'hosts/*/leap/fstab.append'
       - 'sim/test-storage.py'
+      - 'docs/migration.md'
+      - 'sim/test-migration.py'
       - 'sim/host-configuration/**'
       - 'hosts/shared/**'
       - 'sim/test-host-configuration.py'
@@ -57,5 +59,10 @@ jobs:
         with:
           persist-credentials: false
       - run: pipx install ansible-core
+      - name: Rehearse the migration guide with synthetic files and a Docker stub
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fish
+          python3 sim/test-migration.py -v
       - run: python3 sim/test-storage.py -v
       - run: python3 sim/test-host-configuration.py -v
