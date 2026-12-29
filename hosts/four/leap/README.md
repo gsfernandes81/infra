@@ -42,15 +42,38 @@ ansible-playbook playbooks/hosts/setup-leap.yml --limit four -K --check
 
 If the base image lacks Python, initial raw package discovery can run but
 the remaining preview needs the package snapshot first. Review the proposed
-packages. Deselect four on clients, withdraw exit approval and revoke the old
-share. The temporary daemon uses `--state=mem:`; stopping it loses its identity.
-Never copy that state or run both daemons together.
+packages. Deselect four on clients. Keep the existing device and share.
+The interim daemon and the upstream RPM both use
+`/var/lib/tailscale/tailscaled.state`. Record the device ID and addresses
+privately. Never log out, print the state, or run two daemons against it.
+Withdraw the exit routes before the first package boot: the Ansible firewall
+guard loads only after configuration. If these checks fail, stop and inspect
+the running service before proceeding.
 
-On four via Cloudflare, in the home directory, only for the temporary installation:
+On four as root via Cloudflare, from any directory, for the interim installation:
 
 ```fish
-sudo systemctl stop tailscaled-temp.service
+bash -euc '
+test -s /var/lib/tailscale/tailscaled.state
+if systemctl is-active --quiet tailscaled-interim; then
+    /run/tailscale-temp/tailscale --socket=/run/tailscale-temp/tailscaled.sock set --advertise-exit-node=false
+    systemctl stop tailscaled-interim
+elif systemctl is-active --quiet four-exit; then
+    /usr/local/bin/tailscale-interim set --advertise-exit-node=false
+    systemctl stop four-exit
+else
+    echo "No active interim service; verify the local identity and advertisements first." >&2
+    exit 1
+fi
+if test -f /etc/systemd/system/four-exit.service; then
+    systemctl disable four-exit.service
+fi
+if pgrep -x tailscaled >/dev/null; then exit 1; fi
+'
 ```
+
+Keep a private offline recovery copy of the stopped state outside Git at
+mode 0600. Verify the packaged unit uses that same state path before login.
 
 On the controller, in `infra/ansible/`:
 
@@ -70,8 +93,9 @@ On four via Cloudflare, in the home directory, for a fresh enrollment only:
 sudo tailscale up --advertise-tags=tag:four --accept-routes=false --accept-dns=false --ssh=false
 ```
 
-Complete browser login privately. Confirm the new device and tag, retire the
-old ephemeral record, and record the new verified IPv4 in `tailnet_addresses`
+For a fresh identity complete browser login privately. For an upgrade, verify
+the device ID, tag and addresses match the existing node. Investigate any
+unexpected login prompt. Record the verified IPv4 in `tailnet_addresses`
 for the `four-ts` client alias. Check direct SSH against the existing host key.
 
 On the controller, in `infra/ansible/`:
@@ -81,7 +105,11 @@ ansible-playbook playbooks/hosts/activate-exit-node.yml --limit four -K --check
 ansible-playbook playbooks/hosts/activate-exit-node.yml --limit four -K
 ```
 
-Approve only the exit routes in Machines and reissue the share. Keep Tailscale
+Confirm exit approval and sharing in Machines; restore approval if needed.
+After the packaged service passes reboot checks, remove only the disabled
+`/etc/systemd/system/four-exit.service`, `/etc/four-exit.nft` and the two
+`/usr/local/bin/{tailscale,tailscaled}-interim` executables, then reload
+systemd. Preserve `/var/lib/tailscale`. Keep Tailscale
 DNS enabled on clients and **Use with exit node** off on custom nameservers
 to use four's uplink resolver by default. Check for browser DNS overrides.
 
@@ -105,8 +133,7 @@ For rollback, deselect the node, revoke sharing and approval, then use
 Cloudflare to withdraw the advertisement. Keep the guard and forwarding
 settings while Docker uses them. If a boot fails, use the console to select
 the previous snapshot; `/var/lib/tailscale` may survive rollback. Confirm
-both access paths before restoring approval. No snapshot restores an
-ephemeral identity.
+both access paths before restoring approval.
 
 On four via Cloudflare, in the home directory, to withdraw the exit routes:
 
