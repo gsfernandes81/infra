@@ -11,7 +11,7 @@
   This report is public. Collect only the required fields from container inspection.
   Config.Env can contain credentials.
 
-  The playbook commits FULL runs itself and asks before pushing. A --limit run says
+  The playbook commits FULL runs locally. Use -e push=true to push. A --limit run says
   PARTIAL RUN at the top, is never committed by it, and must not be committed over a
   complete one by hand either.
 -->

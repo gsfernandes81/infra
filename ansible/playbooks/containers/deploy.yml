@@ -1,8 +1,8 @@
 ---
 # Apply a reviewed Compose change: -e deployment=<name> --check -K, then omit --check.
 # To resume existing containers use containers/start.yml. No --limit.
-# Real runs stage public inputs privately and may pull images before asking to
-# create, start or recreate containers. deployment=all asks separately for each.
+# A real run may pull images and start stopped containers. deployment=all
+# applies every eligible project in order without further confirmation.
 # See ansible/README.md for scope, overrides and deployment hooks.
 
 - name: Check the inventory is loaded
@@ -32,14 +32,12 @@
           - deployment is match('^[a-z0-9][a-z0-9-]*$')
           - files_only | default(false) | string | lower in ['true', 'false']
           - not (files_only | default(false) | bool and (deployment == 'all' or recreate | default(false) | bool))
-          - not (deployment == 'all' and (assume_yes | default(false) | bool))
           - not (deployment == 'all' and (recreate | default(false) | bool))
         fail_msg: >-
           Omit --limit, host, only, target, services and start.
           Use -e deployment=<name> (a directory under deployments/), or -e deployment=all
-          to go through every one in turn. -e assume_yes=true skips the question and
-          -e recreate=true recreates every container, each for one named deployment, and both
-          are refused with all. files_only=true requires a single deployment without recreate.
+          to process every eligible deployment in turn. files_only=true and recreate=true
+          each require a single deployment and cannot be combined.
         success_msg: "deployment {{ deployment | default('?') }}"
 
     - name: Find Compose deployments
@@ -74,10 +72,7 @@
           - "Deploy: {{ deploy_run }}"
           - >-
             {{ 'Only public files. No image or container operations.' if files_only | default(false) | bool else 'Preview only. Missing images can prevent a complete plan.' if ansible_check_mode else
-               'Before confirmation: may pull missing images. Approval covers file delivery and the displayed activation.' }}
-          - >-
-            {{ 'Confirmation disabled.' if assume_yes | default(false) | bool and not ansible_check_mode
-               else 'No activation.' if files_only | default(false) | bool else 'Compose up may start, create or recreate containers.' }}
+               'May pull missing images and start, create or recreate containers without further confirmation.' }}
 
     - name: Print the order, and what is left alone
       ansible.builtin.debug:
@@ -86,12 +81,12 @@
           - "Left alone: {{ deploy_excluded | list | join('; ') }}"
       when: deployment == 'all'
 
-- name: Redeploy each in turn, asking before each
+- name: Process deployments in order
   hosts: localhost
   gather_facts: false
   tasks:
     # A failure here ends the run: the play is on one host, so Ansible stops the loop and
-    # no later deployment is started. A "no" is not a failure and goes on to the next.
+    # no later deployment is started.
     - name: Go through the deployments one at a time
       ansible.builtin.include_tasks: _deploy-compose-one.yml
       vars:
@@ -105,13 +100,3 @@
     - name: Print what happened to each
       ansible.builtin.debug:
         msg: "{{ deploy_summary | default(['nothing was run']) }}"
-
-    - name: List declined deployments in the recap
-      ansible.builtin.set_stats:
-        data:
-          incomplete: >-
-            the following deployment{{ '' if deploy_declined | length == 1 else 's' }}
-            {{ 'was' if deploy_declined | length == 1 else 'were' }} declined:
-            {{ deploy_declined | join(', ') }}
-        per_host: false
-      when: deploy_declined | default([]) | length > 0

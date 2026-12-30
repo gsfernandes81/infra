@@ -66,6 +66,7 @@ if [ -e "$ROOT/prune" ]; then
     'image inspect '*installed) echo sha256:bbbbbbbbbbbb ;;
     'images --no-trunc '*) printf 'sha256:aaaaaaaaaaaa pending latest 5MB\nsha256:bbbbbbbbbbbb installed latest 4MB\nsha256:cccccccccccc unused latest 2MB\n' ;;
     'ps -aq '*|'system df') : ;;
+    'image rm unused:latest'|'builder prune -af --filter until=168h'|'image prune -f') echo "$*" >> "$ROOT/writes" ;;
     *) echo "$*" >> "$ROOT/writes"; exit 1 ;;
   esac
   exit 0
@@ -79,12 +80,16 @@ if [ -e "$ROOT/deploy" ]; then
     *" image inspect "*) echo present ;;
     *" config "*)
       if [ -e "$ROOT/config-error" ]; then echo private-synthetic-sentinel >&2; exit 1; fi
+      case "$*" in
+        *"$ROOT/live/music"*) echo '{"name":"music","services":{"web":{"container_name":"music-web"}}}'; exit 0 ;;
+      esac
       if [ -e "$ROOT/oneshot" ]; then
         echo '{"name":"books","services":{"web":{"container_name":"books-web","depends_on":{"init":{"condition":"service_completed_successfully"}}},"init":{"container_name":"books-init"}}}'
       else echo '{"name":"books","private":"private-synthetic-sentinel","services":{"web":{"container_name":"books-web"},"db":{"container_name":"books-db"}}}'; fi ;;
     *" inspect "*FinishedAt*)
       if [ -e "$ROOT/fresh" ]; then wc -l < "$ROOT/writes"; else echo yesterday; fi ;;
     *" up "*)
+      case "$*" in *"$ROOT/live/music"*) exit 0 ;; esac
       test ! -e "$ROOT/noop" || exit 0
       echo '{"id":"Container books-web","status":"working","text":"Recreate"}' >&2
       case "$*" in *--dry-run*) ;; *) echo up >> "$ROOT/writes" ;; esac ;;
@@ -191,17 +196,17 @@ esac
 
     def test_start_stop(self):
         self.play("start", "--check", deployment="books")
-        self.play("start", deployment="books")  # no answer
         self.assertEqual(self.log.read_text(), "")
-        self.play("start", deployment="books", assume_yes=True)
-        self.play("start", deployment="books", assume_yes=True)
-        self.play("stop", deployment="books", services="web", assume_yes=True)
+        self.play("start", deployment="books")
+        self.play("start", deployment="books")
+        self.play("stop", "--check", deployment="books", services="web")
+        self.play("stop", deployment="books", services="web")
         self.assertEqual(self.log.read_text(), "compose start web\ncompose stop web\n")
 
     def test_stop_after_first_failure(self):
         self.place('one', 'later')
         (self.root / 'fail-start').touch()
-        self.play('start', '--limit', 'one', assume_yes=True,
+        self.play('start', '--limit', 'one',
                   failure='Start the selected services in books', expected_write='failed books\n')
 
     def test_selection(self):
@@ -220,12 +225,12 @@ esac
 
     def test_changed_id(self):
         (self.root / "replace").touch()
-        self.play("start", deployment="books", assume_yes=True,
+        self.play("start", deployment="books",
                   failure="missing, recreated", expected_write="compose start web\n")
 
     def test_deploy_reports_module_containers(self):
         (self.root / "deploy").touch()
-        output = self.play("deploy", deployment="books", assume_yes=True)
+        output = self.play("deploy", deployment="books")
         self.assertEqual(self.log.read_text(), "up\n", output)
         self.assertIn("recreated ['books-web']; unchanged ['books-db']", " ".join(output.split()))
 
@@ -233,11 +238,11 @@ esac
         (self.root / 'deploy').touch()
         paused = self.root / 'paused'
         paused.touch()
-        output = self.play('deploy', deployment='books', assume_yes=True,
+        output = self.play('deploy', deployment='books',
                            failure='books-web is paused', expected_write='up\n')
         self.assertNotIn('all containers up', output)
         paused.unlink()
-        output = self.play('deploy', deployment='books', assume_yes=True)
+        output = self.play('deploy', deployment='books')
         self.assertIn('books: all containers up', output)
         self.assertEqual(self.log.read_text(), 'up\nup\n')
 
@@ -245,7 +250,7 @@ esac
         (self.root / 'deploy').touch()
         for flag in ('omit-db', 'omit-both'):
             (self.root / flag).touch()
-            output = self.play('deploy', '-v', '--diff', deployment='books', assume_yes=True,
+            output = self.play('deploy', '-v', '--diff', deployment='books',
                                failure='books-db missing or duplicate status', expected_write='up\n')
             self.assertNotIn('all containers up', output)
             (self.root / flag).unlink()
@@ -256,24 +261,24 @@ esac
         for flag, failure in [('omit-init', 'books-init missing or duplicate status'),
                               ('running-init', 'books-init did not exit successfully')]:
             (self.root / flag).touch()
-            self.play('deploy', deployment='books', assume_yes=True, failure=failure, expected_write='up\n')
+            self.play('deploy', deployment='books', failure=failure, expected_write='up\n')
             (self.root / flag).unlink()
-        output = self.play('deploy', deployment='books', assume_yes=True)
+        output = self.play('deploy', deployment='books')
         self.assertIn('books-init ran and exited 0', output)
 
-    def test_preview_decline_and_rerun(self):
+    def test_preview_apply_and_rerun(self):
         (self.root / 'deploy').touch()
         live = self.root / 'live/books/compose.yaml'
         live.write_text('old')
-        for flags in [('--check', '--diff'), ()]:
-            output = self.play('deploy', *flags, deployment='books')
-            self.assertIn('Replacing bind inputs', output)
-            self.assertEqual(live.read_text(), 'old')
-            self.assertEqual(self.log.read_text(), '')
+        output = self.play('deploy', '--check', '--diff', deployment='books')
+        self.assertIn('Replacing bind inputs', output)
+        self.assertIn('possible outage', output)
+        self.assertEqual(live.read_text(), 'old')
+        self.assertEqual(self.log.read_text(), '')
         (self.root / 'noop').touch()
-        self.play('deploy', deployment='books', assume_yes=True)
+        self.play('deploy', deployment='books')
         self.assertEqual(live.read_bytes(), (self.root / 'deployments/books/compose.yaml').read_bytes())
-        self.assertIn('changed=0', self.play('deploy', deployment='books', assume_yes=True))
+        self.assertIn('changed=0', self.play('deploy', deployment='books'))
         self.assertEqual(self.log.read_text(), '')
 
     def test_prune_pending_and_installed(self):
@@ -287,12 +292,15 @@ esac
             self.assertIn(image + ':latest', output)
         self.assertEqual(output.count('(compose)'), 2, output)
         self.assertIn('unused:latest', output)
+        self.play('prune-images', '--limit', 'one')
+        self.assertEqual(self.log.read_text().splitlines(), [
+            'image rm unused:latest', 'builder prune -af --filter until=168h', 'image prune -f'])
 
     def test_files_only_preserves_stopped(self):
         (self.root / 'deploy').touch()
         (self.root / 'live/books/compose.yaml').unlink()
         (self.root / 'live/books').rmdir()
-        output = self.play('deploy', deployment='books', files_only=True, assume_yes=True)
+        output = self.play('deploy', deployment='books', files_only=True)
         self.assertIn('files delivered', output)
         self.assertIn('-e recreate=true', output)
         self.assertTrue((self.root / 'live/books/compose.yaml').is_file())
@@ -308,19 +316,20 @@ esac
         (self.root / 'live/books/compose.yaml').unlink()
         bad = self.root / 'config-error'
         bad.touch()
-        output = self.play('deploy', '--diff', '-v', deployment='books', assume_yes=True,
+        output = self.play('deploy', '--diff', '-v', deployment='books',
                            failure='Cannot list Compose services')
         self.assertNotIn('private-synthetic-sentinel', output)
         self.assertFalse((self.root / 'live/books/compose.yaml').exists())
         bad.unlink()
         for flag, failure in [('unhealthy', 'Not up after the redeploy'), ('oneshot', 'did not run in this up')]:
             (self.root / flag).touch()
-            self.play('deploy', deployment='books', assume_yes=True, failure=failure, expected_write='up\n')
+            self.play('deploy', deployment='books', failure=failure, expected_write='up\n')
             (self.root / flag).unlink()
 
     def test_deploy_scope(self):
         self.play("deploy", deployment="books", services="web", failure="Omit --limit")
-        self.play("deploy", deployment="all", assume_yes=True, failure="refused with all")
+        self.play("deploy", deployment="all", recreate=True, failure="each require a single deployment")
+        self.play("deploy", deployment="all", files_only=True, failure="each require a single deployment")
         self.play("bring-up", deployment="books", target="one", failure="Omit --limit")
 
     def test_deploy_order(self):
@@ -333,6 +342,23 @@ esac
         output = self.play("deploy", "--check", deployment="all", failure="Cannot verify /media/immich")
         self.assertIn("zero/immich, four/new, one/books", output)
 
+    def test_deploy_all_apply_and_rerun(self):
+        self.placements['zero'] = []
+        self.place('zero', 'music')
+        self.git('add', 'deployments', 'host_vars')
+        self.git('-c', 'user.name=Sim', '-c', 'user.email=sim@example.invalid', 'commit', '-qm', 'two projects')
+        (self.root / 'deploy').touch()
+        output = self.play('deploy', '--check', deployment='all')
+        self.assertIn('one/books: plan only (--check)', output)
+        self.assertIn('zero/music: nothing to change', output)
+        output = self.play('deploy', deployment='all')
+        self.assertIn('one/books: redeployed', output)
+        self.assertIn('zero/music: nothing to change', output)
+        (self.root / 'noop').touch()
+        output = self.play('deploy', deployment='all')
+        self.assertIn('changed=0', output)
+        self.assertEqual(self.log.read_text(), 'up\n')
+
     def test_missing_storage_declaration(self):
         (self.root / "deployments/books/compose.yaml").write_text("services: {}\n")
         self.play("start", deployment="books", failure="Check x-required-mounts")
@@ -344,11 +370,11 @@ esac
             if mounts is not None:
                 config['x-required-mounts'] = mounts
             live.write_text(json.dumps(config))
-            self.play('start', '-v', '--diff', deployment='books', assume_yes=True,
+            self.play('start', '-v', '--diff', deployment='books',
                       failure='Reconcile installed Compose files')
         live.write_text(json.dumps({'name': 'books', 'x-required-mounts': ['/media/old']}))
         (self.root / 'running').touch()
-        self.play('stop', deployment='books', assume_yes=True)
+        self.play('stop', deployment='books')
         self.assertEqual(self.log.read_text(), 'compose stop web\n')
         (self.root / 'deploy').touch()
         self.play('deploy', '--check', deployment='books')
@@ -391,7 +417,7 @@ esac
             "start immich_machine_learning", "start immich_server"])
         ordered = self.log.read_text()
         self.log.write_text("")
-        self.play("start", "--limit", "zero", assume_yes=True)
+        self.play("start", "--limit", "zero")
         self.assertEqual(self.log.read_text(), ordered)
 
 

@@ -127,12 +127,12 @@ class Power(unittest.TestCase):
                 end = tasks.index('- name: "If rebooting: wait for it to answer')
                 (root / "boundary.yml").write_text(tasks[start:end])
                 play = root / "snapshot.yml"
-                play.write_text("- hosts: leap\n  gather_facts: false\n  vars: {reboot_go: true}\n"
+                play.write_text("- hosts: leap\n  gather_facts: false\n  vars: {reboot_for: [snapshot]}\n"
                                 "  tasks:\n    - ansible.builtin.import_tasks: boundary.yml\n")
             if operation == "update-leap" and fault != "storage-one-1":
-                # Keep the post-confirmation and pre-reboot guards around a stub update.
+                # Keep the pre-update and pre-reboot guards around a stub update.
                 source = play.read_text()
-                start = source.index("    - ansible.builtin.import_tasks: _storage-ready", source.index("Check the answer"))
+                start = source.index("    - ansible.builtin.import_tasks: _storage-ready", source.index("Warn about update downtime"))
                 update = source.index("    - name: Install the update recipes")
                 restart = source.index("    - ansible.builtin.import_tasks: _storage-ready", update)
                 end = source.index("    - name: Prove the ways in")

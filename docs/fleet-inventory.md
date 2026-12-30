@@ -13,7 +13,7 @@
   Config.Env on the bot containers holds live tokens. If you widen what is gathered,
   widen it knowing this file is the destination.
 
-  The playbook commits FULL runs itself and asks before pushing. A --limit run says
+  The playbook commits FULL runs locally. Use -e push=true to push. A --limit run says
   PARTIAL RUN at the top, is never committed by it, and must not be committed over a
   complete one by hand either.
 -->

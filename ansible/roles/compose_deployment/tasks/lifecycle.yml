@@ -67,34 +67,6 @@
 - name: Inspect existing containers and print the plan
   ansible.builtin.import_tasks: inspect.yml
 
-- name: "If any and not --check: ask to {{ sd_verb }} them"
-  ansible.builtin.pause:
-    prompt: >-
-      {{ sd_verb | capitalize }} {{ sd_todo | length }} container{{ '' if sd_todo | length == 1 else 's' }}
-      in {{ sd_todo_deps | length }} deployment{{ '' if sd_todo_deps | length == 1 else 's' }}
-      on {{ sd_hosts | join(', ') }}? [y/N]
-  register: sd_answer
-  when:
-    - sd_todo | length > 0
-    - not ansible_check_mode
-    - not (assume_yes | default(false) | bool)
-
-- name: Note whether to go ahead
-  ansible.builtin.set_fact:
-    sd_go: >-
-      {{ sd_todo | length > 0 and not ansible_check_mode and
-         ((assume_yes | default(false) | bool) or
-          ((sd_answer.user_input | default('') | lower) in ['y', 'yes'])) }}
-
-- name: Apply and verify the approved selection
+- name: Apply and verify the selection
   ansible.builtin.import_tasks: apply.yml
-
-- name: "If declined: say so in the recap"
-  ansible.builtin.set_stats:
-    data:
-      incomplete: "nothing was {{ 'started' if sd_start else 'stopped' }}: the question was not answered y"
-    per_host: false
-  when:
-    - sd_todo | length > 0
-    - not ansible_check_mode
-    - not (sd_go | bool)
+  when: not ansible_check_mode and sd_todo | length > 0

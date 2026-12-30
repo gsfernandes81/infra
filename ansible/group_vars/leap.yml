@@ -1,6 +1,6 @@
 ---
 # hosts/setup-leap.yml needs these packages before it can configure the host.
-# If any are missing, it builds the package snapshot and asks to reboot into
+# If any are missing, it builds the package snapshot and reboots into
 # it before continuing. Other package changes can wait until after configuration.
 leap_needed_first:
   - python3          # every module

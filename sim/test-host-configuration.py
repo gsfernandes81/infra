@@ -229,6 +229,10 @@ esac
         for name in ("packages", "pins", "tailscale-repo.gpg"):
             shutil.copy(REPO / "leap" / name, self.repo / "leap")
         plays = self.controller / "playbooks/hosts"
+        for name in ("docker", "systemd-run"):
+            stub = self.root / "usr/bin" / name
+            stub.write_text(f'#!/bin/sh\necho "$0 $*" >> {self.log}\necho fixture-container\n')
+            stub.chmod(0o755)
         setup = plays / "setup-leap.yml"
         text = setup.read_text()
         for register, output in (("setup_lack", "ID=opensuse-leap package=strace"),
@@ -252,7 +256,8 @@ esac
         subprocess.run(["git", "-c", "user.name=Sim", "-c", "user.email=sim@example.invalid",
                         "commit", "-qm", "fixture"], cwd=self.repo, check=True)
         result = self.play("one", "--check", **args)
-        for message in ("package=strace", "On no list: tmux", "Would ask to reboot for: the missing packages",
+        for message in ("package=strace", "On no list: tmux", "Would reboot for: the missing packages",
+                        "one would be REBOOTED", "fixture-container", "every live session",
                         "Install the wired profile", "Validate and install fstab and, where managed, crypttab"):
             self.assertIn(message, result)
         self.assertFalse((self.root / "etc/NetworkManager").exists())

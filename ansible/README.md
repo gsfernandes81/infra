@@ -48,10 +48,10 @@ Docker and overdue backup jobs. During migration follow the
 
 | Intent | Play | What a real run does |
 | --- | --- | --- |
-| Resume existing containers | [Start](playbooks/containers/start.yml) | Shows the selection and asks once. Preserves container IDs. Missing containers need investigation. |
-| Pause a deployment for maintenance | [Stop](playbooks/containers/stop.yml) | Shows what will stop and what stays running. Asks once. Leaves containers and volumes in place. |
-| Apply a reviewed Compose edit or image pin, or create missing containers | [Deploy](playbooks/containers/deploy.yml) | Plans Compose `up`. Can pull, build, start, create or recreate containers. Asks for each changed deployment. A stopped service may start. |
-| Reconcile a tunnel and deploy with installed credentials | [Bring up](playbooks/containers/bring-up.yml) | Runs tunnel provisioning **before** the deploy prompt. Can change DNS and Access even if you decline the deploy. |
+| Resume existing containers | [Start](playbooks/containers/start.yml) | Starts the selected containers, preserving their IDs. Missing containers need investigation. |
+| Pause a deployment for maintenance | [Stop](playbooks/containers/stop.yml) | Stops the selection. Leaves containers and volumes in place. |
+| Apply a reviewed Compose edit or image pin, or create missing containers | [Deploy](playbooks/containers/deploy.yml) | Plans Compose `up`. Can pull, build, start, create or recreate containers. A stopped service may start. |
+| Reconcile a tunnel and deploy with installed credentials | [Bring up](playbooks/containers/bring-up.yml) | Provisions the tunnel before deploying. DNS and Access changes can persist if deployment fails. |
 
 Use `-e deployment=<name>` for one deployment. Its [placement](host_vars/)
 selects the host. **Omit `--limit` when naming a deployment**: discovery runs on
@@ -69,8 +69,10 @@ ansible-playbook playbooks/containers/bring-up.yml -e deployment=calibre-web --c
 ```
 
 Read the selection and plan. To proceed, repeat that command without `--check`.
-`-K` asks for the sudo password. It grants privilege for reads as well as
-writes; it isn't a confirmation prompt.
+**Apply runs without confirmation**, including in unattended sessions. It plans
+again against current state. Review the command, inventory and delegated hosts
+before releasing sudo credentials. `-K` and password helpers can authenticate
+even for previews; they do not verify the plan.
 
 ### Start and stop
 
@@ -82,15 +84,14 @@ writes; it isn't a confirmation prompt.
   required mounts for Immich, Syncthing, Samba and torrents, and skips completed
   one-shots. A failure may leave part of the selection changed; preview again
   to inspect it.
-- `-e assume_yes=true` bypasses confirmation. Omit it for interactive use.
 
 ### Compose credentials
 
 [Install one credential](playbooks/containers/credential.yml) without starting
 containers. Select the host and Vault file together, for example
 `--limit three -e vault_name=deployments/samba/env.vault`. Follow the [Vault preview](../docs/service-vault.md)
-before applying. Replacing an installed file requires `-e '{"vault_rotate":true}'`
-and confirmation. The play makes no backup.
+before applying. Replacing a differing file requires `-e '{"vault_rotate":true}'`.
+The play makes no backup.
 
 ### Deploy
 
@@ -100,14 +101,13 @@ pinned image, update its reference in Git. Deploy doesn't select a newer pin.
 1. `--check` stages only selected public inputs in private scratch space. Compose
    reads these against the installed environment and project directory. It cannot
    fully plan past missing images. Scratch files are removed on exit.
-2. A real run can pull missing images before confirmation. Check the file list,
-   project, planned actions and outage risk. Declining leaves the installed files
-   and containers alone. Use `-e files_only=true` for one deployment to install
-   approved public files without pulling, building or activating. Bind changes
+2. Check the file list, project, planned actions and outage risk before applying.
+   A real run can pull missing images while planning. Use `-e files_only=true`
+   for one deployment to install public files without pulling, building or activating. Bind changes
    can affect live processes even without `up`.
-3. Approval installs the displayed files and runs the displayed activation, if
+3. Apply installs the displayed files and runs the displayed activation, if
    any. A changed Samba or ingress file forces recreation during normal deploy:
-   a running bind can retain the old inode. Dev builds after approval, so the
+   a running bind can retain the old inode. Dev builds during apply, so the
    final image may change more containers than a dry run predicts. Health and
    deployment probes follow `up`. A failure stops subsequent deployments.
 
@@ -128,16 +128,19 @@ This rebuilds dev on a dev deploy and recreates all containers in the project.
 Never start an intentionally stopped workload just to update its definition.
 Ionic Traces remains unassigned and excluded. See [credential delivery](../docs/service-vault.md).
 
-**Immich:** unlock and start the existing database first. After approval,
+**Immich:** unlock and start the existing database first. Before `up`,
 the [preparation hook](deploy-hooks/immich/prepare.yml) saves a database dump
 outside the array in `/var/backups/immich` and keeps three. An upgrade may
 migrate the database. `-e immich_dump=false` bypasses the dump; reserve it
 for recovery with a verified backup and matching server version.
 
-**Wider scope and overrides:** `-e deployment=all` visits eligible deployments
-on one, three and zero in that order, asking separately. For one deployment
-only, `-e recreate=true` forces recreation even without a change, and
-`-e assume_yes=true` bypasses approval. Deploy has no service selector.
+**Fleet reconciliation:** `-e deployment=all` processes eligible deployments
+on one, three and zero in that order. It skips unchanged projects and can
+create missing containers or restart stopped services without pausing between
+projects. Use it only when every eligible project should be running. Preview
+with `--check` first. A failure stops the run; earlier changes remain in place.
+For one deployment only, `-e recreate=true` forces recreation even without
+a change. Deploy has no service selector.
 
 ## Other playbooks
 
@@ -151,13 +154,13 @@ variables, logs and shared transcripts.
 
 | Play | Selection and effects |
 | --- | --- |
-| [Generate inventory](playbooks/hosts/inventory.yml) | `-K`. Requires `community.general` from [requirements.yml](requirements.yml) on the controller. Reads the fleet and writes a local report. A full run commits changes and asks before pushing. `-e commit=false` writes only. A limited or incomplete run can overwrite the local report with a partial one. |
+| [Generate inventory](playbooks/hosts/inventory.yml) | `-K`. Requires `community.general` from [requirements.yml](requirements.yml) on the controller. A full run commits changed reports locally. Add `-e push=true` to push to `origin/main`. `-e commit=false` writes only. A limited or incomplete run can overwrite the local report with a partial one. |
 | [Configure an installed host](playbooks/hosts/configure.yml) | Requires one literal `--limit` and privilege escalation. Applies controller files, [fstab & crypttab](#fstab--crypttab) on Leap, backup policy, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
 | [Reboot](playbooks/hosts/reboot.yml) | Explicit hostnames only. Waits for a changed Linux boot ID and checks the host identity again over SSH. |
 | [Shutdown](playbooks/hosts/shutdown.yml) | Explicit hostnames only. Requests immediate shutdown. Verify power state independently. |
-| [Set up Leap](playbooks/hosts/setup-leap.yml) | `--limit one -K`. Installed hosts only. Checks committed controller inputs, reconciles packages, locks and pins, and runs configure. Asks before snapshot reboots. Changes can precede the prompt. |
-| [Update Leap](playbooks/hosts/update-leap.yml) | `--limit one -K`. Asks before updating packages and pinned tools and rebooting. Expect downtime and interrupted sessions. |
-| [Prune Docker images](playbooks/containers/prune-images.yml) | `--limit one -K`. Asks before deleting unused images and stale build cache. Leaves containers and volumes. `build_cache_days` defaults to 7; zero prunes all build cache. |
+| [Set up Leap](playbooks/hosts/setup-leap.yml) | `--limit one -K`. Installed hosts only. Checks committed controller inputs, reconciles packages, locks and pins, and runs configure. **Reboots automatically** when a snapshot requires it. |
+| [Update Leap](playbooks/hosts/update-leap.yml) | `--limit one -K`. Updates packages and pinned tools and **reboots automatically**. Expect downtime and interrupted sessions. |
+| [Prune Docker images](playbooks/containers/prune-images.yml) | `--limit one -K`. Deletes unused images and stale build cache. Leaves containers and volumes. `build_cache_days` defaults to 7; zero prunes all build cache. |
 
 Before maintenance that can affect SSH, tunnels or boot, verify an independent
 way in and a recovery procedure. For plays taking a literal host name, use the
@@ -396,6 +399,6 @@ lifecycle tasks, runner management and Cloudflare API operations. Their
 [Deployment hooks](deploy-hooks/) run once per deployment on the controller
 with `dep.host`, `dep.name` and `dep_dir`. Delegate host work explicitly.
 `preflight.yml` checks prerequisites before the plan. The Samba storage check also runs before a general start.
-`prepare.yml` runs after approval, before `up`. `probe.yml`
+`prepare.yml` runs during apply, before `up`. `probe.yml`
 checks the running deployment after health checks. Keep hooks specific to the
 deployment and avoid logging interpolated Compose configuration.

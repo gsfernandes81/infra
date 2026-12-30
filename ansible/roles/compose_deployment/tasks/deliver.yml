@@ -1,7 +1,7 @@
 ---
 - ansible.builtin.import_tasks: inspect_inputs.yml
 
-- name: Refuse a changed delivery plan after approval
+- name: Refuse a changed delivery plan before installation
   ansible.builtin.assert:
     that: dep_delivery == dep_input_check.stdout | from_json
     fail_msg: Deployment inputs changed during planning. Review again.
@@ -15,7 +15,7 @@
   become: true
   delegate_to: "{{ dep.host }}"
 
-- name: Install the public files used in the approved plan
+- name: Install the planned public files
   ansible.builtin.copy:
     src: "{{ dep_temp.path }}/{{ item }}"
     remote_src: true
@@ -32,7 +32,7 @@
 - ansible.builtin.import_tasks: inspect_inputs.yml
   when: dep_write
 
-- name: Require the installed public inputs and metadata to match the approved files
+- name: Require the installed public inputs and metadata to match the planned files
   ansible.builtin.assert:
     that: (dep_input_check.stdout | from_json).changed | length == 0
   when: dep_write

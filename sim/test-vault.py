@@ -225,14 +225,7 @@ class Delivery(Fixture):
         self.key.write_bytes(password)
         self.deliver(host="zero", error=b"Existing credential differs")
         self.deliver(host="zero", vault_rotate=True, check=True)
-        self.deliver(host="zero", vault_rotate=True)
         self.assertTrue(dest.read_bytes() == old)
-        # Simulate the interactive answer after proving noninteractive refusal.
-        tasks = self.root / "roles/vault_delivery/tasks/service.yml"
-        text = tasks.read_text()
-        tasks.write_text(text[:text.index("  ansible.builtin.pause:")] +
-                         '  ansible.builtin.set_fact:\n    vault_answer: {user_input: "yes"}\n' +
-                         text[text.index("  when: vault_rotate"):])
         self.deliver(host="zero", vault_rotate=True)
         self.assertTrue(dest.read_bytes() == self.payload)
         self.assertEqual(list(dest.parent.iterdir()), [dest])
@@ -279,9 +272,12 @@ class Delivery(Fixture):
         self.deliver(host="zero", error=b"single HTTP")
         self.encrypt(payload.replace(b"/" + self.secret, b"/new-" + self.secret))
         self.deliver(host="zero", ntfy_test=True, error=b"Existing credential differs")
-        self.deliver(host="zero", vault_rotate=True, ntfy_test=True)
+        self.deliver(host="zero", vault_rotate=True, ntfy_test=True, check=True)
         self.assertTrue(dest.read_bytes() == payload)
         self.assertEqual(len(posts), 2)
+        self.deliver(host="zero", vault_rotate=True, ntfy_test=True, error=b"one explicitly requested test")
+        self.assertTrue(dest.read_bytes() == self.payload)
+        self.assertTrue(posts[2:] == ["/new-" + self.secret.decode()])
 
     def test_install_preserve_rotate(self):
         self.assertIn(b"changed=1", self.deliver(check=True))
@@ -315,8 +311,10 @@ class Delivery(Fixture):
         old = b'OLD_' + self.secret
         self.dest.write_bytes(old)
         self.deliver(public=True, error=b'Existing credential differs')
-        self.deliver(public=True, vault_rotate=True)
+        self.deliver(public=True, vault_rotate=True, check=True)
         self.assertTrue(self.dest.read_bytes() == old)
+        self.deliver(public=True, vault_rotate=True)
+        self.assertTrue(self.dest.read_bytes() == self.payload)
 
     def test_key_and_source(self):
         self.deliver(key=False, error=b"Install ")
