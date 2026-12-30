@@ -21,6 +21,7 @@ tunnel.json
 *.rej
 *.bak
 .DS_Store
+/.worktrees/
 
 # Key material of any kind, including LUKS key files and header backups.
 *.key

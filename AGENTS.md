@@ -23,6 +23,8 @@ identity keys and recovery material outside the repository.
   for both `git switch` and `git merge --ff-only`. Fetch from `origin` before
   syncing. If you can't get the shared checkout onto `main` at the same commit
   as `origin/main`, stop and report the problem.
+- Keep task worktrees under `.worktrees/<task-name>/` at the root of the
+  shared checkout. Always use that root, even from a linked worktree.
 - Before any other local writes, create or resume a dedicated Git worktree for
   your task. Each agent that writes needs its own worktree and branch.
 - After confirming your work merged into `main`, check your task worktree
