@@ -1,12 +1,11 @@
 ---
 # A command loop would continue after an earlier deployment failed.
-- name: Apply and verify each approved deployment in inventory order
+- name: Apply and verify each selected deployment in inventory order
   ansible.builtin.include_tasks: apply_one.yml
   loop: "{{ sd_todo_deps }}"
   loop_control:
     loop_var: sd_dep
     label: "{{ sd_dep.host }}/{{ sd_dep.name }}"
-  when: sd_go
   vars:
     sd_directory: "{{ compose_root | default('/opt/infra') }}/{{ sd_dep.name }}"
     sd_selection: >-

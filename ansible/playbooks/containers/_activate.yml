@@ -90,7 +90,7 @@
               | map(attribute='item') | list) }}
 
     - name: "If no image is missing: plan {{ dep.name }}, dry run"
-      # Always preview before approval. Keep pull: policy on both invocations: an explicit
+      # Always preview before applying. Keep pull: policy on both invocations: an explicit
       # --pull would override pull_policy: never on locally built images.
       community.docker.docker_compose_v2:
         project_src: "{{ dep_project }}"
@@ -122,7 +122,7 @@
     dep_plan_lines: []
   when: dep_files_only
 
-- name: Ask before file delivery and activation
+- name: Plan file delivery and activation, then apply outside check mode
   block:
     - name: Note whether the plan changes {{ dep.name }}
       ansible.builtin.set_fact:
@@ -136,25 +136,18 @@
           {{ dep.name }} on {{ dep.host }}:
           {{ 'files only; no container operations.' if dep_files_only else 'would change: ' ~ (dep_plan_lines | join('; ')) if dep_plan_lines else 'forced recreation requested.' if dep_recreate == 'always' else 'no actions reported by Compose.' }}
 
-    - name: "If changes and not --check: ask about {{ dep.name }}"
-      ansible.builtin.pause:
-        prompt: >-
-          Redeploy {{ dep.name }} on {{ dep.host }}?
-          Install listed files and {{ 'run up (possible outage)' if dep_activate else 'leave containers alone' }}? [y/N]
-      register: dep_answer
-      when:
-        - (dep_plan_changed | bool)
-        - not ansible_check_mode
-        - not (assume_yes | default(false) | bool)
+    - name: Show the impact of applying changes to {{ dep.name }}
+      ansible.builtin.debug:
+        msg: >-
+          {{ dep.name }} on {{ dep.host }}: install listed files and
+          {{ 'run up (possible outage)' if dep_activate else 'leave containers alone' }}.
+      when: dep_plan_changed
 
     - name: Note whether to go ahead with {{ dep.name }}
       ansible.builtin.set_fact:
-        dep_go: >-
-          {{ (dep_plan_changed | bool) and not ansible_check_mode and
-             ((assume_yes | default(false) | bool) or
-              ((dep_answer.user_input | default('') | lower) in ['y', 'yes'])) }}
+        dep_go: "{{ dep_plan_changed and not ansible_check_mode }}"
 
-    - name: Recheck backing storage immediately before approved changes
+    - name: Recheck backing storage immediately before applying changes
       ansible.builtin.include_role:
         name: compose_deployment
         tasks_from: storage
@@ -163,7 +156,7 @@
         compose_candidate_only: true
       when: dep_go
 
-    - name: Install approved changes
+    - name: Install planned changes
       ansible.builtin.include_role:
         name: compose_deployment
         tasks_from: deliver
@@ -208,7 +201,7 @@
       when: dep_up_go | bool and dep_oneshot | length > 0
 
     - name: "If going ahead: read container ids of {{ dep.name }}"
-      # Approval and preparation can outlive the plan. Take a fresh snapshot
+      # Preparation can outlive the plan. Take a fresh snapshot
       # with the same full IDs community.docker returns immediately after up.
       ansible.builtin.command:
         cmd: docker compose ps -a --no-trunc --format '{% raw %}{{.ID}}{% endraw %}'
@@ -302,14 +295,6 @@
                | selectattr('ID', 'in', dep_ids_before.stdout_lines) | map(attribute='Name') | list or 'none' }}
       when: dep_up_go | bool
 
-    - name: "If declined: note it for the closing line"
-      ansible.builtin.set_fact:
-        deploy_declined: "{{ (deploy_declined | default([])) + [dep.host ~ '/' ~ dep.name] }}"
-      when:
-        - (dep_plan_changed | bool)
-        - not ansible_check_mode
-        - not (dep_go | bool)
-
     - name: Note what happened to {{ dep.name }}
       ansible.builtin.set_fact:
         deploy_summary: >-
@@ -317,6 +302,4 @@
              ('redeployed' if dep_up_go else
               'files delivered; when ready to activate dev builds, Samba, ingress or rotated tunnel files, deploy with -e recreate=true even if Compose reports no changes'
               if dep_go and dep_files_only else 'files delivered' if dep_go | bool else
-              'plan only (--check)' if ansible_check_mode and (dep_plan_changed | bool) else
-              'nothing to change' if not (dep_plan_changed | bool) else
-              'skipped, not confirmed')] }}
+              'plan only (--check)' if dep_plan_changed else 'nothing to change')] }}

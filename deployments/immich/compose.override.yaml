@@ -24,8 +24,8 @@
 # the regular image for a first upgrade over PG14: it refuses an existing PG14 cluster.
 # The database is read by both the server and the play. The server migrates the schema on
 # its first start on a new version and the PG upgrade keeps no clean PG14 fallback (it has
-# dropped the extensions), so the redeploy play dumps the database off the array after you
-# answer y and before `up` (ansible/deploy-hooks/immich/prepare.yml).
+# dropped the extensions), so the redeploy play dumps the database off the array
+# before `up` (ansible/deploy-hooks/immich/prepare.yml).
 # Keep the pre-upgrade dump copied off `zero`; the way back is a restore, not an image
 # revert.
 #

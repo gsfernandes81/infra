@@ -14,7 +14,7 @@
 
 - ansible.builtin.import_tasks: inspect_inputs.yml
 
-- name: Refuse old dev workspace writers before asking about a build
+- name: Refuse old dev workspace writers before a build
   ansible.builtin.command:
     argv: [make, --no-print-directory, -C, "{{ dep_temp.path }}", check-names]
   check_mode: false
@@ -38,7 +38,7 @@
     dep_write: "{{ (dep_delivery.changed + dep_delivery.directories) | length > 0 }}"
   changed_when: ansible_check_mode and (dep_delivery.changed + dep_delivery.directories) | length > 0
 
-- name: Show files and possible live effects before approval
+- name: Show files and possible live effects
   ansible.builtin.debug:
     msg:
       - "{{ dep_dir }}: directories {{ dep_delivery.directories }}, files {{ dep_delivery.changed }}"

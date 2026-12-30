@@ -1,7 +1,7 @@
 ---
 # Read fleet state and write the report on the controller. A changed full report commits by
-# default and prompts before push. Use -e commit=false for file only or -e push=false to
-# commit locally. Partial and check runs never commit or push. Read-only probes run even in
+# default. Use -e commit=false for file only or -e push=true to push to origin/main.
+# Partial and check runs never commit or push. Read-only probes run even in
 # check mode so previews contain observations.
 
 - name: Read what runs on the fleet and write the report
@@ -285,17 +285,7 @@
       run_once: true
       when: inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0
 
-    - name: "If committed: ask before pushing"
-      ansible.builtin.pause:
-        prompt: "Push this commit to origin/main? [y/N]"
-      register: inventory_answer
-      delegate_to: localhost
-      run_once: true
-      when:
-        - inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0
-        - push is not defined
-
-    - name: "If confirmed: push the commit"
+    - name: "If explicitly requested: push the commit"
       ansible.builtin.command:
         cmd: git push --quiet origin HEAD:main
         chdir: "{{ control_checkout }}"
@@ -305,7 +295,7 @@
       run_once: true
       when:
         - inventory_commit and inventory_full and not ansible_check_mode and inventory_changed.stdout | length > 0
-        - (push | default(false) | bool) if push is defined else ((inventory_answer.user_input | default('') | lower) in ['y', 'yes'])
+        - push | default(false) | bool
 
     - name: "If committed: say whether it was pushed"
       ansible.builtin.debug:

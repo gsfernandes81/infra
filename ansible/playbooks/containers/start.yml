@@ -1,7 +1,7 @@
 ---
 # Start existing containers without recreating them. Preview with --check -K.
 # -e deployment=torrents [-e services=torrent] or --limit one (all on one).
-# One confirmation covers the displayed selection.
+# Review the full selection with --check before applying.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml

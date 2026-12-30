@@ -1,7 +1,7 @@
 ---
 # First provision a tunnel-backed deployment, then deploy it. No --limit.
 # -e deployment=calibre-web --check -K previews both stages. A real run can
-# change Cloudflare before Compose asks. Install credentials separately first.
+# change Cloudflare before Compose runs. Install credentials separately first.
 # For routine changes use containers/deploy.yml alone.
 
 - name: Give the deployment a tunnel

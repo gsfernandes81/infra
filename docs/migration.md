@@ -662,7 +662,8 @@ Do not globally relabel or disable enforcement.
 Select **one** project by name and verify inventory placement. Deployment
 discovery requires localhost; omit `--limit`. Confirm the recap names the
 intended host/project. First deliver files alone; changes to binds can still
-be visible immediately. Review approval prompts and recheck files.
+be visible immediately. Review each preview and the exact command before
+running without `--check`. There is no further confirmation. Recheck files.
 
 On the new controller, in `infra/ansible/`:
 
@@ -676,9 +677,9 @@ For intentionally stopped or mixed projects stop at files only. Keep old
 paths for existing containers; mark activation outstanding. Starting those
 containers will reuse old binds. Agree a separate transition before any
 start. For fully active projects explicitly recreate to switch paths even
-if Compose reports no action. Review builds, pulls (possible before prompt),
-health probes and one-shots. Keep Immich's dump enabled. Decline unexpected
-changes. Never use `all`, `bring-up` or automatic approval here.
+if Compose reports no action. Review builds, pulls, health probes and one-shots.
+Keep Immich's dump enabled. Stop on unexpected plans. Never use `all` or
+`bring-up` during migration.
 
 On the new controller, in `infra/ansible/`, only for an approved active project:
 

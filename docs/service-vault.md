@@ -24,7 +24,7 @@ and consent secret; reconcile older controller consent files first. For new
 credentials, generate independent random values privately on the controller
 (32 bytes for bearer, 24 for consent, lower-case hex). Keep the consent value
 available privately for the consent page. Never put Garmin login credentials in
-`.env`. The external checkout follows `SOURCE` after approval; unexpected local
+`.env`. The external checkout follows `SOURCE` during activation; unexpected local
 or ignored files block the build. Preserve the `garmin-mcp_garmin-tokens` volume.
 
 Keep private SSH and restore keys, node identity, LUKS material, sessions,
@@ -104,10 +104,11 @@ ansible-playbook playbooks/cloudflare/host-credential.yml --limit two -K --check
 ansible-playbook playbooks/storage/store-backup-ntfy-url.yml --limit zero -K --check --vault-password-file ~/.config/infra/vault-password
 ```
 
-Remove `--check` to install. Existing differences require a reconciled source,
-`-e '{"vault_rotate":true}'` and explicit confirmation on apply. To send one
-test from zero, add `-e '{"ntfy_test":true}'`. Preview and declined rotations
-send nothing. A rejected test leaves the installed URL in place. Keep the URL
+Remove `--check` to install. Existing differences require a reconciled source
+and `-e '{"vault_rotate":true}'`. Preview with that flag before applying:
+rotation proceeds without a prompt. To send one test from zero, add
+`-e '{"ntfy_test":true}'`. Previews send nothing. A rejected test leaves
+the installed URL in place. Keep the URL
 out of command lines, logs and chat.
 
 For a **first** host tunnel, verify the designated Vault path, absence of a
@@ -133,7 +134,7 @@ ansible-playbook playbooks/containers/credential.yml --limit three -K --check --
 
 Remove `--check` only after verifying the destination. A differing installed
 file stops delivery. After reconciling controller and host copies, add
-`-e '{"vault_rotate":true}'` to preview or explicitly confirm replacement.
+`-e '{"vault_rotate":true}'` to preview and then apply replacement without a prompt.
 A live bind can see a change immediately or retain the previous inode. Review
 recreation separately. No deployment role reads a controller consent file or
 replaces credentials during `up`.

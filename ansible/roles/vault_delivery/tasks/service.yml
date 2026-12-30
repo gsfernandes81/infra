@@ -31,14 +31,7 @@
         quiet: true
       no_log: true
 
-- name: Confirm explicit credential replacement from a reconciled controller
-  ansible.builtin.pause:
-    prompt: "Replace {{ _credential.dest }} without a backup or activation? Confirm recovery access first. [y/N]"
-  register: vault_answer
-  when: vault_rotate | default(false) and not ansible_check_mode
-
-- name: Stop before delivery or notification when rotation was declined
-  ansible.builtin.meta: end_host
-  when: >-
-    vault_rotate | default(false) and not ansible_check_mode and
-    vault_answer.user_input | default('') | lower not in ['y', 'yes']
+- name: Show the effects of explicit credential rotation
+  ansible.builtin.debug:
+    msg: "Rotation replaces {{ _credential.dest }} without a backup or activation. Verify recovery access before applying."
+  when: vault_rotate | default(false)

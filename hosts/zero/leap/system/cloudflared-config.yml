@@ -30,7 +30,7 @@ credentials-file: /etc/cloudflared/zero.json
 # Pinned so the probe in docs/recovery.md has a fixed target. cloudflared's grace period
 # is 30 s, and an outgoing process still holds this port when an incoming one binds it, so
 # a cycle by hand is stop, poll until 20241 clears, start. The setup play never restarts
-# it: a change here waits for the reboot it asks about (decisions.md § Every Leap Pi).
+# it directly: a change here takes effect on restart or reboot (decisions.md § Every Leap Pi).
 metrics: 127.0.0.1:20241
 
 ingress:

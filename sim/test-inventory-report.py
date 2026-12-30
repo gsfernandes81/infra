@@ -143,6 +143,37 @@ class ParseBtrfs(unittest.TestCase):
         self.assertEqual(FILTERS.fleet_parse_btrfs([]), {"unreadable": [], "filesystems": []})
 
 
+class InventoryPush(unittest.TestCase):
+    def test_push_requires_explicit_opt_in_and_complete_run(self):
+        # Run only the publication tasks, with a local stand-in for git.
+        source = (ANSIBLE / "playbooks/hosts/inventory.yml").read_text()
+        start = source.index('    - name: "If explicitly requested: push the commit"')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            git = root / "git"
+            git.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> pushes\n')
+            git.chmod(0o755)
+            play = root / "publish.yml"
+            play.write_text("- hosts: localhost\n  gather_facts: false\n  tasks:\n" + source[start:])
+            for flags, options, expected in [
+                ([], {}, False),
+                (["--check"], {"push": True}, False),
+                ([], {"push": True, "inventory_full": False}, False),
+                ([], {"push": True}, True),
+            ]:
+                variables = dict(control_checkout=tmp, inventory_commit=True, inventory_full=True,
+                                 inventory_changed={"stdout": "changed"})
+                variables.update(options)
+                result = subprocess.run(
+                    ["ansible-playbook", "-i", "localhost,", "-c", "local", str(play),
+                     "-e", json.dumps(variables), *flags], cwd=tmp,
+                    env=dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}"),
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual((root / "pushes").exists(), expected, result.stdout)
+            self.assertEqual((root / "pushes").read_text(), "push --quiet origin HEAD:main\n")
+
+
 class GoldenReport(unittest.TestCase):
     def render(self, root):
         result = subprocess.run(

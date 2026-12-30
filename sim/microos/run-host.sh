@@ -236,7 +236,7 @@ wait_gavin dhcp | report
 
 # ── the setup play ───────────────────────────────────────────────────────────
 # Use DHCP until the harness explicitly reboots to activate the installed units
-# and wired profile. Setup itself prompts only for package snapshot reboots.
+# and wired profile. Setup itself reboots only for package snapshots.
 setup_inv=$repo/ansible/inventory.sim-setup
 setup_vars=$PWD/setup-become.yml
 # Removed however the run ends: the vars file holds the sudo password, and a stale
@@ -256,8 +256,7 @@ INV
 # ansible.cfg keeps ssh's shared connections there, as the control node has it.
 install -d -m 700 "$HOME/.ssh/cp"
 # One run: setup_run <label> [ansible-playbook argument]... Its log is setup-<label>.log
-# and its exit status setup_rc. No terminal, so a question the run does not answer with
-# confirm=yes is refused, as a no would refuse it.
+# and its exit status setup_rc. Run without a terminal.
 setup_run() {
 	local label=$1
 	shift
@@ -272,7 +271,7 @@ setup_run() {
 	else
 		echo "PASS the setup play's output holds no sudo password ($label)"
 	fi
-	grep -E 'Reboot for|Would ask to reboot for|NOT REBOOTED|On no list|Failed units|Error' \
+	grep -E 'Reboot for|Would reboot for|REBOOTED|On no list|Failed units|Error' \
 		"setup-$label.log" | sed 's/^ */    | /' || true
 	[ "$setup_rc" = 0 ] || tail -n 40 "setup-$label.log" | sed 's/^/    ! /'
 }
@@ -293,7 +292,7 @@ setup_first() {
 		root_sh 'install -d -m 700 /var/lib/tailscale && (umask 077; echo "{\"_sim-marker\":\"c2lt\"}" > /var/lib/tailscale/tailscaled.state)'
 	fi
 	before=$(boot_id)
-	setup_run first -e confirm=yes -e "ansible_host=$play_dhcp"
+	setup_run first -e "ansible_host=$play_dhcp"
 	# Recheck after the package snapshot, even on a host with no new sudo rule.
 	if [ "$setup_rc" != 0 ]; then echo "FAIL initial setup (exit $setup_rc)"; fi
 	as_root baseline.sh
@@ -321,7 +320,7 @@ setup_again() {
 	echo "===== the setup play again"
 	before=$(boot_id)
 	def=$(root_sh 'btrfs subvolume get-default /')
-	setup_run second -e confirm=yes
+	setup_run second
 	if [ "$setup_rc" = 0 ] && [ "$(boot_id)" = "$before" ] &&
 		[ "$(root_sh 'btrfs subvolume get-default /')" = "$def" ] &&
 		grep -Eq "^$host +: .*changed=0 " setup-second.log; then
@@ -363,12 +362,13 @@ setup_again() {
 	before=$(boot_id)
 	setup_run listcheck --check -e "packages_file=$PWD/setup-packages.sim"
 	[ "$setup_rc" = 0 ] && grep -q 'with a reboot into it at the end: package=strace\.' setup-listcheck.log &&
-		grep -q 'Would ask to reboot for:.*the missing packages' setup-listcheck.log &&
+		grep -q 'Would reboot for:.*the missing packages' setup-listcheck.log &&
+		grep -q 'would be REBOOTED' setup-listcheck.log &&
 		[ "$(boot_id)" = "$before" ] && ! root_sh 'rpm -q strace' > /dev/null &&
 		echo "PASS --check names the missing package and its reboot, and installs nothing" ||
 		echo "FAIL --check did not name strace and its reboot, or changed something (exit $setup_rc)"
 	before=$(boot_id)
-	setup_run list -e confirm=yes -e "packages_file=$PWD/setup-packages.sim"
+	setup_run list -e "packages_file=$PWD/setup-packages.sim"
 	wait_gavin static
 	[ "$(root_sh 'journalctl --list-boots -q | tail -n 2 | head -n 1' | awk '{print $2}')" = "${before//-/}" ] &&
 		echo "PASS a missing package and a changed file take one reboot between them" ||
@@ -397,7 +397,7 @@ setup_again() {
 	root_sh 'transactional-update --non-interactive run touch /usr/share/infra-sim-waiting' > pending.log 2>&1 ||
 		{ echo "FAIL could not leave a snapshot waiting:"; tail -n 5 pending.log | sed 's/^/    /'; }
 	before=$(boot_id)
-	setup_run pending -e confirm=yes
+	setup_run pending
 	wait_gavin static
 	[ "$setup_rc" = 0 ] && [ "$(boot_id)" != "$before" ] &&
 		root_sh 'test -s /etc/motd.d/50-infra-updates' > /dev/null &&
@@ -544,8 +544,8 @@ deploy_plans 2>&1 | report
 # ── the update play ──────────────────────────────────────────────────────────
 # hosts/update-leap.yml, for real, from the runner as the control node. Both pinned
 # binaries are first swapped for stand-ins that report version 0.0.0-sim, so the play has
-# something to move and the previous it keeps can be told from the pin. -e confirm=yes
-# answers its question, and -e ways_in_check=false skips the two checks a simulation cannot
+# something to move and the previous it keeps can be told from the pin.
+# -e ways_in_check=false skips the two checks a simulation cannot
 # pass: a stand-in tunnel never connects, and there is no tailnet. The play reads a copy of
 # leap/packages with one name no earlier run installed, `tree`, so its install into
 # the update's snapshot runs and is checked after the reboot.
@@ -595,6 +595,7 @@ INV
 		sed -i "s/$password/<password>/g" update-check.log
 	fi
 	if [ "$rc" = 0 ] && grep -q 'DRY RUN' update-check.log &&
+		grep -q 'would be updated and REBOOTED' update-check.log &&
 		[ "$(ssh_as gavin@127.0.0.1 cat /proc/sys/kernel/random/boot_id)" = "$before" ] &&
 		[ -n "$default_before" ] && [ "$(root_sh 'btrfs subvolume get-default /')" = "$default_before" ] &&
 		root_sh 'grep -qx stale /etc/motd.d/50-infra-updates &&
@@ -610,8 +611,8 @@ INV
 		echo "FAIL --check does not name tree, alone, as missing"
 	rc=0
 	( cd "$repo/ansible" && ANSIBLE_CONFIG=$repo/ansible/ansible.cfg ansible-playbook \
-		-i "$inv" playbooks/hosts/update-leap.yml --limit "$host" -e confirm=yes \
-		-e ways_in_check=false -e "@$vars" -e "packages_file=$pkgs" ) > update.log 2>&1 || rc=$?
+		-i "$inv" playbooks/hosts/update-leap.yml --limit "$host" \
+		-e ways_in_check=false -e "@$vars" -e "packages_file=$pkgs" ) < /dev/null > update.log 2>&1 || rc=$?
 	if grep -qF "$password" update.log; then
 		echo "FAIL the sudo password appeared in the update play's output"
 		sed -i "s/$password/<password>/g" update.log

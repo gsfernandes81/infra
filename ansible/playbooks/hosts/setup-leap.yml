@@ -1,6 +1,6 @@
 ---
 # Explicit package and pin maintenance for one installed Leap host. Snapshot
-# reboots require confirmation. File changes alone never restart services.
+# reboots are automatic. File changes alone never restart services.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -32,7 +32,6 @@
     cloudflared_previous: /usr/local/lib/cloudflared.previous
     compose_bin: /usr/local/lib/docker/cli-plugins/docker-compose
     compose_previous: /usr/local/lib/docker/docker-compose.previous
-    confirm: ""
 
   tasks:
     - name: Require committed controller inputs before transactional setup
@@ -114,7 +113,6 @@
         reboot_for: >-
           {{ (['the package snapshot (' ~ setup_lacks | join(' ') ~ ')'] if setup_early | bool and setup_snapshot | bool else [])
              + (['a snapshot already waiting'] if 'waiting=snapshot' in setup_lack.stdout_lines else []) }}
-        reboot_must: true
 
     # Exclude declared packages and the image baseline when reporting extras.
     - name: Read the packages installed by request
@@ -161,15 +159,12 @@
   gather_facts: false
 
   vars:
-    confirm: ""
     ways_in_check: true
     setup_reasons: >-
       {{ (['a new snapshot'] if setup_pending.stdout | trim == 'waits' else [])
          + (['the missing packages'] if ansible_check_mode
             and setup_lack.stdout_lines | select('match', '^(package|lock|repo|mount)=') | list else []) }}
-    # Skip verification if the host has not rebooted into the new configuration.
-    setup_waits: "{{ setup_reasons | length > 0 and not reboot_go | bool and not ansible_check_mode }}"
-    setup_proved: "{{ ways_in_check | bool and not setup_waits | bool and not ansible_check_mode }}"
+    setup_proved: "{{ ways_in_check | bool and not ansible_check_mode }}"
     # Each way in as one state, for the report and the check after it.
     setup_tunnel: >-
       {{ 'none yet' if 'tunnel' not in setup_ways.stdout_lines else 'not proved' if not setup_proved | bool
@@ -230,7 +225,8 @@
       ansible.builtin.import_tasks: _leap-reboot.yml
       vars:
         reboot_for: "{{ setup_reasons }}"
-        reboot_must: false
+      # In a preview the early snapshot still appears pending.
+      when: not (ansible_check_mode and setup_early | bool)
 
     - name: Read whether a tunnel and a tailnet login exist
       ansible.builtin.shell: |
@@ -245,8 +241,8 @@
     - name: Prove the ways in, and read the failed units
       ansible.builtin.import_tasks: _leap-prove.yml
       vars:
-        prove_tunnel: "{{ 'tunnel' in setup_ways.stdout_lines and not setup_waits | bool }}"
-        prove_tailnet: "{{ 'Running' in setup_ways.stdout_lines and not setup_waits | bool }}"
+        prove_tunnel: "{{ 'tunnel' in setup_ways.stdout_lines }}"
+        prove_tailnet: "{{ 'Running' in setup_ways.stdout_lines }}"
 
     - name: Read the kernel and pinned versions after
       ansible.builtin.shell: "{{ upd_before.cmd }}"
@@ -259,7 +255,7 @@
         msg:
           - "{{ 'DRY RUN: nothing was changed.' if ansible_check_mode else inventory_hostname ~ ' is set up.' }}"
           - "cloudflared {{ upd_was.cloudflared or 'missing' }} -> {{ pins.cloudflared_version }}, Compose {{ upd_was.compose or 'missing' }} -> {{ pins.compose_version }}."
-          - "{{ 'Would ask to reboot' if ansible_check_mode else 'NOT REBOOTED' if setup_waits | bool else 'Reboot' }} for: {{ setup_reasons | join(', ') or 'nothing' }}."
+          - "{{ 'Would reboot' if ansible_check_mode else 'Reboot' }} for: {{ setup_reasons | join(', ') or 'nothing' }}."
           - "Tunnel: {{ setup_tunnel }}."
           - "Tailnet to {{ tailnet_peer }}: {{ setup_tailnet }}."
           - "Failed units: {{ 'not checked' if ansible_check_mode else setup_bad | join(', ') or 'none' }}."

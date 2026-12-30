@@ -4,8 +4,7 @@
 # cloudflared mid-run: it may carry this connection. Change pins in leap/pins with hashes for
 # both architectures. Previous binaries remain at /usr/local/lib/cloudflared.previous and
 # /usr/local/lib/docker/docker-compose.previous for manual recovery. Check both access paths
-# and unlock storage after reboot. Simulation overrides: confirm=yes bypasses the prompt and
-# ways_in_check=false skips access checks.
+# and unlock storage after reboot. Only simulations skip access checks with ways_in_check=false.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
@@ -33,7 +32,6 @@
     compose_previous: /usr/local/lib/docker/docker-compose.previous
     # Keep tailnet_peer in inventory. A play variable would override zero’s choice of peer.
     ways_in_check: true
-    confirm: ""
 
   tasks:
     - name: Read {{ inventory_hostname }}'s OS
@@ -112,21 +110,13 @@
       check_mode: false
       become: true
 
-    - name: Ask before updating and rebooting
-      ansible.builtin.pause:
-        prompt: |
-          {{ inventory_hostname }} will be updated and REBOOTED. Running there now:
+    - name: Warn about update downtime
+      ansible.builtin.debug:
+        msg: |
+          {{ inventory_hostname }} {{ 'would' if ansible_check_mode else 'will' }} be updated and REBOOTED. Running there now:
             {{ ('Docker did not answer: ' ~ (upd_containers.stderr | default('') | trim)) if upd_containers.rc | default(1) != 0
                else (upd_containers.stdout_lines | join(', ') if upd_containers.stdout_lines else 'no containers') }}
-          The reboot ends all of them, and every live session. Go on? [y/N]
-      register: upd_answer
-      when: confirm != 'yes' and not ansible_check_mode
-
-    - name: Check the answer was yes
-      ansible.builtin.assert:
-        that: confirm == 'yes' or ansible_check_mode or (upd_answer.user_input | default('') | lower) in ['y', 'yes']
-        fail_msg: Not confirmed. Nothing has been touched.
-        success_msg: going on
+          The reboot ends all of them, and every live session.
 
     - ansible.builtin.import_tasks: _storage-ready.yml
       when: not ansible_check_mode
@@ -142,6 +132,7 @@
     # silent ssh session through the tunnel may be dropped on the way.
     - name: Update into a new snapshot (transactional-update)
       ansible.builtin.command: transactional-update --non-interactive up
+      when: not ansible_check_mode
       register: upd_tu
       changed_when: "'New default snapshot' in upd_tu.stdout | default('')"
       async: 3600
@@ -151,7 +142,7 @@
     # Continue the pending snapshot. Starting from the running system would discard the staged
     # update.
     - name: "If leap/packages are missing: add them to the update"
-      when: upd_missing | length > 0
+      when: upd_missing | length > 0 and not ansible_check_mode
       block:
         - name: Install the declared packages missing
           ansible.builtin.command:
@@ -200,6 +191,7 @@
       when: not ansible_check_mode
 
     - name: Reboot {{ inventory_hostname }}
+      when: not ansible_check_mode
       ansible.builtin.reboot:
         msg: hosts/update-leap.yml is rebooting this box
         reboot_timeout: 900
