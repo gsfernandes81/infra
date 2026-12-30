@@ -75,13 +75,16 @@ if pgrep -x tailscaled >/dev/null; then exit 1; fi
 Keep a private offline recovery copy of the stopped state outside Git at
 mode 0600. Verify the packaged unit uses that same state path before login.
 
+**The apply run reboots four automatically when a snapshot requires it.**
+Start only during the agreed outage; there is no confirmation prompt.
+
 On the controller, in `infra/ansible/`:
 
 ```fish
 ansible-playbook playbooks/hosts/setup-leap.yml --limit four -K
 ```
 
-Confirm package reboots during the outage. A reboot clears the temporary
+An automatic reboot clears the temporary
 rules and forwarding settings. If setup ends without rebooting **after**
 configuration, schedule a further boot to load the permanent firewall and
 service drop-in. Verify the tunnel again. Resolve any unexpected existing
