@@ -68,4 +68,4 @@ jobs:
           python3 sim/test-migration.py -v
       - run: python3 sim/test-fstab-crypttab.py -v
       - run: python3 sim/test-host-configuration.py -v
-      - run: bash sim/test-tailscale-exit.sh
+      - run: sudo bash sim/test-tailscale-exit.sh
