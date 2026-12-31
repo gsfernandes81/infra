@@ -228,6 +228,41 @@
       # In a preview the early snapshot still appears pending.
       when: not (ansible_check_mode and setup_early | bool)
 
+    - name: Keep zero's idle Wi-Fi radio off pending investigation of freezes (#114)
+      when: inventory_hostname == 'zero'
+      become: true
+      environment:
+        LC_ALL: C
+      block:
+        - name: Read NetworkManager's Wi-Fi setting
+          ansible.builtin.command: nmcli -t radio wifi
+          register: setup_wifi
+          check_mode: false
+          changed_when: false
+          failed_when: setup_wifi.rc != 0 or setup_wifi.stdout not in ['enabled', 'disabled']
+
+        - name: Require idle Wi-Fi and connected Ethernet before blocking the radio
+          ansible.builtin.command: nmcli -t -f TYPE,STATE device status
+          register: setup_devices
+          check_mode: false
+          changed_when: false
+          failed_when: >-
+            setup_devices.rc != 0 or
+            'ethernet:connected' not in setup_devices.stdout_lines or
+            setup_devices.stdout_lines | select('match', '^wifi(-p2p)?:')
+            | reject('match', '^wifi(-p2p)?:(disconnected|unavailable)$') | list | length > 0
+          when: setup_wifi.stdout == 'enabled'
+
+        - name: Disable Wi-Fi persistently through NetworkManager
+          ansible.builtin.command: nmcli radio wifi off
+          when: setup_wifi.stdout == 'enabled' and not ansible_check_mode
+
+        - name: Preview disabling Wi-Fi
+          ansible.builtin.debug:
+            msg: Would disable Wi-Fi on zero.
+          changed_when: true
+          when: setup_wifi.stdout == 'enabled' and ansible_check_mode
+
     - name: Read whether a tunnel and a tailnet login exist
       ansible.builtin.shell: |
         f=$(sed -n 's/^credentials-file: *//p' /etc/cloudflared/config.yml 2>/dev/null)
