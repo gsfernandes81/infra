@@ -34,14 +34,15 @@ sysctl -qw net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
 # Count packets that survive the guard at a later hook priority.
 nft 'add table inet probe'
 nft 'add chain inet probe before { type filter hook prerouting priority -100; }'
-nft 'add rule inet probe before tcp dport { 22, 443 } counter'
 for hook in input forward; do
     nft "add chain inet probe $hook { type filter hook $hook priority 0; }"
-    nft "add rule inet probe $hook tcp dport { 22, 443 } counter"
 done
 check() {
-    local dest=$1 port=$2 hook=$3 expected=$4
-    nft reset rules table inet probe >/dev/null
+    local dest=$1 port=$2 hook=$3 expected=$4 chain
+    for chain in before input forward; do
+        nft "flush chain inet probe $chain"
+        nft "add rule inet probe $chain tcp dport { 22, 443 } counter"
+    done
     client python3 - "$dest" "$port" <<'PY'
 import socket, sys
 ip, port = sys.argv[1:]
