@@ -16,13 +16,51 @@
 # --until-direct=false: a relayed path is still a way in, and zero is remote.
 - name: "Ways in: check Tailscale reaches {{ tailnet_peer }}"
   ansible.builtin.command: tailscale ping --until-direct=false -c 3 {{ tailnet_peer }}
-  register: upd_tailnet
-  until: upd_tailnet.rc == 0
+  register: peer_ping
+  until: peer_ping.rc == 0
   retries: 6
   delay: 10
   changed_when: false
   failed_when: false
-  when: ways_in_check | bool and prove_tailnet | bool and not ansible_check_mode
+  when:
+    - ways_in_check | bool and prove_tailnet | bool and not ansible_check_mode
+    - not tailnet_inbound_ssh | default(false) | bool
+
+- name: "Ways in: verify direct tailnet SSH from the controller"
+  delegate_to: localhost
+  become: false
+  ansible.builtin.command:
+    expand_argument_vars: false
+    argv:
+      - ssh
+      - -S
+      - none
+      - -oControlMaster=no
+      - -oBatchMode=yes
+      - -oStrictHostKeyChecking=yes
+      - -oUpdateHostKeys=no
+      - -oConnectTimeout=10
+      - -oProxyCommand=none
+      - "-oHostKeyAlias={{ inventory_hostname }}"
+      - "-oHostName={{ tailnet_addresses[inventory_hostname] }}"
+      - "{{ inventory_hostname }}-ts"
+      - >-
+        test "$(hostname -s)" = {{ inventory_hostname | quote }} &&
+        test "$(echo "$SSH_CONNECTION" | cut -d' ' -f3)" = {{ tailnet_addresses[inventory_hostname] | quote }}
+  register: inbound_ssh
+  until: inbound_ssh.rc == 0
+  retries: 6
+  delay: 10
+  changed_when: false
+  failed_when: false
+  when:
+    - ways_in_check | bool and prove_tailnet | bool and not ansible_check_mode
+    - tailnet_inbound_ssh | default(false) | bool
+
+- name: Record the applicable tailnet check
+  ansible.builtin.set_fact:
+    upd_tailnet: "{{ inbound_ssh if tailnet_inbound_ssh | default(false) | bool else peer_ping }}"
+    tailnet_target: "{{ inventory_hostname ~ '-ts from controller' if tailnet_inbound_ssh | default(false) | bool else tailnet_peer }}"
 
 - name: Read the units that failed this boot
   ansible.builtin.shell: |

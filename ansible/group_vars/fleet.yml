@@ -10,8 +10,8 @@ container_cli: docker
 ansible_python_interpreter: /usr/bin/python3
 
 # The fleet host hosts/update-leap.yml pings over the tailnet after a reboot, to prove
-# that way in. zero for every host but zero itself, which would ping itself and sets
-# three in its host_vars file.
+# that way in. Zero pings three. Hosts isolated from the fleet instead use
+# tailnet_inbound_ssh to test OpenSSH from the controller.
 tailnet_peer: zero
 
 # Controller-side native files for the selected platform.

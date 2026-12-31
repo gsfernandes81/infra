@@ -16,10 +16,14 @@ preserving the `tag:fleet` definition and other fleet grants. Replace older
 grants for four. Check the combined policy for wildcard grants: permissions add
 together. Keep **only** `tag:four` on the Pi. `tagOwners` controls assignment.
 
-* Four can initiate any connection to `tag:fleet`, including direct access to
-  services behind Cloudflare Access. The usual Leap peer check targets zero.
-* Direct members and `tag:fleet` can reach four on TCP 22. OpenSSH still
-  requires a key. The existing SSH client aliases use Cloudflare independently.
+* Give `tag:four` no grant to initiate connections to `tag:fleet`. Test that
+  direction with a policy denial, not peer visibility: replies are allowed.
+* Members (including the owner) and `tag:fleet` can reach four on TCP 22.
+  OpenSSH still requires a key. Keep Tailscale SSH disabled: omit its `ssh`
+  rules and keep `--ssh=false` on four. Cloudflare is independent.
+* Run Leap setup and updates from a controller with direct tailnet access,
+  a working `four-ts` alias and the pinned `four` host key. The post-boot
+  check opens a fresh inbound SSH session instead of pinging zero from four.
 * External recipients get internet use via four. Use **Share** with **Allow
   use as an exit node**. Inviting someone as a full member gives them member
   permissions instead. Add a policy test with the recipient's actual login
@@ -28,11 +32,12 @@ together. Keep **only** `tag:four` on the Pi. `tagOwners` controls assignment.
 
 ## Move from temporary to packaged Tailscale
 
-After the controller migration, plan an outage. Confirm `ssh four-cf` works
+Plan an outage with the exit-node user. Confirm `ssh four-cf` works
 independently, verify the host key, and arrange onsite `kevin` console access
 and a known-good snapshot. Preserve the Wi-Fi profile, SSH keys and tunnel
 credential privately. Check manual SSH aliases before regenerating client
-configuration. Use the Cloudflare path throughout setup.
+configuration. Use the Cloudflare path throughout setup. Verify a fresh
+`ssh four-ts` login before changing the tunnel or its Access policy.
 
 On the controller, in `infra/ansible/`, preview from a clean reviewed checkout:
 
@@ -127,7 +132,8 @@ additional internally routed public prefixes before enabling the exit.
 Test from another network, with local LAN access off. Compare public IPv4
 and IPv6 egress and DNS with four. Verify that the shared client cannot
 establish TCP to four's SSH port, a published container or a known LAN
-listener. Confirm member SSH, four-to-zero connectivity and Docker egress.
+listener. Confirm member and fleet SSH access to four, denial of new connections
+from four to the fleet, and Docker egress.
 Repeat after a scheduled reboot; activation in check mode should report no
 change. `sim/test-tailscale-exit.sh` exercises isolated kernel packet paths;
 `sim/test-host-configuration.py` uses controller and service stubs.

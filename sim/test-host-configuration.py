@@ -299,7 +299,9 @@ esac""",
         self.assertEqual(len(shared), 1)
         self.assertEqual(shared[0]["dst"], ["autogroup:internet"])
         self.assertEqual(shared[0]["via"], ["tag:four"])
-        self.assertIn(dict(src=["tag:four"], dst=["tag:fleet"], ip=["*"]), policy["grants"])
+        self.assertEqual(len(policy["grants"]), 2)
+        self.assertEqual(shared[0]["src"], ["autogroup:member", "autogroup:shared"])
+        self.assertNotIn("ssh", policy)
         self.assertIn(dict(src=["autogroup:member", "tag:fleet"], dst=["tag:four"], ip=["tcp:22"]),
                       policy["grants"])
 

@@ -4,11 +4,6 @@
   },
   "grants": [
     {
-      "src": ["tag:four"],
-      "dst": ["tag:fleet"],
-      "ip": ["*"]
-    },
-    {
       "src": ["autogroup:member", "tag:fleet"],
       "dst": ["tag:four"],
       "ip": ["tcp:22"]

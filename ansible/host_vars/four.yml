@@ -1,6 +1,7 @@
 ---
 fstab_crypttab_manage_crypttab: false
 leap_wifi_only: true
+tailnet_inbound_ssh: true
 compose_deployments: []
 host_access_extra:
   - src: sudoers-kevin
