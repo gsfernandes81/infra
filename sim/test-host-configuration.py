@@ -2,6 +2,7 @@
 import configparser
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -72,7 +73,8 @@ class Configure(unittest.TestCase):
             (self.root / folder).mkdir(parents=True, exist_ok=True)
         # Only the fixture has a fake filesystem root, user IDs, and system binaries.
         # Never invoke real account, firewall or unit management against the controller.
-        for folder in ("roles/host_access", "roles/host_network", "roles/leap_system", "roles/backup", "playbooks/_shared"):
+        for folder in ("roles/host_access", "roles/host_network", "roles/leap_system", "roles/backup",
+                       "roles/tailscale_exit", "host_vars", "playbooks/_shared"):
             for path in (self.controller / folder).rglob("*.yml"):
                 text = path.read_text()
                 text = re.sub(r'(?<!\w)/(etc|usr|boot|home|rsyncd-munged)\b', str(self.root) + r'/\1', text)
@@ -111,10 +113,13 @@ class Configure(unittest.TestCase):
 from pathlib import Path
 from ansible.module_utils.basic import AnsibleModule
 m = AnsibleModule(argument_spec={{k: dict(type='raw') for k in
-    'name shell database append groups gid enabled masked state service permanent immediate'.split()}},
+    'name shell database append groups gid enabled masked state service permanent immediate zone interface'.split()}},
     supports_check_mode=True)
 p = m.params
-if p['service']:
+if p['interface']:
+    assert p['interface'] == 'tailscale0' and p['zone'] == 'public'
+    assert p['permanent'] and not p['immediate']
+elif p['service']:
     assert p['permanent'] and not p['immediate']
     if Path('{self.repo}/no-firewall').exists():
         m.fail_json(msg='missing firewall bindings')
@@ -140,13 +145,14 @@ m.exit_json(changed=False, ansible_facts=dict(getent_passwd=accounts, getent_gro
         play.write_text(play.read_text().replace("ansible.posix.firewalld:", "fixture_state:")
                         .replace("ansible.builtin.getent:", "fixture_state:"))
         self.log = self.repo / "calls"
-        for cmd in ("usr/bin/cloudflared", "usr/local/bin/cloudflared", "usr/sbin/sshd",
+        for cmd in ("usr/bin/cloudflared", "usr/local/bin/cloudflared", "usr/sbin/sshd", "usr/sbin/nft",
                     "usr/sbin/visudo", "usr/bin/fish", "usr/bin/rc-update", "usr/bin/systemctl",
                     "usr/bin/findmnt", "usr/bin/fixture-identity", "usr/bin/fixture-passwd", "usr/bin/fixture-id"):
             path = self.root / cmd
             path.write_text(f"""#!/bin/sh
 echo "$0 $*" >> {self.log}
 case $0 in
+  *nft) test "$*" = "--check --file -" && grep -q 'oifname != "wlan0"' ;;
   *fixture-identity) cat {self.repo}/identity ;;
   *fixture-passwd) if test -e {self.repo}/unlocked; then echo "$2 P"; else echo "$2 L"; fi ;;
   *fixture-id) if test -e {self.repo}/extra-group; then echo '481 0'
@@ -222,6 +228,82 @@ esac
         self.play("one")
         self.verify("one")
         self.assertIn("changed=0", self.play("one"))
+
+    def test_four(self):
+        self.play("four", "--check")
+        self.assertFalse((self.root / "etc/infra-exit.nft").exists())
+        self.play("four")
+        self.verify("four")
+        self.assertFalse((self.root / "etc/NetworkManager/system-connections").exists())
+        self.assertIn('oifname != "wlan0"', (self.root / "etc/infra-exit.nft").read_text())
+        self.assertTrue((self.root / "etc/systemd/system/tailscaled.service.d/infra-exit.conf").exists())
+        self.assertIn("changed=0", self.play("four"))
+
+    def test_exit_activation(self):
+        # Never consult the controller's service manager, kernel or Tailscale socket.
+        play = self.controller / "playbooks/hosts/activate-exit-node.yml"
+        play.write_text(play.read_text().replace("path: /etc/", f"path: {self.root}/etc/"))
+        role = self.controller / "roles/tailscale_exit"
+        probe = role / "files/check.sh"
+        probe.write_text(probe.read_text().replace("/run/tailscale-temp", f"{self.root}/temp")
+                         .replace("/proc/sys/net/ipv4/ip_forward", str(self.root / "forward"))
+                         .replace("/proc/sys/net/ipv6/conf/all/forwarding", str(self.root / "forward")))
+        (self.root / "forward").write_text("1\n")
+        (self.root / "etc/infra-exit.nft").write_text(
+            (role / "templates/exit.nft.j2").read_text().replace("{{ tailscale_exit_interface }}", "wlan0"))
+        dropin = self.root / "etc/systemd/system/tailscaled.service.d/infra-exit.conf"
+        dropin.parent.mkdir(parents=True)
+        shutil.copy(role / "files/exit.conf", dropin)
+        for name, body in {
+            "systemctl": 'test "$*" = "is-active --quiet tailscaled"',
+            "nft": f'test "$*" = "-j list table inet infra_exit" && cat {self.root}/rules',
+            "firewall-cmd": 'echo public',
+            "tailscale": f"""case "$1" in
+  status) cat {self.root}/status ;;
+  debug) cat {self.root}/prefs ;;
+  set) echo "$*" >> {self.log}
+       echo '{{"AdvertiseRoutes":["::/0","0.0.0.0/0"],"RunSSH":false,"CorpDNS":false,"RouteAll":false}}' > {self.root}/prefs ;;
+  *) exit 1 ;;
+esac""",
+        }.items():
+            cmd = self.root / "usr/bin" / name
+            cmd.write_text("#!/bin/sh\n" + body + "\n")
+            cmd.chmod(0o755)
+        args = dict(play="hosts/activate-exit-node")
+        rules = [{"chain": {"hook": hook}} for hook in ["input", "forward"]]
+        (self.root / "rules").write_text(json.dumps({"nftables": rules}))
+        self.play("one", failure="Require an explicitly configured exit node", **args)
+        status = dict(BackendState="Running", Self=dict(Online=True, Tags=["tag:fleet"]), TailscaleIPs=["100.64.0.1"])
+        (self.root / "status").write_text(json.dumps(status))
+        (self.root / "prefs").write_text("{}")
+        self.play("four", failure="Check tag, guard", **args)
+        status["Self"]["Tags"] = ["tag:four"]
+        (self.root / "status").write_text(json.dumps(status))
+        self.play("four", failure="Check tag, guard", **args)
+        rules.extend({"rule": {"chain": hook, "expr": [{"match": {
+            "left": {"meta": {"key": "oifname"}}, "right": "wlan0"}}, {"drop": None}]}}
+                     for hook in ["input", "forward"])
+        (self.root / "rules").write_text(json.dumps({"nftables": rules}))
+        (self.root / "prefs").write_text('{"AdvertiseRoutes":["10.0.0.0/8"]}')
+        self.play("four", failure="unexpected subnet routes", **args)
+        (self.root / "prefs").write_text("{}")
+        self.assertIn("changed=1", self.play("four", "--check", **args))
+        self.assertNotIn("set --advertise", self.log.read_text())
+        self.assertIn("changed=1", self.play("four", **args))
+        self.assertIn("changed=0", self.play("four", **args))
+        self.assertEqual(self.log.read_text().count("set --advertise-exit-node"), 1)
+
+    def test_four_policy(self):
+        policy = json.loads((REPO / "hosts/four/leap/tailscale/policy.json").read_text())
+        shared = [g for g in policy["grants"] if set(g["src"]) & {"*", "autogroup:shared"}]
+        self.assertEqual(len(shared), 1)
+        self.assertEqual(shared[0]["dst"], ["autogroup:internet"])
+        self.assertEqual(shared[0]["via"], ["tag:four"])
+        self.assertEqual(len(policy["grants"]), 2)
+        self.assertEqual(shared[0]["src"], ["autogroup:member", "autogroup:shared"])
+        self.assertNotIn("ssh", policy)
+        self.assertIn(dict(src=["autogroup:member", "tag:fleet"], dst=["tag:four"], ip=["tcp:22"]),
+                      policy["grants"])
 
     def test_setup_preview(self):
         # Keep the package decision, pin comparison and imported configure play.

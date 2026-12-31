@@ -5,6 +5,8 @@ on:
       - 'ansible/**'
       - 'hosts/**/system/**'
       - 'hosts/*/leap/fstab.append'
+      - 'hosts/*/leap/tailscale/**'
+      - 'sim/test-tailscale-exit.sh'
       - 'sim/test-fstab-crypttab.py'
       - 'docs/migration.md'
       - 'sim/test-migration.py'
@@ -62,7 +64,8 @@ jobs:
       - name: Rehearse the migration guide with synthetic files and a Docker stub
         run: |
           sudo apt-get update
-          sudo apt-get install -y fish
+          sudo apt-get install -y fish nftables jq
           python3 sim/test-migration.py -v
       - run: python3 sim/test-fstab-crypttab.py -v
       - run: python3 sim/test-host-configuration.py -v
+      - run: sudo bash sim/test-tailscale-exit.sh

@@ -18,7 +18,7 @@ def designated(data):
         isinstance(name, str) and (
             name == NOTIFICATION or re.fullmatch(
                 r"deployments/[a-z0-9][a-z0-9-]*/(?:env|tunnel\.json)\.vault"
-                r"|hosts/(?:one|two|three|zero)/tunnel\.json\.vault", name)
+                r"|hosts/(?:one|two|three|four|zero)/tunnel\.json\.vault", name)
         ) for name in names
     ) or len(set(names)) != len(names):
         raise ValueError("invalid credential list")

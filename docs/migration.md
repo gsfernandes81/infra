@@ -3,7 +3,7 @@
 **Hold for independent Stage 4 review and explicit owner approval.** This is
 the procedure for a later owner-operated window. No live checks are due now.
 Budget downtime for SSH/tunnels, applications, builds, backup and recovery.
-Agree a stop time leaving room for restoration. Work **one → two → zero → three**,
+Agree a stop time leaving room for restoration. Work **one → two → zero → three → four**,
 finishing verification on each before the next. Stop on any error, skipped
 target, unexplained drift or missing evidence. Resolve with the owner before
 continuing. Run commands individually in private fish sessions; substitute
@@ -74,8 +74,8 @@ managed block, before matching defaults. Preserve private copies of the complete
 configs and wrappers on Termux, WSL and Windows where used. Compare effective
 user, host, port, identity, host-key alias and proxy/jump against the known good
 values before and after; include every actual alias in this list. Use `ssh.exe`
-for the Windows copy from WSL. No client regeneration, inventory changes,
-connection to four or changes to `origin/four`.
+for the Windows copy from WSL. Review client and inventory changes separately
+before applying them. Leave `origin/four` untouched.
 
 On each controller, in `~/.ssh/`:
 
@@ -505,6 +505,7 @@ and docker image inspect -f '{{.Id}}' infra-recovery/dev:before
 | two | Alpine/OpenRC only: SSH drop-in, cloudflared config, init script and existing host tunnel credential. Verify service status, boot runlevels and fresh access. Skip Leap, storage, backup and container steps. |
 | zero | Static network, permanent Syncthing firewall policy, sender identity, restricted backup key and hourly snapshot timer. Verify both encrypted members of `/media/immich`, separate upload and PostgreSQL paths, `immich` override including server-cache volume, model cache, existing healthy database and tested matching dump. Preserve an independent copy before the hook rotates dumps. Check all four services and sample media reads; verify `syncthing` on `/media/syncthing`. |
 | three | Reconfirm helper. DHCP, fan, mounted FAT firmware, receiver accounts, fingerprints, restricted restore access, absent `/rsyncd-munged`, permanent firewall and mount-gated Docker/pull/scrub. Verify encrypted `/media/backup`, `samba` share and relocated `smb.conf`, `syncthing-three` identity and data. Check authenticated share reads and sync. Verify backup both directions below. |
+| four | Follow the [exit-node handoff](../hosts/four/leap/README.md) in a separate window. Keep zero and three's backup timers running. Preserve Wi-Fi, OpenSSH, the tunnel credential and the stopped Tailscale identity. Verify both routes before changing either. No Compose deployments. |
 
 ### Preserve and prove recovery
 

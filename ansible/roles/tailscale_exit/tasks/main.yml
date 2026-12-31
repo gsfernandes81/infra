@@ -1,0 +1,39 @@
+---
+# The packaged daemon and its identity belong to the standard Leap setup.
+# Configure offline; never bounce an SSH path or advertise routes in this play.
+- name: Validate the dedicated exit interface and tag
+  ansible.builtin.assert:
+    that:
+      - tailscale_exit_interface is match('^[a-zA-Z0-9_-]{1,15}$')
+      - tailscale_exit_interface not in ['lo', 'tailscale0']
+      - tailscale_exit_tag is match('^tag:[a-z][a-z0-9-]*$')
+    quiet: true
+
+- name: Validate the exit firewall transaction without applying it
+  ansible.builtin.command:
+    argv: [/usr/sbin/nft, --check, --file, '-']
+    stdin: "{{ lookup('template', role_path ~ '/templates/exit.nft.j2') }}"
+  changed_when: false
+  check_mode: false
+
+- name: Keep exit traffic in the uplink zone on subsequent boots
+  ansible.posix.firewalld:
+    zone: public
+    interface: tailscale0
+    permanent: true
+    immediate: false
+    state: enabled
+
+- name: Install exit rules before the daemon startup guard
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../_shared/_install-policy.yml"
+  vars:
+    policy_content: "{{ item.content }}"
+    policy_dest: "{{ item.dest }}"
+    policy_mode: "0644"
+  loop:
+    - dest: /etc/infra-exit.nft
+      content: "{{ lookup('template', role_path ~ '/templates/exit.nft.j2') }}"
+    - dest: /etc/systemd/system/tailscaled.service.d/infra-exit.conf
+      content: "{{ lookup('file', role_path ~ '/files/exit.conf', rstrip=false) }}"
+  loop_control:
+    label: "{{ item.dest }}"

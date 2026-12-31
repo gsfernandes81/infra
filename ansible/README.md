@@ -159,6 +159,7 @@ variables, logs and shared transcripts.
 | [Reboot](playbooks/hosts/reboot.yml) | Explicit hostnames only. Waits for a changed Linux boot ID and checks the host identity again over SSH. |
 | [Shutdown](playbooks/hosts/shutdown.yml) | Explicit hostnames only. Requests immediate shutdown. Verify power state independently. |
 | [Set up Leap](playbooks/hosts/setup-leap.yml) | `--limit one -K`. Installed hosts only. Checks committed controller inputs, reconciles packages, locks and pins, and runs configure. **Reboots automatically** when a snapshot requires it. |
+| [Activate an exit node](playbooks/hosts/activate-exit-node.yml) | `--limit four -K`. After a [configured boot and owner enrollment](../hosts/four/leap/README.md), validate the firewall and identity, then advertise internet routes. Supports `--check`. |
 | [Update Leap](playbooks/hosts/update-leap.yml) | `--limit one -K`. Updates packages and pinned tools and **reboots automatically**. Expect downtime and interrupted sessions. |
 | [Prune Docker images](playbooks/containers/prune-images.yml) | `--limit one -K`. Deletes unused images and stale build cache. Leaves containers and volumes. `build_cache_days` defaults to 7; zero prunes all build cache. |
 

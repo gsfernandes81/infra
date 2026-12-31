@@ -1,6 +1,6 @@
 # infra
 
-Configuration for four Raspberry Pis. Each Docker host lists its Compose deployments
+Configuration for five Raspberry Pis. Each Docker host lists its Compose deployments
 in [host_vars](ansible/host_vars/).
 
 | Host | Role |
@@ -9,8 +9,9 @@ in [host_vars](ansible/host_vars/).
 | [one](hosts/one/) | Torrents, books, Garmin and the development container |
 | [two](hosts/two/) | No deployments |
 | [three](hosts/three/) | Encrypted off-site backup of Immich, Syncthing and a local SMB share |
+| [four](hosts/four/leap/) | Wi-Fi host and Tailscale exit node |
 
-`zero`, `one` and `three` run Docker Compose on openSUSE Leap Immutable.
+`zero`, `one`, `three` and `four` use Docker Compose on openSUSE Leap Immutable.
 `two` runs Alpine.
 
 For existing installations, use the [per-host migration and recovery runbook](docs/migration.md)

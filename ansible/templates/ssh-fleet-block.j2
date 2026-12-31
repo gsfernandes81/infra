@@ -66,6 +66,25 @@ Host *-two
 Host *-three
   ProxyJump three
 
+# -- a host not gated yet -----------------------------------------------------
+# Its SSH hostname is public until fleet-ssh-access.yml creates an Access application.
+# Do not use the fleet token wrapper here: it would warn about a missing token and it has
+# no gate to satisfy. When the gate exists, move the box to fleet_boxes and add it to the
+# HostKeyAlias group below.
+{% for h in ungated_boxes | default([]) %}
+Host {{ h }} {{ h }}-cf
+  HostName ssh-{{ h }}.{{ dns_zone }}
+  ProxyCommand {{ cloudflared }} access ssh --hostname %h
+  HostKeyAlias {{ h }}
+{% if h in tailnet_addresses %}
+
+Host {{ h }}-ts
+  HostName {{ tailnet_addresses[h] }}
+  HostKeyAlias {{ h }}
+  ConnectTimeout 10
+{% endif %}
+{% endfor %}
+
 # -- the default path, the tunnel, and the tailnet -----------------------------
 # <host>-cf is ssh-<host>.<dns_zone>, the ssh rule in each box's tracked
 # cloudflared-config.yml, behind an Access application that admits per-client service
@@ -159,7 +178,7 @@ Host two two-cf{% if 'two' in tailnet_addresses %} two-ts{% endif %} two-local t
   Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com
 
 # -- shared: the account, and multiplexing -------------------------------------
-Host zero* one* two* three*
+Host zero* one* two* three* four*
   User gavin
 {% if multiplex %}
   # Keyed by ALIAS (%n): %C and %r@%h:%p hash the RESOLVED address, so zero-one and

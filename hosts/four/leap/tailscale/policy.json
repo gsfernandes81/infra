@@ -1,0 +1,18 @@
+{
+  "tagOwners": {
+    "tag:four": ["autogroup:owner"]
+  },
+  "grants": [
+    {
+      "src": ["autogroup:member", "tag:fleet"],
+      "dst": ["tag:four"],
+      "ip": ["tcp:22"]
+    },
+    {
+      "src": ["autogroup:member", "autogroup:shared"],
+      "dst": ["autogroup:internet"],
+      "via": ["tag:four"],
+      "ip": ["*"]
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+# Replace only this table, atomically, on every tailscaled start.
+add table inet infra_exit
+flush table inet infra_exit
+table inet infra_exit {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        iifname "tailscale0" ct state established,related accept
+        iifname "tailscale0" ip daddr 100.64.0.0/10 tcp dport 22 accept
+        iifname "tailscale0" ip6 daddr fd7a:115c:a1e0::/48 tcp dport 22 accept
+        iifname "tailscale0" counter drop
+    }
+
+    chain forward {
+        type filter hook forward priority -10; policy accept;
+        # Leave container bridges and their return traffic to the runtime.
+        iifname "{{ tailscale_exit_interface }}" oifname "{{ tailscale_exit_interface }}" drop
+        oifname "tailscale0" ct state established,related accept
+        oifname "tailscale0" drop
+        iifname != "tailscale0" return
+        oifname != "{{ tailscale_exit_interface }}" counter drop
+        ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } counter drop
+        ip6 daddr != 2000::/3 counter drop
+        ip6 daddr 2002::/16 counter drop
+        # On-link destinations are their own next hop, even on a public IPv6 LAN.
+        rt ip nexthop { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } counter accept
+        rt ip6 nexthop fe80::/10 counter accept
+        counter drop
+    }
+}

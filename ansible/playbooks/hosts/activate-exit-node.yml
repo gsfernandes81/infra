@@ -1,0 +1,56 @@
+---
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
+  vars:
+    required_group: leap
+    validate_limit: true
+
+- name: Advertise the enrolled exit node after a configured boot
+  hosts: leap
+  gather_facts: false
+  become: true
+  vars:
+    exit_probe: |
+      set -- {{ tailscale_exit_tag | quote }} {{ tailscale_exit_interface | quote }}
+      {{ lookup('file', control_checkout ~ '/ansible/roles/tailscale_exit/files/check.sh') }}
+  tasks:
+    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+    - ansible.builtin.import_tasks: _identity.yml
+
+    - name: Require an explicitly configured exit node
+      ansible.builtin.assert:
+        that:
+          - tailscale_exit_interface is defined
+          - tailscale_exit_tag is defined
+        quiet: true
+
+    - name: Require the reviewed firewall and service files on disk
+      ansible.builtin.stat:
+        path: "{{ item.path }}"
+        checksum_algorithm: sha256
+      register: exit_file
+      failed_when: exit_file.stat.checksum | default('') != item.content | hash('sha256')
+      loop:
+        - path: /etc/infra-exit.nft
+          content: "{{ lookup('template', control_checkout ~ '/ansible/roles/tailscale_exit/templates/exit.nft.j2') }}"
+        - path: /etc/systemd/system/tailscaled.service.d/infra-exit.conf
+          content: "{{ lookup('file', control_checkout ~ '/ansible/roles/tailscale_exit/files/exit.conf', rstrip=false) }}"
+      loop_control:
+        label: "{{ item.path }}"
+
+    - name: Check tag, guard, forwarding and current advertisements
+      ansible.builtin.shell: "{{ exit_probe }}"
+      check_mode: false
+      register: exit_check
+      changed_when: ansible_check_mode and exit_check.stdout == 'pending'
+
+    - name: Advertise only internet routes and keep OpenSSH and uplink DNS
+      ansible.builtin.command: tailscale set --advertise-exit-node --ssh=false --accept-dns=false --accept-routes=false
+      when: exit_check.stdout == 'pending' and not ansible_check_mode
+
+    - name: Verify local preferences before manual admin approval
+      ansible.builtin.shell: "{{ exit_probe }}"
+      register: exit_after
+      changed_when: false
+      failed_when: exit_after.rc != 0 or exit_after.stdout != 'configured'
+      when: not ansible_check_mode

@@ -100,6 +100,22 @@ check_render() {
 			&& pass "$label: $box, with no address, has no -ts entry" \
 			|| fail "$label: $box has a -ts entry with no address recorded"
 	done
+	# four has a tunnel but no Access application yet: it must use cloudflared directly,
+	# not the fleet token wrapper, and keeps the same account and host-key alias.
+	local name proxy4 ok
+	for name in four four-cf; do
+		proxy4=$(resolved "$cfg" "$name" proxycommand)
+		ok=false
+		case "$proxy4" in
+		*'/access-ssh '*) ok=false ;;
+		*' access ssh --hostname %h') ok=true ;;
+		esac
+		[ "$(resolved "$cfg" "$name" hostname)" = ssh-four.gsrpi.uk ] && [ "$ok" = true ] &&
+			[ "$(resolved "$cfg" "$name" hostkeyalias)" = four ] &&
+			[ "$(resolved "$cfg" "$name" user)" = gavin ] &&
+			pass "$label: $name uses ungated cloudflared directly, HostKeyAlias four, User gavin" ||
+			fail "$label: $name resolves to hostname '$(resolved "$cfg" "$name" hostname)', proxycommand '$proxy4', hostkeyalias '$(resolved "$cfg" "$name" hostkeyalias)', user '$(resolved "$cfg" "$name" user)'"
+	done
 }
 
 echo "== a refused tailnet address writes nothing"
@@ -151,6 +167,17 @@ if play -e "windows_home=$win" -e "windows_cloudflared_wsl=$win_cfd" -e '{"tailn
 grep -qE '^Host [a-z]+-ts$' "$posix" && fail "a -ts entry with no address recorded" || pass "no -ts entries"
 says 'tailnet: no box written' && pass "the play says no -ts was written" || fail "the play's output does not say no -ts was written"
 [ "$(resolved "$posix" zero hostkeyalias)" = zero ] && pass "the bare names keep their HostKeyAlias" || fail "zero lost its HostKeyAlias"
+
+if play -e "windows_home=$win" -e "windows_cloudflared_wsl=$win_cfd" -e '{"tailnet_addresses":{"four":"100.64.0.4"}}'; then
+	for cfg in "$posix" "$wcfg"; do
+		[ "$(resolved "$cfg" four-ts hostname)" = 100.64.0.4 ] &&
+			[ "$(resolved "$cfg" four-ts hostkeyalias)" = four ] &&
+			[ -z "$(resolved "$cfg" four-ts proxycommand)" ] &&
+			pass "four-ts uses the enrolled address and pinned identity" || fail "wrong four-ts alias"
+	done
+else
+	fail "refused a valid tailnet address for four"
+fi
 
 echo
 if [ "$fails" -gt 0 ]; then echo "$fails check(s) FAILED"; exit 1; fi

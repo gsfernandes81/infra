@@ -1,5 +1,5 @@
 ---
-host_access_files: "{{ access_common + (access_leap if 'leap' in group_names else access_openrc) }}"
+host_access_files: "{{ access_common + (access_leap if 'leap' in group_names else access_openrc) + (host_access_extra | default([])) }}"
 access_common:
   - src: sshd-infra.conf
     dest: /etc/ssh/sshd_config.d/10-infra.conf

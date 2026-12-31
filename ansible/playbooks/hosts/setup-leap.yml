@@ -257,7 +257,7 @@
           - "cloudflared {{ upd_was.cloudflared or 'missing' }} -> {{ pins.cloudflared_version }}, Compose {{ upd_was.compose or 'missing' }} -> {{ pins.compose_version }}."
           - "{{ 'Would reboot' if ansible_check_mode else 'Reboot' }} for: {{ setup_reasons | join(', ') or 'nothing' }}."
           - "Tunnel: {{ setup_tunnel }}."
-          - "Tailnet to {{ tailnet_peer }}: {{ setup_tailnet }}."
+          - "Tailnet to {{ tailnet_target }}: {{ setup_tailnet }}."
           - "Failed units: {{ 'not checked' if ansible_check_mode else setup_bad | join(', ') or 'none' }}."
           - "Array: {{ 'not checked' if ansible_check_mode else 'locked; storage/unlock.yml unlocks it' if setup_now.array | default('') == 'locked' else 'none locked' }}."
 
