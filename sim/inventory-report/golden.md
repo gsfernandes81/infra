@@ -67,6 +67,7 @@ Filesystem `259475b1-1221-909d-2c14-1bdfed4aba48`, listed through `/`:
 | 265 | `@/usr/local` | — |
 | 284 | `@/.snapshots/6/snapshot` | `/` |
 | 285 | `@/.snapshots/6/snapshot/etc` | `/etc` |
+| 286 | `@/root/migration.[private]/sd/etc` | — |
 
 Filesystem `309b0353-9345-45aa-ab64-4a7adadebcd3`, listed through `/media/backup`:
 
@@ -76,6 +77,7 @@ Filesystem `309b0353-9345-45aa-ab64-4a7adadebcd3`, listed through `/media/backup
 | 257 | `syncthing` | — |
 | 260 | `immich/current` | — |
 | 261 | `immich/current/.snapshots` | — |
+| 262 | `.stage15-[private]/current` | — |
 
 
 ## `empty`
@@ -254,7 +256,8 @@ not by the container id Docker actually reports — an id changes on every recre
 recreating gluetun is routine here, so the id would put a meaningless diff in this file
 each time.
 
-**Listening is the authority when the two disagree.** Containers is what Docker was
-configured to do; Listening is what the box is doing. `one`'s Syncthing is the worked
-example: it is defined with host networking on 8384/22000, it is `exited`, and neither
-port appears below it.
+**Listening** shows which TCP ports were open when the host was checked. For a
+host-networked container such as Syncthing, check both its state and the listening
+processes on ports 8384 and 22000.
+
+**Btrfs** replaces random migration recovery directory suffixes with `[private]`.

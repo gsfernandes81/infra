@@ -52,6 +52,7 @@ audit_btrfs:
     - "ID 265 gen 18 top level 5 path <FS_TREE>/@/usr/local"
     - "ID 284 gen 24 top level 5 path <FS_TREE>/@/.snapshots/6/snapshot"
     - "ID 285 gen 25 top level 5 path <FS_TREE>/@/.snapshots/6/snapshot/etc"
+    - "ID 286 gen 26 top level 5 path <FS_TREE>/@/root/migration.Abcd1234/sd/etc"
     - "== mount 259475b1-1221-909d-2c14-1bdfed4aba48 /home rw,relatime,subvolid=259,subvol=/@/home"
     - "== mount 259475b1-1221-909d-2c14-1bdfed4aba48 /opt rw,relatime,subvolid=260,subvol=/@/opt"
     - "== mount 259475b1-1221-909d-2c14-1bdfed4aba48 /etc rw,relatime,subvolid=285,subvol=/@/.snapshots/6/snapshot/etc"
@@ -60,3 +61,4 @@ audit_btrfs:
     - "ID 257 gen 3 top level 5 path <FS_TREE>/syncthing"
     - "ID 260 gen 4 top level 5 path <FS_TREE>/immich/current"
     - "ID 261 gen 5 top level 5 path <FS_TREE>/immich/current/.snapshots"
+    - "ID 262 gen 6 top level 5 path <FS_TREE>/.stage15-Abcd1234/current"

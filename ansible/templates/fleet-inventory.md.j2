@@ -66,7 +66,7 @@ None.
 Nothing.
 {% else %}
 ```
-{{ h.audit_sockets.stdout | trim }}
+{{ h.audit_sockets.stdout | trim | regex_replace('(?m)[ \t]+$', '') }}
 ```
 {% endif %}
 
@@ -86,7 +86,9 @@ None.
 
 ### Btrfs subvolumes
 
-{% set bl = (h.audit_btrfs | default({})).stdout_lines | default([]) %}
+{% set bl = (h.audit_btrfs | default({})).stdout_lines | default([])
+   | map('regex_replace', '/root/migration[.][A-Za-z0-9]+(?=/|$)', '/root/migration.[private]')
+   | map('regex_replace', '[.]stage15-[A-Za-z0-9]+(?=/|$)', '.stage15-[private]') | list %}
 {% if h.audit_btrfs is not defined or h.audit_btrfs.rc | default(1) != 0 %}
 **UNREADABLE** — treat as unknown, not as no subvolumes.
 {% elif '== no btrfs-progs' in bl %}
@@ -137,7 +139,8 @@ not by the container id Docker actually reports — an id changes on every recre
 recreating gluetun is routine here, so the id would put a meaningless diff in this file
 each time.
 
-**Listening is the authority when the two disagree.** Containers is what Docker was
-configured to do; Listening is what the box is doing. `one`'s Syncthing is the worked
-example: it is defined with host networking on 8384/22000, it is `exited`, and neither
-port appears below it.
+**Listening** shows which TCP ports were open when the host was checked. For a
+host-networked container such as Syncthing, check both its state and the listening
+processes on ports 8384 and 22000.
+
+**Btrfs** replaces random migration recovery directory suffixes with `[private]`.
