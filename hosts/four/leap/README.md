@@ -30,7 +30,13 @@ together. Keep **only** `tag:four` on the Pi. `tagOwners` controls assignment.
   denying `tag:four:22` and `tag:fleet:22` before saving. Check the same
   destinations from a member login expecting success.
 
-## Move from temporary to packaged Tailscale
+## Setup and recovery of the packaged daemon
+
+`four` and `four-cf` use the fleet token wrapper through Cloudflare Access.
+`four-ts` uses OpenSSH directly over Tailscale. Both routes require the
+same pinned host key. Keep the disabled `four-exit.service` and its files
+for recovery until the owner approves retirement. Never start it alongside
+the packaged daemon.
 
 Plan an outage with the exit-node user. Confirm `ssh four-cf` works
 independently, verify the host key, and arrange onsite `kevin` console access
@@ -48,34 +54,12 @@ ansible-playbook playbooks/hosts/setup-leap.yml --limit four -K --check
 If the base image lacks Python, initial raw package discovery can run but
 the remaining preview needs the package snapshot first. Review the proposed
 packages. Deselect four on clients. Keep the existing device and share.
-The interim daemon and the upstream RPM both use
-`/var/lib/tailscale/tailscaled.state`. Record the device ID and addresses
-privately. Never log out, print the state, or run two daemons against it.
-Withdraw the exit routes before the first package boot: the Ansible firewall
-guard loads only after configuration. If these checks fail, stop and inspect
-the running service before proceeding.
-
-On four as root via Cloudflare, from any directory, for the interim installation:
-
-```fish
-bash -euc '
-test -s /var/lib/tailscale/tailscaled.state
-if systemctl is-active --quiet tailscaled-interim; then
-    /run/tailscale-temp/tailscale --socket=/run/tailscale-temp/tailscaled.sock set --advertise-exit-node=false
-    systemctl stop tailscaled-interim
-elif systemctl is-active --quiet four-exit; then
-    /usr/local/bin/tailscale-interim set --advertise-exit-node=false
-    systemctl stop four-exit
-else
-    echo "No active interim service; verify the local identity and advertisements first." >&2
-    exit 1
-fi
-if test -f /etc/systemd/system/four-exit.service; then
-    systemctl disable four-exit.service
-fi
-if pgrep -x tailscaled >/dev/null; then exit 1; fi
-'
-```
+The packaged daemon uses `/var/lib/tailscale/tailscaled.state`. Record the
+device ID and addresses privately. Never log out, print the state, or run
+two daemons against it. Before rebuilding a host without a working firewall
+guard, withdraw exit routes using the command below and verify that the
+saved state has no advertised routes. Setup can reboot before installing
+the guard.
 
 Keep a private offline recovery copy of the stopped state outside Git at
 mode 0600. Verify the packaged unit uses that same state path before login.
@@ -89,8 +73,7 @@ On the controller, in `infra/ansible/`:
 ansible-playbook playbooks/hosts/setup-leap.yml --limit four -K
 ```
 
-An automatic reboot clears the temporary
-rules and forwarding settings. If setup ends without rebooting **after**
+If the guard changed and setup ended without rebooting **after**
 configuration, schedule a further boot to load the permanent firewall and
 service drop-in. Verify the tunnel again. Resolve any unexpected existing
 identity before continuing; skip login on an already enrolled node.
@@ -114,10 +97,7 @@ ansible-playbook playbooks/hosts/activate-exit-node.yml --limit four -K
 ```
 
 Confirm exit approval and sharing in Machines; restore approval if needed.
-After the packaged service passes reboot checks, remove only the disabled
-`/etc/systemd/system/four-exit.service`, `/etc/four-exit.nft` and the two
-`/usr/local/bin/{tailscale,tailscaled}-interim` executables, then reload
-systemd. Preserve `/var/lib/tailscale`. Keep Tailscale
+Preserve `/var/lib/tailscale`. Keep Tailscale
 DNS enabled on clients and **Use with exit node** off on custom nameservers
 to use four's uplink resolver by default. Check for browser DNS overrides.
 
