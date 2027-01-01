@@ -22,12 +22,7 @@
     ip_one: "192.168.86.101"
     ip_two: "192.168.86.102"
 
-    fleet_boxes: [zero, one, two, three]
-
-    # A host with a tunnel but no Cloudflare Access application yet. It gets plain
-    # cloudflared proxies, not the fleet token wrapper; move it into fleet_boxes and the
-    # HostKeyAlias list below when its Access gate is created.
-    ungated_boxes: [four]
+    fleet_boxes: [zero, one, two, three, four]
 
     # Set either Windows path to an empty string to opt out. Probe the home directory because
     # a new account may have no .ssh/config yet.
@@ -120,12 +115,12 @@
     - name: Check each tailnet address is a literal in 100.64/10
       ansible.builtin.assert:
         that:
-          - item.key in fleet_boxes + ungated_boxes
+          - item.key in fleet_boxes
           - item.value is string
           - item.value is match('^100\\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$')
         fail_msg: >-
           tailnet_addresses in group_vars/all.yml has {{ item.key }}: {{ item.value }}.
-          Each key must be one of {{ (fleet_boxes + ungated_boxes) | join(', ') }} and each value a literal
+          Each key must be one of {{ fleet_boxes | join(', ') }} and each value a literal
           IPv4 address in Tailscale's 100.64.0.0/10, as `tailscale ip -4` prints it.
         quiet: true
       loop: "{{ tailnet_addresses | dict2items }}"
@@ -197,6 +192,7 @@
       loop:
         - "# {mark} infra-fleet (ansible/playbooks/ssh-client.yml)"
         - "# {mark} infra-fleet (ansible/playbooks/configure-client-fleet.yml)"
+        - "# {mark} infra-fleet (ansible/playbooks/client-home-ssh-config.yml)"
 
     # The script before the block that names it, so a run that stops between the two
     # leaves the old block, which works, rather than a block naming a missing script.
@@ -288,7 +284,7 @@
         - on_windows_client | bool
         - win_crlf.rc | default(1) == 0
 
-    # Remove both legacy markers, including pasted Windows blocks, before they shadow the
+    # Remove legacy markers, including pasted Windows blocks, before they shadow the
     # managed aliases.
     - name: "WSL only: delete old-marker Windows fleet blocks"
       ansible.builtin.blockinfile:
@@ -299,6 +295,7 @@
       loop:
         - "# {mark} infra-fleet (ansible/playbooks/ssh-client.yml)"
         - "# {mark} infra-fleet (ansible/playbooks/configure-client-fleet.yml)"
+        - "# {mark} infra-fleet (ansible/playbooks/client-home-ssh-config.yml)"
         - "# {mark} infra-fleet"
       when: on_windows_client | bool
 
@@ -380,8 +377,8 @@
                   if (windows_home | length == 0 or windows_ssh_config | length == 0)
                   else 'not reachable from here — paste from ' ~ windows_out) }}
           - >-
-            tailnet: {{ (fleet_boxes + ungated_boxes) | select('in', tailnet_addresses) | map('regex_replace', '$', '-ts')
+            tailnet: {{ fleet_boxes | select('in', tailnet_addresses) | map('regex_replace', '$', '-ts')
             | join(', ') | default('no box', true) }} written;
-            {{ (fleet_boxes + ungated_boxes) | reject('in', tailnet_addresses) | join(', ') | default('none', true) }}
+            {{ fleet_boxes | reject('in', tailnet_addresses) | join(', ') | default('none', true) }}
             without, having no address in tailnet_addresses (group_vars/all.yml)
           - "verify with: ssh -G two-zero | grep -E 'proxycommand|hostname|user'"
