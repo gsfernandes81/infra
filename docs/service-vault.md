@@ -114,7 +114,7 @@ out of command lines, logs and chat.
 For a **first** host tunnel, verify the designated Vault path, absence of a
 tracked configuration, provider tunnel and recovery material, and the private
 controller directory `~/.config/infra` (0700). Preview `cloudflare/host-tunnel.yml`
-with one literal `--limit`, `-K` and `--check`. Only after reconciliation, omit
+with `--limit <host>` for a single host, `-K` and `--check`. Only after reconciliation, omit
 `--check` and add `-e '{"new_tunnel":true}'`. Creation saves `secret` before
 the provider write, then `tunnel.json` before DNS, in a fresh private directory.
 After interruption reconcile the provider ID with the saved secret before retrying.
@@ -125,7 +125,7 @@ Review the tracked config and Access policy before explicitly activating the con
 
 ### Compose operations
 
-Use one literal host and one designated credential per invocation. Example
+Each invocation delivers one designated credential to its deployment owner. Example
 preview on the phone or laptop, in `infra/ansible/`:
 
 ```fish

@@ -1,18 +1,17 @@
 ---
-# Explicit package and pin maintenance for one installed Leap host. Snapshot
+# Explicit package and pin maintenance for installed Leap hosts. Snapshot
 # reboots are automatic. File changes alone never restart services.
 
 - name: Check the inventory is loaded
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
   vars:
     required_group: leap
-    validate_limit: true
 
 - name: Set up an installed Leap host's packages and pins
   hosts: leap
   gather_facts: false
   pre_tasks:
-    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+    - ansible.builtin.import_tasks: ../_shared/_check-selectors.yml
 
   vars:
     # The one list, read as hosts/update-leap.yml reads it.
@@ -153,6 +152,8 @@
 
 - name: Apply the installed host roles before any final snapshot
   ansible.builtin.import_playbook: configure.yml
+  vars:
+    configure_hosts: fleet:&leap
 
 - name: Finish a Leap host, and reboot it if it needs
   hosts: leap

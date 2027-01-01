@@ -96,14 +96,14 @@ says() {
 
 echo "== no target, a host not in the inventory, a group name, two hosts that have a tunnel"
 
-if play; then fail "ran with no --limit"; else
-	says 'Use --limit' && pass "refused without --limit, with its own message" || fail "no --limit failed, but not by its own check"
+if play --check; then fail "ignored existing tunnels"; else
+	says 'already has a tunnel' && pass 'checked existing tunnels' || fail 'missing existing tunnel check'
 fi
 if play --limit nonesuch; then fail "ran with an unknown target"; else
 	says 'no hosts to target' && pass "refused an unknown target" || fail "an unknown target failed, but not by its own check"
 fi
-if play --limit fleet; then fail "ran with a group as the target"; else
-	says 'Use --limit' && pass "refused a group as the target" || fail "a group target failed, but not by its own check"
+if play --check --limit fleet; then fail "ignored existing tunnels in group"; else
+	says 'already has a tunnel' && pass 'checked existing tunnels' || fail 'missing existing tunnel check'
 fi
 if play --limit zero; then fail "ran against zero, which has a tunnel"; else
 	says 'already has a tunnel' && pass "refused zero, which has a tracked tunnel config" || fail "zero failed, but not by the existing-tunnel check"

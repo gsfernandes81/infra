@@ -1,0 +1,9 @@
+---
+- name: Reject unused selectors that would silently expand the operation
+  tags: [always]
+  ansible.builtin.assert:
+    that:
+      - target is not defined and host is not defined
+      - deployment is not defined and services is not defined and only is not defined
+    fail_msg: Omit target, host, deployment, services and only. Use Ansible host patterns to narrow the play.
+    quiet: true

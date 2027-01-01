@@ -141,11 +141,14 @@ class Power(unittest.TestCase):
                                 + "    - ansible.builtin.raw: fixture-update\n" + source[restart:end])
             if fault == "stale":
                 # Bound the upstream action's real retry loop only in this fixture.
-                for name in ("_power-targets.yml", "_identity.yml"):
-                    (root / name).write_bytes(play.with_name(name).read_bytes())
+                (root / '_shared').symlink_to(ANSIBLE / 'playbooks/_shared')
+                hosts = root / 'hosts'
+                hosts.mkdir()
+                for name in ('_power-targets.yml', '_identity.yml', '_storage-ready.yml'):
+                    (hosts / name).write_bytes(play.with_name(name).read_bytes())
                 source = play.read_text()
                 self.assertIn("reboot_timeout: 900", source)
-                play = root / play.name
+                play = hosts / play.name
                 play.write_text(source.replace("reboot_timeout: 900", "reboot_timeout: 1"))
             command = ["ansible-playbook", "-i", str(inventory), str(play),
                        "-e", '{"ansible_connection":"fixture","ansible_become":false}', *args]
@@ -163,10 +166,11 @@ class Power(unittest.TestCase):
             return (root / "calls").read_text().splitlines(), result.stdout
 
     def test_selection(self):
-        for limit in (None, "all", "fleet", "leap", "o*", "one,two,missing", "one,localhost", "one,one"):
+        for limit, hosts in ((None, ['one', 'two', 'three']), ('fleet', ['one', 'two', 'three']),
+                             ('leap', ['one', 'three']), ('o*', ['one']), ('one,localhost', ['one'])):
             with self.subTest(limit=limit):
-                calls, _ = self.play("shutdown", limit, failure="comma-separated fleet")
-                self.assertFalse(calls)
+                calls, _ = self.play('shutdown', limit)
+                self.assertEqual([row.split()[0] for row in calls if ' attempt ' in row], hosts)
 
     def test_preflight(self):
         for fault, reason in (("wrong", "Unexpected host identity"), ("platform", "Unexpected host identity"),
@@ -175,7 +179,7 @@ class Power(unittest.TestCase):
             self.assertCountEqual(calls, ["one identity", "two identity"])
 
     def test_missing_preflight(self):
-        calls, _ = self.play("shutdown", "fleet", "--skip-tags", "always", failure="power_selection")
+        calls, _ = self.play("shutdown", "fleet", "--skip-tags", "always", failure="host_identity")
         self.assertFalse(calls)
 
     def test_storage_marker(self):

@@ -5,16 +5,12 @@
       - start is not defined
       - only is not defined and host is not defined
       - target is not defined
-      - (ansible_limit is defined) != (deployment is defined)
       - deployment is not defined or deployment is match('^[a-z0-9][a-z0-9-]*$')
       - services is not defined or deployment is defined
       - services is not defined or services is match('^[a-zA-Z0-9][a-zA-Z0-9_.-]*(,[a-zA-Z0-9][a-zA-Z0-9_.-]*)*$')
     fail_msg: >-
-      Say which, one of the two: --limit <host> for every deployment on it, or
-      -e deployment=<name> for one. -e services=a,b names Compose services of ONE deployment,
-      so it needs -e deployment. Omit target, host, only and start; to start containers use
-      containers/start.yml.
-    success_msg: "{{ ansible_limit | default(deployment | default('?')) }}"
+      Use -e deployment=<name> to select one deployment and optionally -e services=a,b.
+      Omit target, host, only and start; to start containers use containers/start.yml.
 
 - name: Parse the optional service selection
   ansible.builtin.set_fact:
@@ -23,22 +19,21 @@
 - name: Find Compose deployments
   ansible.builtin.import_tasks: discover.yml
 
-- name: Pick what this run covers
+- name: Check that the named deployment exists
+  ansible.builtin.assert:
+    that: deployment in compose_deployment_known | map(attribute='name')
+    fail_msg: "No unique deployment selection for {{ deployment }}. Check compose_deployments in host_vars."
+  when: deployment is defined
+
+- name: Pick assigned deployments on the selected host
   ansible.builtin.set_fact:
     sd_run: >-
-      {{ compose_deployment_known | selectattr('host', 'eq', inventory_hostname) | list if ansible_limit is defined
-         else compose_deployment_known | selectattr('name', 'eq', deployment) | list }}
+      {{ compose_deployment_known | selectattr('host', 'eq', inventory_hostname)
+         | selectattr('name', 'in', [deployment] if deployment is defined else compose_deployments) | list }}
 
-- name: Check there is something to stop or start
-  ansible.builtin.assert:
-    that:
-      - sd_run | length > 0
-      - deployment is not defined or sd_run | length == 1
-    fail_msg: >-
-      No unique deployment selection for "{{ ansible_limit | default(deployment) }}". Known:
-      {{ compose_deployment_known | map(attribute='host') | zip(compose_deployment_known | map(attribute='name'))
-         | map('join', '/') | join(', ') }}. Check compose_deployments in host_vars.
-    success_msg: "{{ sd_run | map(attribute='name') | join(', ') }}"
+- name: Skip hosts with no matching deployments
+  ansible.builtin.meta: end_host
+  when: sd_run | length == 0
 
 - name: Show the exact scope before reading host state
   ansible.builtin.debug:

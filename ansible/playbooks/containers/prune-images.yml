@@ -8,15 +8,14 @@
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
   vars:
     required_group: containerized
-    validate_limit: true
 
-- name: Prune unused images on one host
+- name: Prune unused images on selected hosts
   hosts: containerized
   gather_facts: false
   vars:
     pi_days: "{{ build_cache_days | default(7) | int }}"
   tasks:
-    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+    - ansible.builtin.import_tasks: ../_shared/_check-selectors.yml
 
     - name: Check the cache retention period
       ansible.builtin.assert:

@@ -10,13 +10,12 @@
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
   vars:
     required_group: leap
-    validate_limit: true
 
 - name: Update a Leap host and reboot it
   hosts: leap
   gather_facts: false
   pre_tasks:
-    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+    - ansible.builtin.import_tasks: ../_shared/_check-selectors.yml
     - ansible.builtin.import_tasks: _storage-ready.yml
 
   vars:

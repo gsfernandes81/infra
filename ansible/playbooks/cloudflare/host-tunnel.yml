@@ -6,14 +6,13 @@
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
   vars:
     required_group: fleet
-    validate_limit: true
 
 - name: Create a host's first tunnel
   hosts: fleet
   gather_facts: false
   become: false
   pre_tasks:
-    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+    - ansible.builtin.import_tasks: ../_shared/_check-selectors.yml
 
   vars:
     cf_api: https://api.cloudflare.com/client/v4
@@ -26,8 +25,6 @@
 
   tasks:
     - name: Check {{ inventory_hostname }} is a fleet host
-      # `--limit` names a host to write as root on; refuse a typo or the control node
-      # rather than make a tunnel for something that is not a box.
       ansible.builtin.assert:
         that:
           - inventory_hostname in groups['fleet']

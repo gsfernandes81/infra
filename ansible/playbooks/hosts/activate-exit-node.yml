@@ -3,7 +3,6 @@
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
   vars:
     required_group: leap
-    validate_limit: true
 
 - name: Advertise the enrolled exit node after a configured boot
   hosts: leap
@@ -14,7 +13,11 @@
       set -- {{ tailscale_exit_tag | quote }} {{ tailscale_exit_interface | quote }}
       {{ lookup('file', control_checkout ~ '/ansible/roles/tailscale_exit/files/check.sh') }}
   tasks:
-    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+    - ansible.builtin.import_tasks: ../_shared/_check-selectors.yml
+    - name: Skip hosts without exit node configuration
+      ansible.builtin.meta: end_host
+      when: tailscale_exit_interface is not defined and tailscale_exit_tag is not defined
+
     - ansible.builtin.import_tasks: _identity.yml
 
     - name: Require an explicitly configured exit node

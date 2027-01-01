@@ -9,13 +9,12 @@
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
   vars:
     required_group: fleet
-    validate_limit: true
 
 - name: Create a host's restore key
-  hosts: fleet
+  hosts: zero
   gather_facts: false
   pre_tasks:
-    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+    - ansible.builtin.import_tasks: ../_shared/_check-selectors.yml
   become: false
 
   vars:
@@ -27,7 +26,7 @@
     - name: Require the installed Leap sender
       ansible.builtin.assert:
         that:
-          - inventory_hostname == 'zero'
+          - inventory_hostname == 'zero' and 'fleet' in group_names
           - "'leap' in group_names"
           - backup_side | default('') == 'sender'
         fail_msg: Only the backup sender needs a restore key. Nothing has been made.

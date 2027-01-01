@@ -10,14 +10,14 @@
   become: true
   tasks:
     - ansible.builtin.import_tasks: _storage-ready.yml
-      when: power_selection is succeeded and host_identity is succeeded and 'leap' in group_names and not ansible_check_mode
+      when: host_identity is succeeded and 'leap' in group_names and not ansible_check_mode
 
     - name: Reboot and wait for a new boot ID and a working connection
       ansible.builtin.reboot:
         reboot_timeout: 900
         boot_time_command: cat /proc/sys/kernel/random/boot_id
         test_command: hostname -s
-      when: power_selection is succeeded and host_identity is succeeded
+      when: host_identity is succeeded
 
     - name: Verify identity again through the restored connection
       ansible.builtin.import_tasks: _identity.yml
