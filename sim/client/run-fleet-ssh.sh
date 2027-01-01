@@ -70,13 +70,14 @@ for line in block.splitlines():
 # The tunnel and tailnet entries of one config, for one render: $1 the file, $2 the
 # ProxyCommand the -cf entries must carry, $3 a label.
 check_render() {
-	local cfg=$1 proxy=$2 label=$3 box addr
-	for box in zero one two three; do
+	local cfg=$1 proxy=$2 label=$3 box addr name
+	for box in zero one two three four; do
 		grep -qx "Host $box $box-cf" "$cfg" && pass "$label: $box and $box-cf share one Host line" || fail "$label: no 'Host $box $box-cf' line"
 		for name in "$box" "$box-cf"; do
 			[ "$(resolved "$cfg" "$name" hostname)" = "ssh-$box.gsrpi.uk" ] \
 				&& [ "$(resolved "$cfg" "$name" proxycommand)" = "$proxy" ] \
 				&& [ "$(resolved "$cfg" "$name" hostkeyalias)" = "$box" ] \
+				&& [ "$(resolved "$cfg" "$name" user)" = gavin ] \
 				&& pass "$label: $name resolves to the tunnel, HostKeyAlias $box" \
 				|| fail "$label: $name resolves to hostname '$(resolved "$cfg" "$name" hostname)', proxycommand '$(resolved "$cfg" "$name" proxycommand)', hostkeyalias '$(resolved "$cfg" "$name" hostkeyalias)'"
 		done
@@ -94,28 +95,17 @@ check_render() {
 			|| fail "$label: $box-ts resolves to hostname '$(resolved "$cfg" "$box-ts" hostname)', proxycommand '$(resolved "$cfg" "$box-ts" proxycommand)', hostkeyalias '$(resolved "$cfg" "$box-ts" hostkeyalias)'"
 		grep -qx "  HostName $addr" "$cfg" && pass "$label: $box-ts names the literal address" || fail "$label: no literal 'HostName $addr'"
 	done
-	for box in zero one two three; do
+	for box in zero one two three four; do
 		[[ " ${with[*]} " == *" $box "* ]] && continue
 		! grep -qE "^Host .*\b$box-ts\b" "$cfg" && [ "$(resolved "$cfg" "$box-ts" hostname)" = "$box-ts" ] \
 			&& pass "$label: $box, with no address, has no -ts entry" \
 			|| fail "$label: $box has a -ts entry with no address recorded"
 	done
-	# four has a tunnel but no Access application yet: it must use cloudflared directly,
-	# not the fleet token wrapper, and keeps the same account and host-key alias.
-	local name proxy4 ok
-	for name in four four-cf; do
-		proxy4=$(resolved "$cfg" "$name" proxycommand)
-		ok=false
-		case "$proxy4" in
-		*'/access-ssh '*) ok=false ;;
-		*' access ssh --hostname %h') ok=true ;;
-		esac
-		[ "$(resolved "$cfg" "$name" hostname)" = ssh-four.gsrpi.uk ] && [ "$ok" = true ] &&
-			[ "$(resolved "$cfg" "$name" hostkeyalias)" = four ] &&
-			[ "$(resolved "$cfg" "$name" user)" = gavin ] &&
-			pass "$label: $name uses ungated cloudflared directly, HostKeyAlias four, User gavin" ||
-			fail "$label: $name resolves to hostname '$(resolved "$cfg" "$name" hostname)', proxycommand '$proxy4', hostkeyalias '$(resolved "$cfg" "$name" hostkeyalias)', user '$(resolved "$cfg" "$name" user)'"
-	done
+	if [[ $label != posix ]]; then
+		grep -A1 -x 'Host four-s24' "$cfg" | grep -qx '  HostName ssh-four.gsrpi.uk' &&
+			grep -q '^Host four four-cf .*four-s24$' "$cfg" &&
+			pass "$label: four phone route and key alias present" || fail "$label: missing four phone route"
+	fi
 }
 
 echo "== a refused tailnet address writes nothing"
@@ -143,6 +133,27 @@ says 'without, having no address in tailnet_addresses' && pass "the play names t
 for entry in "${ts_boxes[@]}"; do
 	read -r box _ <<< "$entry"
 	says "$box-ts" || fail "the play's output does not name $box-ts"
+done
+
+echo "== a legacy block before the current one must not shadow fleet aliases"
+for cfg in "$posix" "$wcfg"; do
+	cat > "$sim_home/prefix" <<'EOF'
+Host private-alias
+  HostName manual.invalid
+# BEGIN infra-fleet (ansible/playbooks/client-home-ssh-config.yml)
+Host zero
+  HostName obsolete.invalid
+# END infra-fleet (ansible/playbooks/client-home-ssh-config.yml)
+EOF
+	cat "$sim_home/prefix" "$cfg" > "$sim_home/combined"
+	mv "$sim_home/combined" "$cfg"
+	[ "$(resolved "$cfg" zero hostname)" = obsolete.invalid ] || fail "legacy fixture did not shadow zero"
+done
+if play -e "windows_home=$win" -e "windows_cloudflared_wsl=$win_cfd"; then pass "legacy migration exits 0"; else fail "legacy migration failed"; fi
+for cfg in "$posix" "$wcfg"; do
+	[ "$(markers "$cfg")" = 1 ] && [ "$(resolved "$cfg" zero hostname)" = ssh-zero.gsrpi.uk ] &&
+		[ "$(resolved "$cfg" private-alias hostname)" = manual.invalid ] &&
+		pass "removed the legacy block and preserved the manual alias" || fail "legacy block migration"
 done
 
 echo "== a re-run changes nothing"

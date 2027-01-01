@@ -66,32 +66,12 @@ Host *-two
 Host *-three
   ProxyJump three
 
-# -- a host not gated yet -----------------------------------------------------
-# Its SSH hostname is public until fleet-ssh-access.yml creates an Access application.
-# Do not use the fleet token wrapper here: it would warn about a missing token and it has
-# no gate to satisfy. When the gate exists, move the box to fleet_boxes and add it to the
-# HostKeyAlias group below.
-{% for h in ungated_boxes | default([]) %}
-Host {{ h }} {{ h }}-cf
-  HostName ssh-{{ h }}.{{ dns_zone }}
-  ProxyCommand {{ cloudflared }} access ssh --hostname %h
-  HostKeyAlias {{ h }}
-{% if h in tailnet_addresses %}
-
-Host {{ h }}-ts
-  HostName {{ tailnet_addresses[h] }}
-  HostKeyAlias {{ h }}
-  ConnectTimeout 10
-{% endif %}
-{% endfor %}
-
 # -- the default path, the tunnel, and the tailnet -----------------------------
 # <host>-cf is ssh-<host>.<dns_zone>, the ssh rule in each box's tracked
 # cloudflared-config.yml, behind an Access application that admits per-client service
 # tokens (cloudflare/fleet-ssh-access.yml). So the ProxyCommand is a script that loads
-# this client's fleet token, when it has one, into the one cloudflared it runs. Without one
-# it warns and connects anyway: that works on a host not yet gated, and on a gated one the
-# warning names the fix.
+# this client's fleet token into the cloudflared process it runs. If the token is missing,
+# the wrapper warns and names the fix before attempting the connection.
 #
 # <host>-ts is the box's tailnet address, a literal (tailnet_addresses in
 # ansible/group_vars/all.yml), with no ProxyCommand. It works only while this client is on
@@ -142,6 +122,9 @@ Host two-s24
 Host three-s24
   HostName ssh-three.{{ dns_zone }}
 
+Host four-s24
+  HostName ssh-four.{{ dns_zone }}
+
 # The phone runs its own copy of the fleet script, so the phone's token is the one the
 # gate sees. The phone has to have run the client play first, or this has no script to run.
 Host *-s24
@@ -169,6 +152,9 @@ Host one one-cf{% if 'one' in tailnet_addresses %} one-ts{% endif %} one-local o
 
 Host three three-cf{% if 'three' in tailnet_addresses %} three-ts{% endif %} three-s24
   HostKeyAlias three
+
+Host four four-cf{% if 'four' in tailnet_addresses %} four-ts{% endif %} four-s24
+  HostKeyAlias four
 
 # ChaCha20 first: `two` is an ARM1176 with no AES acceleration, where software AES is both
 # slower AND exposed to cache-timing side channels. Ordered, not pinned, so this rescue
