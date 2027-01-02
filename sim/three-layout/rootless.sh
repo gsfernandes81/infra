@@ -55,20 +55,38 @@ manifest() (
 manifest "$snap" >expected
 manifest /media/immich/live | diff -u expected -
 
+# Keep the installed executable and loader labels in the service namespace.
+namei -l /var/tmp/image/usr/bin/tar /usr/bin/tar
+ls -ldZ /var/tmp/image{,/usr,/usr/bin,/usr/bin/tar} /usr/bin/tar
+runuser -u reader -- /var/tmp/image/usr/bin/tar --version || echo 'Copied tar failed outside unit'
+ldd /usr/bin/tar
+mapfile -t runtime < <(ldd /usr/bin/tar | awk '{for(i=1;i<=NF;i++) if ($i~/^\//) print $i}' | sort -u)
+runtime+=(/usr/bin/tar)
+root=/run/reader-root
+mkdir -m755 "$root" "$root"/{usr,input,etc,dev,proc,sys,run,tmp}
+mkdir -m700 /run/reader-output
+for path in "${runtime[@]}"; do
+    stat -Lc '%n %a %u:%g %C' "$path"
+    mkdir -p "$root${path%/*}"
+    touch "$root$path"
+done
+ln -s usr/bin "$root/bin"
+ls -ldZ "$root" "$root/usr/bin"
+
 # A fixed guest-side command gets only read/search authority in a minimal root.
 unit() {
     cat >"/run/systemd/system/$1.service" <<EOF
 [Service]
 Type=oneshot
 User=reader
-RootDirectory=/var/tmp/image
-BindReadOnlyPaths=$snap:/input
+RootDirectory=$root
+BindReadOnlyPaths=$snap:/input ${runtime[*]}
 NoNewPrivileges=yes
 PrivateNetwork=yes
 ProtectSystem=strict
 CapabilityBoundingSet=$2
 AmbientCapabilities=$2
-StandardOutput=truncate:/var/tmp/$1.tar
+StandardOutput=truncate:/run/reader-output/$1.tar
 StandardError=journal
 ExecStart=/usr/bin/tar --numeric-owner --acls --xattrs --xattrs-include=user.* -C /input -cf - .
 EOF
@@ -81,10 +99,15 @@ systemctl daemon-reload
     journalctl -b -u incomplete.service --no-pager | tee err
     systemctl start snapshot.service || {
         journalctl -b -u snapshot.service --no-pager
+        journalctl -b --no-pager -g 'avc:.*denied|AVC.*denied' | tail -30 || true
+        if test -f /var/log/audit/audit.log; then
+            grep 'avc:.*denied' /var/log/audit/audit.log | tail -30 || true
+        fi
         exit 1
     }
-    mkdir restored
-    tar "${opts[@]}" -C restored -xpf snapshot.tar
+    journalctl -b -u snapshot.service --no-pager
+    mkdir -m700 restored
+    tar "${opts[@]}" -C restored -xpf /run/reader-output/snapshot.tar
     manifest restored | diff -u expected -
     echo 'Restricted reader: mixed metadata and contents restored'
     grep 'foreign.*Permission denied' err
@@ -140,6 +163,17 @@ test "$(cat own/data)" = live/own
 test "$(stat -c %u public)" = 65534
 EOF
 wait "$reader_pid"
+out=/run/reader-output
+# Give the rootless process only the prebuilt archive on stdin.
+as_reader podman run -i --rm --network=none --cap-drop=all --read-only \
+    --security-opt=no-new-privileges localhost/probe /usr/bin/cat <"$out/snapshot.tar" >"$out/relay.tar"
+cmp "$out/snapshot.tar" "$out/relay.tar"
+sha256sum "$out/snapshot.tar" "$out/relay.tar"
+echo 'Rootless local stdin/stdout relay matched the host archive'
+mkdir -m700 relayed
+tar "${opts[@]}" -C relayed -xpf /run/reader-output/relay.tar
+manifest relayed | diff -u expected -
+echo 'Guest restore after rootless relay matched the source'
 manifest "$snap" | diff -u expected -
 manifest /media/immich/live | diff -u expected -
 test "$(getenforce)" = Enforcing
