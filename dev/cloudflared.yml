@@ -2,7 +2,8 @@ credentials-file: /etc/cloudflared/creds.json
 metrics: 127.0.0.1:20241
 ingress:
   - hostname: dev.gsrpi.uk
-    service: ssh://dev:2222
+    service: ssh://127.0.0.1:2222
   - hostname: or3-dev.gsrpi.uk
-    service: ssh://dev:2223
+    service: ssh://127.0.0.1:2223
+  # cloudflare/opencode-access.yml inserts the JWT-validated route before the fallback.
   - service: http_status:404

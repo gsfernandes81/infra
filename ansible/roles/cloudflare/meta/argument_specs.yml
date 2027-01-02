@@ -26,7 +26,7 @@ argument_specs:
       acc_domain: {type: str, required: true}
       acc_existing: {type: dict, required: true}
       acc_session: {type: str, required: true}
-      acc_decision: {type: str, choices: [allow, bypass], required: true}
+      acc_decision: {type: str, choices: [allow, bypass, non_identity], required: true}
       acc_policy_name: {type: str, required: true}
       acc_include: {type: list, elements: dict, required: true}
       acc_emails: {type: list, elements: str}
