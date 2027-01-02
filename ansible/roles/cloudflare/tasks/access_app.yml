@@ -253,7 +253,24 @@
   delegate_to: localhost
   when: acc_app_id | length > 0
 
-- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: compare the {{ acc_decision }} policy"
+- name: Check the existing policies before adding browser access to Service Auth
+  ansible.builtin.assert:
+    that:
+      - acc_decision == 'non_identity'
+      - acc_browser_name | length > 0
+      - acc_browser_rules | length > 0
+      - acc_browser_rules | selectattr('email.email', 'defined') | list | length == acc_browser_rules | length
+      - not acc_app_id or acc_pol_q.json.success
+      - decisions | difference(['non_identity', 'allow']) | length == 0
+      - decisions | unique | length == decisions | length
+      - policies | selectattr('reusable', 'defined') | selectattr('reusable') | list | length == 0
+    fail_msg: Expected at most one application-specific Service Auth and one browser Allow policy.
+  vars:
+    policies: "{{ acc_pol_q.json.result | default([]) }}"
+    decisions: "{{ policies | map(attribute='decision') | list }}"
+  when: acc_browser_rules is defined
+
+- name: "Access: compare the {{ acc_decision }} policy"
   # Verbose output exposes set_fact results. Keep include addresses private and report only
   # field names.
   ansible.builtin.set_fact:
@@ -264,10 +281,10 @@
       {%- if not p -%}
         {%- set _ = out.append('(none)') -%}
       {%- else -%}
-        {%- if p.name | default(none) != acc_policy_name -%}{%- set _ = out.append('name') -%}{%- endif -%}
-        {%- if p.decision | default(none) != acc_decision -%}{%- set _ = out.append('decision') -%}{%- endif -%}
+        {%- if p.name | default(none) != expected_name -%}{%- set _ = out.append('name') -%}{%- endif -%}
+        {%- if p.decision | default(none) != expected_decision -%}{%- set _ = out.append('decision') -%}{%- endif -%}
         {%- if (p.include | default([]) or []) | map('to_json', sort_keys=True) | unique | sort | list
-               != acc_include | map('to_json', sort_keys=True) | unique | sort | list -%}
+               != expected_include | map('to_json', sort_keys=True) | unique | sort | list -%}
           {%- set _ = out.append('include') -%}
         {%- endif -%}
         {%- for f in ['exclude', 'require'] -%}
@@ -276,6 +293,9 @@
       {%- endif -%}
       {{ out }}
   vars:
+    expected_name: "{{ acc_policy_name }}"
+    expected_decision: "{{ acc_decision }}"
+    expected_include: "{{ acc_include }}"
     acc_pol: >-
       {{ acc_pol_q.json.result | default([])
          | selectattr('decision', 'eq', acc_decision) | list | first | default({}) }}
@@ -333,7 +353,39 @@
     quiet: true
   when: acc_pol_w is not skipped
 
-- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: read the policies back"
+- name: Add or repair browser login alongside Service Auth
+  ansible.builtin.uri:
+    url: >-
+      {{ cf_api }}/accounts/{{ cf_account_id }}/access/apps/{{ acc_app_id }}/policies{{
+         ('/' ~ acc_pol.id) if acc_pol else '' }}
+    method: "{{ 'PUT' if acc_pol else 'POST' }}"
+    status_code: [200, 201]
+    headers: { Authorization: "Bearer {{ cf_token }}" }
+    body_format: json
+    body:
+      name: "{{ expected_name }}"
+      decision: "{{ expected_decision }}"
+      precedence: "{{ acc_pol.precedence | default(2) }}"
+      include: "{{ expected_include }}"
+      exclude: []
+      require: []
+  vars:
+    expected_name: "{{ acc_browser_name }}"
+    expected_decision: allow
+    expected_include: "{{ acc_browser_rules }}"
+    acc_pol: "{{ acc_pol_q.json.result | default([]) | selectattr('decision', 'eq', 'allow') | first | default({}) }}"
+    browser_diff: *acc_pol_compare
+  register: browser_write
+  delegate_to: localhost
+  no_log: true
+  changed_when: true
+  failed_when: browser_write.status not in [200, 201] or not browser_write.json.success
+  when:
+    - acc_browser_rules is defined
+    - not ansible_check_mode
+    - browser_diff | length > 0
+
+- name: "Access: read the policies back"
   ansible.builtin.uri:
     url: "{{ cf_api }}/accounts/{{ cf_account_id }}/access/apps/{{ acc_app_id }}/policies"
     headers: { Authorization: "Bearer {{ cf_token }}" }
@@ -358,12 +410,25 @@
   delegate_to: localhost
   when: not ansible_check_mode
 
-- name: "{{ 'Access login' if acc_decision == 'allow' else 'No-login path' }}: check {{ acc_decision }} is the only policy"
+- name: Verify the exact browser allowlist alongside Service Auth
+  ansible.builtin.assert:
+    that:
+      - browser_diff | length == 0
+    fail_msg: Browser Allow policy missing or different from the private allowlist.
+  vars:
+    expected_name: "{{ acc_browser_name }}"
+    expected_decision: allow
+    expected_include: "{{ acc_browser_rules }}"
+    acc_pol: "{{ acc_pol_r.json.result | selectattr('decision', 'eq', 'allow') | first | default({}) }}"
+    browser_diff: *acc_pol_compare
+  when: acc_browser_rules is defined and not ansible_check_mode
+
+- name: "Access: verify the {{ acc_decision }} policy and policy count"
   ansible.builtin.assert:
     that:
       - acc_pol_r.json.success | default(false)
-      - acc_pols | length == 1
-      - acc_pols[0].decision == acc_decision
+      - acc_pols | length == (2 if acc_browser_rules is defined else 1)
+      - acc_pol.decision | default('') == acc_decision
       - acc_emails is not defined or (acc_pols[0].include | map(attribute='email.email') | sort) == (acc_emails | sort)
       - acc_pol_after | length == 0
     fail_msg: >-
@@ -376,6 +441,9 @@
     success_msg: "{{ acc_domain }}: one {{ acc_decision }} policy"
   vars:
     acc_pols: "{{ acc_pol_r.json.result | default([]) }}"
-    acc_pol: "{{ acc_pols | first | default({}) }}"
+    expected_name: "{{ acc_policy_name }}"
+    expected_decision: "{{ acc_decision }}"
+    expected_include: "{{ acc_include }}"
+    acc_pol: "{{ acc_pols | selectattr('decision', 'eq', acc_decision) | first | default({}) }}"
     acc_pol_after: *acc_pol_compare
   when: not ansible_check_mode

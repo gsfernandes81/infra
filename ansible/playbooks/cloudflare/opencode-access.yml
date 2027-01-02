@@ -37,6 +37,21 @@
         name: cloudflare
         tasks_from: api_token
 
+    - name: Validate the private browser allowlist before changing Cloudflare
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: access_emails
+
+    - name: Build browser login rules
+      ansible.builtin.set_fact:
+        browser_rules: >-
+          {%- set rules = [] -%}
+          {%- for address in cf_access_emails | unique -%}
+            {%- set _ = rules.append({'email': {'email': address}}) -%}
+          {%- endfor -%}
+          {{ rules }}
+      no_log: true
+
     - name: Identify the zone
       ansible.builtin.uri:
         url: "{{ cf_api }}/zones?name={{ dns_zone }}"
@@ -208,7 +223,7 @@
       no_log: true
       when: not ansible_check_mode
 
-    - name: Reconcile and verify the sole Service Auth policy
+    - name: Reconcile and verify Service Auth and browser login
       ansible.builtin.import_role:
         name: cloudflare
         tasks_from: access_app
@@ -220,6 +235,8 @@
         acc_decision: non_identity
         acc_policy_name: "{{ token_name }}"
         acc_include: [{service_token: {token_id: "{{ remote_id }}"}}]
+        acc_browser_rules: "{{ browser_rules }}"
+        acc_browser_name: opencode-browser
         acc_if_refused: No new DNS record was published.
 
     - name: Bind the connector to this application's audience

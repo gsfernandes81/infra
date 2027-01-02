@@ -165,6 +165,8 @@ class Handler(BaseHTTPRequestHandler):
             # address taken out of every include.
             for app in STATE["apps"].values():
                 app.update(change.get("edit_apps", {}))
+                if change.get("drop_browser"):
+                    app["policies"] = [p for p in app["policies"] if p["name"] != "opencode-browser"]
                 if change.get("edit_app", {}).get("domain") == app.get("domain"):
                     app.update(change["edit_app"]["set"])
                 for pol in app["policies"]:
