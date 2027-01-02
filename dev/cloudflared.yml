@@ -6,4 +6,13 @@ ingress:
   - hostname: or3-dev.gsrpi.uk
     service: ssh://127.0.0.1:2223
   # cloudflare/opencode-access.yml inserts the JWT-validated route before the fallback.
+  # BEGIN OpenCode Access
+  - hostname: opencode.gsrpi.uk
+    service: http://127.0.0.1:4096
+    originRequest:
+      access:
+        required: true
+        teamName: "gszt"
+        audTag: ["eebc4eed95cfaf79e856e6ba9c2c17640b4e75cc065257d56ce827176389ac7f"]
+  # END OpenCode Access
   - service: http_status:404
