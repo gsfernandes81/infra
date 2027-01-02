@@ -48,30 +48,46 @@ opts=(--numeric-owner --acls --xattrs '--xattrs-include=user.*')
 manifest() (
     cd "$1"
     stat -c '%n %a %u:%g' . ./* ./*/data
-    getfacl -Rn .
-    getfattr -Rd -m '^user\.' .
+    getfacl -n . ./* ./*/data
+    getfattr -d -m '^user\.' . ./* ./*/data
     sha256sum public ./*/data
 )
 manifest "$snap" >expected
 manifest /media/immich/live | diff -u expected -
 
 # A fixed guest-side command gets only read/search authority in a minimal root.
-reader() {
-    systemd-run --quiet --wait --pipe --service-type=exec -p User=reader \
-        -p RootDirectory=/var/tmp/image -p "BindReadOnlyPaths=$snap:/input" \
-        -p NoNewPrivileges=yes -p PrivateNetwork=yes -p ProtectSystem=strict \
-        -p "CapabilityBoundingSet=$1" -p "AmbientCapabilities=$1" \
-        /usr/bin/tar "${opts[@]}" -C /input -cf - .
+unit() {
+    cat >"/run/systemd/system/$1.service" <<EOF
+[Service]
+Type=oneshot
+User=reader
+RootDirectory=/var/tmp/image
+BindReadOnlyPaths=$snap:/input
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+CapabilityBoundingSet=$2
+AmbientCapabilities=$2
+StandardOutput=truncate:/var/tmp/$1.tar
+StandardError=journal
+ExecStart=/usr/bin/tar --numeric-owner --acls --xattrs --xattrs-include=user.* -C /input -cf - .
+EOF
 }
+unit incomplete ''
+unit snapshot CAP_DAC_READ_SEARCH
+systemctl daemon-reload
 (
-    if reader '' >incomplete.tar 2>err; then exit 1; fi
-    cat err
-    grep 'foreign.*Permission denied' err
-    reader CAP_DAC_READ_SEARCH >snapshot.tar
+    if systemctl start incomplete.service; then exit 1; fi
+    journalctl -b -u incomplete.service --no-pager | tee err
+    systemctl start snapshot.service || {
+        journalctl -b -u snapshot.service --no-pager
+        exit 1
+    }
     mkdir restored
     tar "${opts[@]}" -C restored -xpf snapshot.tar
     manifest restored | diff -u expected -
     echo 'Restricted reader: mixed metadata and contents restored'
+    grep 'foreign.*Permission denied' err
 ) </dev/null &
 reader_pid=$!
 
@@ -94,7 +110,7 @@ probe() {
 probe <<'EOF'
 export PATH=/usr/bin
 cat /proc/self/uid_map /proc/self/gid_map
-label=$(cat /proc/self/attr/current)
+IFS= read -r -d '' label </proc/self/attr/current || test -n "$label"
 echo "$label"
 [[ $label == *:container_t:* ]]
 while read -r _ _ _ _ path flags _; do
