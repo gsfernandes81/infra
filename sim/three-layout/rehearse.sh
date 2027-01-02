@@ -9,9 +9,10 @@ check_restore() {
 check_restore /media/backup/immich 1 original
 ./guest.sh split
 ./guest.sh labels
-check_restore /media/immich-backup 1 candidate
+check_restore /media/immich-backup 1 policy
 ./guest.sh next
-check_restore /media/immich-backup 2 candidate
+./guest.sh acl-control
+check_restore /media/immich-backup 2 policy
 ./guest.sh labelled
 check_restore /media/immich-backup 3 candidate
 bash guest-units.sh

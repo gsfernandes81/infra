@@ -121,9 +121,7 @@ reverse() {
 
 pull() {
     local dest=$1 n=$2
-    runuser -u backup -- rsync -aHAX --numeric-ids --fake-super --munge-links \
-        --delete --inplace --exclude=/.snapshots --filter='P /.snapshots' \
-        -e "$PWD/send" "fixture::snapshots/$n/snapshot/" "$dest/current/"
+    transfer "$dest/current" "$n" --inplace
     echo "$n 2027-01-02T00:00:00" >"$dest/state/pulled"
     chown backup:backup "$dest/state/pulled"
     snapper --no-dbus -c received-immich create --description "pulled $n" --print-number
@@ -131,35 +129,80 @@ pull() {
     snapper --no-dbus -c received-immich list
 }
 
+transfer() {
+    local dest=$1 n=$2
+    shift 2
+    runuser -u backup -- rsync -aHAX --numeric-ids --fake-super --munge-links \
+        --delete "$@" --exclude=/.snapshots --filter='P /.snapshots' \
+        -e "$PWD/send" "fixture::snapshots/$n/snapshot/" "$dest/"
+}
+
+acl_control() {
+    local dir
+    for variant in inplace replace; do
+        dir=$new/$variant
+        install -d -o backup -g backup "$dir"
+        transfer "$dir" 1
+        getfattr -n user.rsync.%aacl "$dir/marker"
+        if [[ $variant == inplace ]]; then
+            transfer "$dir" 2 --inplace
+        else
+            transfer "$dir" 2
+        fi
+        cmp "$src/.snapshots/2/snapshot/marker" "$dir/marker"
+        getfattr -d -m '^(security\.selinux|user\.)' "$dir/marker"
+    done
+}
+
 restore_sample() {
     local dest=$1 n=$2 mode=$3 scratch sample original rc=0
+    local -a opts=()
     scratch=$(mktemp -d /root/sample.XXXXXXXX)
     sample=$dest/current/.snapshots/$n/snapshot/marker
     original=$src/.snapshots/$n/snapshot/marker
     stat -c '%n %C' "$original" "$sample"
     getfattr --absolute-names -d -m '^(security\.selinux|user\.)' "$original" "$sample"
     sed "s|^path = .*|path = $dest|" rsyncd-restore.conf >/etc/rsyncd-restore.conf
-    if [[ $mode == candidate ]]; then
+    if [[ $mode == candidate || $mode == policy ]]; then
         echo 'filter = -x security.selinux' >>/etc/rsyncd-restore.conf
     fi
-    rsync -aHAX --numeric-ids -e "$PWD/restore" \
-        "fixture::immich/current/.snapshots/$n/snapshot/marker" "$scratch/sample" || rc=$?
+    if [[ $mode == policy ]]; then
+        # Only for a known, uniformly labelled synthetic source with no saved label.
+        getfattr -d -m '^user\.rsync\.security\.selinux$' "$sample" >"$scratch/attrs"
+        test ! -s "$scratch/attrs"
+        opts=(--filter='-x security.selinux' --filter='-x system.*')
+    fi
+    rsync -aHAX --numeric-ids "${opts[@]}" -e "$PWD/restore" \
+        "fixture::immich/current/.snapshots/$n/snapshot/marker" "$scratch/sample" 2>"$scratch/log" || rc=$?
+    cat "$scratch/log"
     printf 'restore %s snapshot %s: rc=%s\n' "$mode" "$n" "$rc"
+    if [[ $mode == original ]]; then
+        test "$rc" = 23
+        grep -q 'fremovexattr.*security.selinux.*Permission denied' "$scratch/log"
+        return
+    fi
+    test "$rc" = 0
+    if [[ $mode == policy ]]; then
+        printf '%s/sample %s\n' "$scratch" "$context" >"$scratch/contexts"
+        setfiles -F "$scratch/contexts" "$scratch/sample"
+    fi
     stat -c '%n %C' "$scratch/sample"
     cmp "$original" "$scratch/sample"
     diff <(stat -c '%u:%g %a %s %y' "$original") <(stat -c '%u:%g %a %s %y' "$scratch/sample")
     diff <(getfacl -cn "$original") <(getfacl -cn "$scratch/sample")
     test "$(getfattr --only-values -n user.fixture "$scratch/sample")" = preserved
-    test "$rc" = 0
     test "$(stat -c %C "$original")" = "$(stat -c %C "$scratch/sample")"
-    test "$(getfattr --only-values -n user.rsync.security.selinux "$sample" | tr -d '\0')" = \
-        "$(stat -c %C "$original")"
+    if [[ $mode == candidate ]]; then
+        test "$(getfattr --only-values -n user.rsync.security.selinux "$sample" | tr -d '\0')" = \
+            "$(stat -c %C "$original")"
+    fi
 }
 
 case "$1" in
     init) init ;;
     split) split ;;
     labels) labels ;;
+    acl-control) acl_control ;;
     reverse) reverse ;;
     next)
         cp -a "$src/.snapshots/1" "$src/.snapshots/2"
