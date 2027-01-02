@@ -1,19 +1,9 @@
 ---
-# Without inventory, localhost still runs. With a single-host limit, validate
-# on the selected inventory host so an ineligible host cannot silently skip.
 - name: Check the inventory is loaded
-  hosts: "{{ 'all' if validate_limit | default(false) and ansible_limit is defined else 'localhost' }}"
+  hosts: localhost
   gather_facts: false
   any_errors_fatal: true
   tasks:
-    - name: Check the selected host belongs to the required group
-      tags: [always]
-      ansible.builtin.assert:
-        that: inventory_hostname in groups[required_group] | default([])
-        fail_msg: "Use --limit with a host in {{ required_group }}."
-        quiet: true
-      when: validate_limit | default(false) and ansible_limit is defined
-
     - name: Check the inventory has the `{{ required_group }}` group
       # `always`, because a guard that `--tags ssh` skips is no guard: the client plays
       # are split by tag, and this is the one task that must run whichever half is asked for.

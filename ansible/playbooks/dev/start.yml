@@ -5,14 +5,13 @@
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
   vars:
     required_group: containerized
-    validate_limit: true
 
 - name: Start the dev workspace
   hosts: containerized
   gather_facts: false
   become: false
   pre_tasks:
-    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+    - ansible.builtin.import_tasks: ../_shared/_check-selectors.yml
 
   vars:
     dev_dir: "{{ compose_root | default('/opt/infra') }}/dev"
@@ -23,9 +22,9 @@
       docker ps --all --no-trunc --filter label=com.docker.compose.project=dev --format '{{ "{{.ID}} {{.State}}" }}'
 
   tasks:
-    - name: Require the selected host to own the dev deployment
-      ansible.builtin.assert:
-        that: "'dev' in compose_deployments | default([])"
+    - name: Skip hosts without the dev deployment
+      ansible.builtin.meta: end_host
+      when: "'dev' not in compose_deployments | default([])"
 
     - name: Read whether {{ inventory_hostname }} has dev/Makefile
       ansible.builtin.stat:

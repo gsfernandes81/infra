@@ -257,6 +257,14 @@ class Safety(unittest.TestCase):
         self.assertFalse((self.control / ".git/FETCH_HEAD").exists())
         self.assertEqual(git(self.control, "branch", "-r"), "")
 
+    def test_setup_only_configures_leap(self):
+        with self.inventory.open('a') as inventory:
+            inventory.write('[leap]\nalpha\n')
+        out = self.play('--list-hosts', name='hosts/setup-leap.yml')
+        self.assertIn('Configure an installed host', out)
+        self.assertIn('alpha', out)
+        self.assertNotIn('beta', out)
+
     def test_limited_targets(self):
         with self.inventory.open("a") as inventory:
             inventory.write("[containerized:children]\nfleet\n[leap:children]\nfleet\n[other]\ngamma ansible_connection=local\n")
@@ -266,17 +274,13 @@ class Safety(unittest.TestCase):
             return self.play("--tags", "always", *selection, *args, name=f"{play}.yml",
                              failure=failure)
 
-        for play in ("hosts/setup-leap", "hosts/update-leap", "cloudflare/host-tunnel", "storage/create-restore-key",
-                     "cloudflare/host-credential", "storage/store-backup-ntfy-url", "dev/start", "containers/prune-images"):
-            with self.subTest(play=play):
-                guard(play, "leap", "Use --limit")
-        guard("hosts/update-leap", "gamma", "Use --limit")
-        guard("hosts/update-leap", None, "Use --limit")
-        guard("hosts/update-leap", "alpha", "Use --limit", "-e", "target=beta")
-        guard("hosts/update-leap", "a*", "Use --limit")
-        guard("runners/server", "alpha", "Expected one permitted inventory hostname", "-e", "target=alpha")
-        self.assertIn("Require exactly one named", guard("hosts/update-leap", "alpha"))
-        guard("hosts/setup-leap", "gamma", "Use --limit")
+        for limit in (None, 'leap', 'alph*', 'alpha,beta'):
+            with self.subTest(limit=limit):
+                out = guard('hosts/update-leap', limit)
+                self.assertIn('ok: [alpha]', out)
+                self.assertEqual('ok: [beta]' in out, limit != 'alph*')
+        guard('hosts/update-leap', 'alpha', 'Omit target', '-e', 'target=beta')
+        guard('runners/server', 'alpha', 'Expected one permitted inventory hostname', '-e', 'target=alpha')
 
 
 if __name__ == "__main__":

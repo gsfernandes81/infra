@@ -210,9 +210,15 @@ esac
                   failure='Start the selected services in books', expected_write='failed books\n')
 
     def test_selection(self):
-        self.play("stop", "--limit", "containerized", failure="Use --limit")
-        self.play("stop", "--limit", "one", deployment="books", failure="Use --limit")
-        self.play("stop", failure="Say which")
+        for args in ((), ('--limit', 'containerized')):
+            out = self.play('stop', '--check', *args)
+            self.assertIn('ok: [one]', out)
+            self.assertIn('ok: [zero]', out)
+            self.assertIn('books', out)
+            self.assertIn('immich', out)
+        self.play('stop', '--limit', 'o*', deployment='books')
+        self.play('start', '--limit', 'zero', deployment='books')
+        self.assertEqual(self.log.read_text(), '')
         self.play("stop", deployment="books", start=True, failure="containers/start")
         self.play("start", deployment="absent", failure="No unique")
         self.play("stop", deployment="books", services="web,typo", failure="Unknown or missing")

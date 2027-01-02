@@ -3,15 +3,14 @@
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
   vars:
     required_group: fleet
-    validate_limit: true
 
 - name: Configure an installed host from the controller
-  hosts: fleet
+  hosts: "{{ configure_hosts | default('fleet') }}"
   gather_facts: false
   any_errors_fatal: true
   become: true
   pre_tasks:
-    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+    - ansible.builtin.import_tasks: ../_shared/_check-selectors.yml
 
     - ansible.builtin.import_tasks: _identity.yml
       tags: [always]

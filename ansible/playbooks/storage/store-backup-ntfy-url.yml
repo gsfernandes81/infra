@@ -3,25 +3,24 @@
   ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
   vars:
     required_group: fleet
-    validate_limit: true
 
 - name: Deliver the backup notification URL from Vault
-  hosts: fleet
+  hosts: zero
   gather_facts: false
   vars:
     vault_name: notifications/backup-ntfy-url.vault
     topic: "{{ lookup('file', _credential.src, rstrip=false) }}"
   tasks:
-    - ansible.builtin.import_tasks: ../_shared/_require-limit.yml
+    - ansible.builtin.import_tasks: ../_shared/_check-selectors.yml
 
     - name: Require zero and the mapped notification credential
       ansible.builtin.assert:
         that:
-          - inventory_hostname == 'zero'
+          - inventory_hostname == 'zero' and 'fleet' in group_names
           - vault_name == 'notifications/backup-ntfy-url.vault'
           - ntfy_url is not defined
           - ntfy_test | default(false) is boolean
-        fail_msg: Use --limit zero, the designated Vault file and optionally boolean ntfy_test. Never pass a URL.
+        fail_msg: Use the designated Vault file and optionally boolean ntfy_test. Never pass a URL.
         quiet: true
 
     - name: Deliver the reviewed topic without exposing its contents

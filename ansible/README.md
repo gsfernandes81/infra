@@ -7,8 +7,8 @@ and roles. The development container cannot reach the fleet.
 Moving an existing installation? Follow the [migration and recovery runbook](../docs/migration.md)
 before the first apply.
 
-**Choosing a target:** `--limit` narrows a fleet play. Where a single host is required,
-use its literal inventory name, e.g. `--limit one`. `-e deployment=torrents`
+**Choosing a target:** Host plays default to their entire target group. Narrow with
+Ansible patterns such as `--limit one`, `--limit leap` or `--limit 'fleet:!zero'`. `-e deployment=torrents`
 follows the repository's placement for that deployment. Use only the selectors
 listed for the play: Ansible accepts extra variables even when a play ignores
 them. Check the host names and selected resources in the preview.
@@ -54,8 +54,8 @@ Docker and overdue backup jobs. During migration follow the
 | Reconcile a tunnel and deploy with installed credentials | [Bring up](playbooks/containers/bring-up.yml) | Provisions the tunnel before deploying. DNS and Access changes can persist if deployment fails. |
 
 Use `-e deployment=<name>` for one deployment. Its [placement](host_vars/)
-selects the host. **Omit `--limit` when naming a deployment**: discovery runs on
-localhost. To start or stop every deployment on one host, use `--limit` alone.
+selects the host. For deploy, bring-up and deployment tunnel provisioning,
+**omit `--limit`**: discovery runs on localhost and delegates to the owner.
 A limit that excludes localhost can skip the whole operation with a successful
 exit. An empty recap does not verify anything.
 
@@ -78,7 +78,9 @@ even for previews; they do not verify the plan.
 
 - For one deployment, optionally add `-e services=a,b` using Compose service
   names. Check them in the deployment's `compose.yaml`. Start Immich as a unit.
-- **All deployments on one host:** replace `-e deployment=…` with `--limit one`.
+- **Without selectors, start and stop cover all assigned deployments.**
+  `--limit one` narrows to one host. With both selectors, the deployment runs
+  only if its owner matches the limit. Hosts with no matching deployments skip.
   This can interrupt the dev workspace. Check for active sessions first.
 - Both use the installed `/opt/infra/<name>/` files. Start verifies
   required mounts for Immich, Syncthing, Samba and torrents, and skips completed
@@ -155,23 +157,22 @@ variables, logs and shared transcripts.
 | Play | Selection and effects |
 | --- | --- |
 | [Generate inventory](playbooks/hosts/inventory.yml) | `-K`. Requires `community.general` from [requirements.yml](requirements.yml) on the controller. A full run commits changed reports locally. Add `-e push=true` to push to `origin/main`. `-e commit=false` writes only. A limited or incomplete run can overwrite the local report with a partial one. |
-| [Configure an installed host](playbooks/hosts/configure.yml) | Requires one literal `--limit` and privilege escalation. Applies controller files, [fstab & crypttab](#fstab--crypttab) on Leap, backup policy, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
-| [Reboot](playbooks/hosts/reboot.yml) | Explicit hostnames only. Waits for a changed Linux boot ID and checks the host identity again over SSH. |
-| [Shutdown](playbooks/hosts/shutdown.yml) | Explicit hostnames only. Requests immediate shutdown. Verify power state independently. |
+| [Configure an installed host](playbooks/hosts/configure.yml) | Defaults to the full fleet. Requires privilege escalation. Applies controller files, [fstab & crypttab](#fstab--crypttab) on Leap, backup policy, the operator shell, deployment groups, boot policy and permanent firewall settings. Excludes credentials, packages and deployments. Preview with `--check`; add `--diff` selectively. |
+| [Reboot](playbooks/hosts/reboot.yml) | **Defaults to the full fleet.** Waits for a changed Linux boot ID and checks the host identity again over SSH. |
+| [Shutdown](playbooks/hosts/shutdown.yml) | **Defaults to the full fleet.** Requests immediate shutdown. Verify power state independently. |
 | [Set up Leap](playbooks/hosts/setup-leap.yml) | `--limit one -K`. Installed hosts only. Checks committed controller inputs, reconciles packages, locks and pins, and runs configure. **Reboots automatically** when a snapshot requires it. |
 | [Activate an exit node](playbooks/hosts/activate-exit-node.yml) | `--limit four -K`. After a [configured boot and owner enrollment](../hosts/four/leap/README.md), validate the firewall and identity, then advertise internet routes. Supports `--check`. |
 | [Update Leap](playbooks/hosts/update-leap.yml) | `--limit one -K`. Updates packages and pinned tools and **reboots automatically**. Expect downtime and interrupted sessions. |
 | [Prune Docker images](playbooks/containers/prune-images.yml) | `--limit one -K`. Deletes unused images and stale build cache. Leaves containers and volumes. `build_cache_days` defaults to 7; zero prunes all build cache. |
 
 Before maintenance that can affect SSH, tunnels or boot, verify an independent
-way in and a recovery procedure. For plays taking a literal host name, use the
-specified selector alone. Keep `--limit` off controller-only API operations.
+way in and a recovery procedure. Keep `--limit` off controller-only API operations.
 
 ### Power operations
 
-On the phone or laptop, in `infra/ansible/`, use `--limit one` or a literal
-list such as `--limit one,two`, with `-K`. Both plays check the selection,
-hostnames and platforms before the first request. `--check` previews the
+On the phone or laptop, in `infra/ansible/`, use `-K` with `--limit one,two` for
+two hosts or omit `--limit` for the entire fleet. Both plays check all selected
+hostnames, platforms and Leap storage markers before the first request. `--check` previews the
 operation without testing a power transition. **Apply has no confirmation.**
 Requests run one host at a time in inventory order and stop on reported
 failure. Use separate invocations when you need to verify a host before
