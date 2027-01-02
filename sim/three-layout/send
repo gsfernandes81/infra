@@ -1,0 +1,3 @@
+#!/bin/sh
+# The synthetic source is readable by the unprivileged pull user.
+exec rsync --server --daemon --config=/etc/rsyncd-backup.conf .
