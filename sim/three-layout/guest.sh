@@ -121,7 +121,11 @@ reverse() {
 
 pull() {
     local dest=$1 n=$2
-    transfer "$dest/current" "$n" --inplace
+    if [[ $dest == "$old/immich" ]]; then
+        transfer "$dest/current" "$n" --inplace
+    else
+        transfer "$dest/current" "$n"
+    fi
     echo "$n 2027-01-02T00:00:00" >"$dest/state/pulled"
     chown backup:backup "$dest/state/pulled"
     snapper --no-dbus -c received-immich create --description "pulled $n" --print-number
@@ -138,12 +142,13 @@ transfer() {
 }
 
 acl_control() {
-    local dir
+    local dir saved
     for variant in inplace replace; do
         dir=$new/$variant
         install -d -o backup -g backup "$dir"
         transfer "$dir" 1
-        getfattr -n user.rsync.%aacl "$dir/marker"
+        saved=$(getfattr --only-values -n user.rsync.%aacl "$dir/marker" | base64)
+        test -n "$saved"
         if [[ $variant == inplace ]]; then
             transfer "$dir" 2 --inplace
         else
@@ -151,6 +156,14 @@ acl_control() {
         fi
         cmp "$src/.snapshots/2/snapshot/marker" "$dir/marker"
         getfattr -d -m '^(security\.selinux|user\.)' "$dir/marker"
+        if [[ $variant == inplace ]]; then
+            getfattr -d -m '^user\.rsync\.%aacl$' "$dir/marker" >inplace.attrs
+            test ! -s inplace.attrs
+            echo 'Negative control: --inplace lost the saved ACL'
+        else
+            test "$(getfattr --only-values -n user.rsync.%aacl "$dir/marker" | base64)" = "$saved"
+            echo 'Replacement retained the saved ACL'
+        fi
     done
 }
 
@@ -196,6 +209,7 @@ restore_sample() {
         test "$(getfattr --only-values -n user.rsync.security.selinux "$sample" | tr -d '\0')" = \
             "$(stat -c %C "$original")"
     fi
+    echo "Verified sample bytes, ownership, mode, mtime, ACL, user xattr and SELinux label"
 }
 
 case "$1" in
@@ -216,6 +230,10 @@ case "$1" in
         chcon -R "$context" "$src/.snapshots/3/snapshot"
         getfattr -n security.selinux "$src/.snapshots/3/snapshot/marker"
         pull "$new" 3 ;;
+    repeat)
+        cp -a "$src/.snapshots/3" "$src/.snapshots/4"
+        echo 'fourth version, same ACL and source context' >"$src/.snapshots/4/snapshot/marker"
+        pull "$new" 4 ;;
     pull) pull "$2" "$3" ;;
     restore) restore_sample "$2" "$3" "$4" ;;
     *) exit 2 ;;

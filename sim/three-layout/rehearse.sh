@@ -15,6 +15,12 @@ check_restore /media/immich-backup 1 policy
 check_restore /media/immich-backup 2 policy
 ./guest.sh labelled
 check_restore /media/immich-backup 3 candidate
+./guest.sh repeat
+check_restore /media/immich-backup 4 candidate
 bash guest-units.sh
 ./guest.sh reverse
+check_restore /media/backup/immich 4 candidate
+test "$(getenforce)" = Enforcing
+test "$(btrfs property get /media/backup/immich/current/.snapshots/1/snapshot ro)" = ro=true
+echo 'Rollback preserved the first read-only snapshot and latest recovery point'
 test "$failed" = 0

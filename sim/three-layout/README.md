@@ -17,6 +17,24 @@ repository's storage planner, modelled mount units, private file-context
 lookups and both rsync modules over a local shell. No block devices, SSH
 connections, system policy edits or running services are needed.
 
+## KVM rehearsal
+
+The draft PR workflow uses `run-leap.sh` on an isolated Ubuntu runner with
+KVM, QEMU, e2fsprogs, curl and OpenSSH. It boots the checksum-verified Leap
+image on a disposable overlay. Combustion installs packages through QEMU
+user networking. SSH uses a pinned throwaway host key on loopback. All guest
+scripts are for this VM only. They format two empty synthetic virtio disks.
+
+The guest checks an expected exit 23 from removing `security.selinux` when
+the source has only a mount label. For the known uniform fixture it instead
+tests an explicit destination policy after transfer. For stored source labels
+it tests the daemon filter alone. The repeat-pull control expects Leap rsync
+3.4.1 to lose a saved named ACL with `--inplace`; replacement writes must
+retain it. Revisit the negative controls if package behaviour changes.
+Replacement can increase temporary space and snapshot usage for large files.
+The rehearsal does not measure that cost or exercise a real application,
+encrypted boot, physical hardware or the production SSH route.
+
 ## Proposed paths on the same encrypted filesystem
 
 | Top-level path | Mount | Consumer |
