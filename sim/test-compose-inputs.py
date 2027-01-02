@@ -103,6 +103,8 @@ DB_USERNAME=sim
                     self.assertEqual(config['volumes']['src']['name'], 'dev_src')
                     self.assertEqual(config['volumes']['or3-ssh-host']['name'], 'or3-dev_or3-ssh-host')
                     self.assertEqual(services['cloudflared']['user'], '1001:1001')
+                    self.assertEqual(services['cloudflared']['network_mode'], 'service:dev')
+                    self.assertFalse(services['dev'].get('ports'))
                 if name in ('dev', 'calibre-web', 'send2ereader', 'garmin-mcp'):
                     expected = {'/etc/cloudflared/creds.json': 'tunnel.json',
                                 '/etc/cloudflared/config.yml': 'cloudflared.yml'}

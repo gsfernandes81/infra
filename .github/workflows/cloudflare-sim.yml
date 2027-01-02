@@ -1,7 +1,7 @@
 name: cloudflare-sim
 
-# Runs three plays end to end against a stand-in for Cloudflare's API (sim/cloudflare/), so
-# each is tested with no Cloudflare account, and the Access tasks a fourth shares. Every check is named PASS or FAIL in the log,
+# Runs plays end to end against a stand-in for Cloudflare's API (sim/cloudflare/), so
+# each is tested with no Cloudflare account, including the shared Access tasks,
 # and any FAIL fails the job.
 #
 #   host-tunnel        cloudflare/host-tunnel.yml, with a disposable fixture for one
@@ -33,6 +33,9 @@ name: cloudflare-sim
 on:
   push:
     paths:
+      - 'ansible/playbooks/cloudflare/opencode-access.yml'
+      - 'dev/cloudflared.yml'
+      - 'dev/compose.yaml'
       - 'sim/cloudflare/**'
       - 'ansible/roles/cloudflare/**'
       - 'ansible/playbooks/cloudflare/host-tunnel.yml'
@@ -45,6 +48,9 @@ on:
       - '.github/workflows/cloudflare-sim.yml'
   pull_request:
     paths:
+      - 'ansible/playbooks/cloudflare/opencode-access.yml'
+      - 'dev/cloudflared.yml'
+      - 'dev/compose.yaml'
       - 'sim/cloudflare/**'
       - 'ansible/roles/cloudflare/**'
       - 'ansible/playbooks/cloudflare/host-tunnel.yml'
@@ -65,6 +71,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  opencode-access:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx install ansible-core
+      - run: bash sim/cloudflare/run-opencode-access.sh
+
   host-tunnel:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

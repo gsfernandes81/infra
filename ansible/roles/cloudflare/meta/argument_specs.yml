@@ -20,14 +20,16 @@ argument_specs:
       cf_dns_comment: {type: str, required: true}
       cf_dns_if_refused: {type: str}
   access_app:
-    short_description: Reconcile one Access application and verify its policy
+    short_description: Reconcile one Access application and verify its policies
     options:
       acc_name: {type: str, required: true}
       acc_domain: {type: str, required: true}
       acc_existing: {type: dict, required: true}
       acc_session: {type: str, required: true}
-      acc_decision: {type: str, choices: [allow, bypass], required: true}
+      acc_decision: {type: str, choices: [allow, bypass, non_identity], required: true}
       acc_policy_name: {type: str, required: true}
       acc_include: {type: list, elements: dict, required: true}
+      acc_browser_rules: {type: list, elements: dict}
+      acc_browser_name: {type: str}
       acc_emails: {type: list, elements: str}
       acc_if_refused: {type: str, required: true}

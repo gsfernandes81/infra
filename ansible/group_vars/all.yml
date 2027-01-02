@@ -70,6 +70,7 @@ cf_api_token_howto: |
          Account | Cloudflare Tunnel           | Edit
          Account | Access: Apps and Policies   | Edit
          Account | Access: Service Tokens      | Edit
+         Account | Access: Organizations, Identity Providers, and Groups | Read (OpenCode connector)
          Zone    | Zone                        | Read
          Zone    | DNS                         | Edit
          Zone    | Transform Rules             | Edit

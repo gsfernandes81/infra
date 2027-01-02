@@ -165,6 +165,8 @@ class Handler(BaseHTTPRequestHandler):
             # address taken out of every include.
             for app in STATE["apps"].values():
                 app.update(change.get("edit_apps", {}))
+                if change.get("drop_browser"):
+                    app["policies"] = [p for p in app["policies"] if p["name"] != "opencode-browser"]
                 if change.get("edit_app", {}).get("domain") == app.get("domain"):
                     app.update(change["edit_app"]["set"])
                 for pol in app["policies"]:
@@ -279,8 +281,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, envelope({"id": rid}))
 
         access = f"/accounts/{ACCOUNT_ID}/access"
+        if p == access + "/organizations" and method == "GET":
+            return self.reply(200, envelope({"auth_domain": "sim.cloudflareaccess.com"}))
         if p == access + "/service_tokens" and method == "GET":
             return self.reply(200, envelope(STATE["service_tokens"]))
+        if p == access + "/service_tokens" and method == "POST":
+            token = dict(self.body(), id=str(uuid.uuid4()), client_id=str(uuid.uuid4()))
+            STATE["service_tokens"].append(token)
+            return self.reply(201, envelope(dict(token, client_secret="sim-secret")))
+        if p.startswith(access + "/service_tokens/"):
+            tid, _, suffix = p.removeprefix(access + "/service_tokens/").partition("/")
+            token = next((t for t in STATE["service_tokens"] if t["id"] == tid), None)
+            if not token:
+                return self.reply(404, envelope(errors=[{"message": "Unknown service token"}]))
+            if suffix == "rotate" and method == "POST":
+                return self.reply(200, envelope(dict(token, client_secret="sim-rotated")))
+            if method == "PUT":
+                token.update(self.body())
+            if method in ("GET", "PUT"):
+                return self.reply(200, envelope(token))
 
         # Reusable policies: the play writes the whole policy, so PUT replaces it.
         if p == access + "/policies" and method == "GET":

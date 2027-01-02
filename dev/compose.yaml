@@ -74,7 +74,8 @@ services:
     image: cloudflare/cloudflared:2026.10.3@sha256:faa8e0a1475f137c910be6025f43c8e4092fdd35461b31e19fd1390657a1ff39
     container_name: dev-cloudflared
     restart: unless-stopped
-    networks: [dev]
+    # Reach the authenticated OpenCode listener without publishing it on the bridge.
+    network_mode: service:dev
     # As 1001:1001, not the image's 65532: Vault delivery installs the credentials
     # at 0600 for UID 1001, and a file the connector cannot read kills it on start.
     # cloudflared needs no home and no shell.

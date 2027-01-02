@@ -1,0 +1,295 @@
+---
+- name: Check the inventory is loaded
+  ansible.builtin.import_playbook: ../_shared/_assert-inventory.yml
+  vars:
+    required_group: control
+
+- name: Protect remote access to the dev OpenCode service
+  hosts: control
+  gather_facts: false
+  vars:
+    cf_api: https://api.cloudflare.com/client/v4
+    cf_hostname: "opencode.{{ dns_zone }}"
+    cf_unknown_id: WOULD-BE-CREATED-BY-A-REAL-RUN
+    token_name: opencode-remote
+    token_dir: "{{ lookup('env', 'HOME') }}/.config/cloudflare/opencode"
+    token_file: "{{ token_dir }}/opencode-remote.json"
+    connector: "{{ playbook_dir }}/../../../dev/cloudflared.yml"
+    account_api: "{{ cf_api }}/accounts/{{ cf_account_id }}"
+    access_api: "{{ account_api }}/access"
+    dns_api: "{{ cf_api }}/zones/{{ cf_zone_id }}/dns_records"
+  tasks:
+    - name: Identify the checkout for the connector change
+      ansible.builtin.command:
+        argv: [git, -C, "{{ playbook_dir }}", branch, --show-current]
+      register: checkout
+      changed_when: false
+      check_mode: false
+
+    - name: Keep generated connector changes on a review branch
+      ansible.builtin.assert:
+        that: checkout.stdout not in ['', 'main']
+        fail_msg: Run from a review branch in a dedicated worktree; this play manages dev/cloudflared.yml.
+      when: not ansible_check_mode and connector == playbook_dir ~ '/../../../dev/cloudflared.yml'
+
+    - name: Read and check the controller credential
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: api_token
+
+    - name: Validate the private browser allowlist before changing Cloudflare
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: access_emails
+
+    - name: Build browser login rules
+      ansible.builtin.set_fact:
+        browser_rules: >-
+          {%- set rules = [] -%}
+          {%- for address in cf_access_emails | unique -%}
+            {%- set _ = rules.append({'email': {'email': address}}) -%}
+          {%- endfor -%}
+          {{ rules }}
+      no_log: true
+
+    - name: Identify the zone
+      ansible.builtin.uri:
+        url: "{{ cf_api }}/zones?name={{ dns_zone }}"
+        headers: &auth {Authorization: "Bearer {{ cf_token }}"}
+      register: zone_read
+      check_mode: false
+      no_log: true
+
+    - name: Require the configured zone
+      ansible.builtin.assert:
+        that:
+          - zone_read.json.success
+          - zone_read.json.result | length == 1
+          - zone_read.json.result[0].name == dns_zone
+
+    - name: Identify the Cloudflare account
+      ansible.builtin.set_fact:
+        cf_zone_id: "{{ zone_read.json.result[0].id }}"
+        cf_account_id: "{{ zone_read.json.result[0].account.id }}"
+
+    - name: Read the dev tunnel alias, Access team, applications and tokens
+      ansible.builtin.uri:
+        url: "{{ item }}"
+        headers: *auth
+      loop:
+        - "{{ dns_api }}?type=CNAME&name=dev.{{ dns_zone }}"
+        - "{{ access_api }}/organizations"
+        - "{{ access_api }}/apps?per_page=100"
+        - "{{ access_api }}/service_tokens?per_page=100"
+      register: reads
+      check_mode: false
+      no_log: true
+      failed_when: reads.status != 200 or not reads.json.success
+
+    - name: Require an unambiguous dev tunnel and complete Access lists
+      ansible.builtin.assert:
+        that:
+          - aliases | length == 1
+          - aliases[0].proxied
+          - aliases[0].content is match('^[0-9a-f-]{36}\.cfargotunnel\.com$')
+          - reads.results[1].json.result.auth_domain is match('^[a-z0-9-]+\.cloudflareaccess\.com$')
+          - item.result_info.total_pages | default(1) | int <= 1
+          - item.result_info.total_count | default(item.result | length) | int == item.result | length
+      vars:
+        aliases: "{{ reads.results[0].json.result }}"
+      loop: "{{ [reads.results[2].json, reads.results[3].json] }}"
+      no_log: true
+
+    - name: Select only the remote credential and dedicated hostname
+      ansible.builtin.set_fact:
+        cf_tunnel_id: "{{ reads.results[0].json.result[0].content.split('.')[0] }}"
+        team: "{{ reads.results[1].json.result.auth_domain.split('.')[0] }}"
+        tokens: "{{ reads.results[3].json.result | selectattr('name', 'eq', token_name) | list }}"
+        apps: >-
+          {{ reads.results[2].json.result | selectattr('domain', 'defined')
+             | selectattr('domain', 'match', '^' ~ (cf_hostname | regex_escape) ~ '(/|$)') | list }}
+      no_log: true
+
+    - name: Check the tunnel behind the SSH alias
+      ansible.builtin.uri:
+        url: "{{ account_api }}/cfd_tunnel/{{ cf_tunnel_id }}"
+        headers: *auth
+      register: tunnel
+      check_mode: false
+      no_log: true
+
+    - name: Refuse unrelated applications, path overrides or ambiguous credentials
+      ansible.builtin.assert:
+        that:
+          - tunnel.json.success
+          - tunnel.json.result.name == 'dev'
+          - tunnel.json.result.config_src == 'local'
+          - not tunnel.json.result.deleted_at | default(false)
+          - apps | length <= 1
+          - not apps or (apps[0].domain == cf_hostname and apps[0].name == 'OpenCode' and apps[0].type == 'self_hosted')
+          - tokens | length <= 1
+          - not tokens or tokens[0].enabled | default(true)
+
+    - name: Check the local credential before deciding whether to mint
+      ansible.builtin.stat:
+        path: "{{ token_file }}"
+      register: saved
+
+    - name: Check the saved headers without logging their values
+      ansible.builtin.set_fact:
+        credential_matches: >-
+          {{ tokens | length > 0 and saved.stat.exists and saved.stat.isreg and
+             saved.stat.mode == '0600' and
+             headers['CF-Access-Client-Id'] | default('') == tokens[0].client_id and
+             headers['CF-Access-Client-Secret'] | default('') | length > 0 }}
+      vars:
+        headers: "{{ lookup('file', token_file) | from_json }}"
+      no_log: true
+      when: not replace_token | default(false) | bool
+
+    - name: Stop before changing a missing or mismatched credential
+      ansible.builtin.assert:
+        that:
+          - not saved.stat.exists or (saved.stat.isreg and saved.stat.mode == '0600')
+          - replace_token | default(false) | bool or (not tokens and not saved.stat.exists) or credential_matches
+        fail_msg: Check the private credential file and revocation status. Use -e replace_token=true for intentional replacement.
+
+    - name: Create the private credential directory
+      ansible.builtin.file:
+        path: "{{ token_dir }}"
+        state: directory
+        mode: '0700'
+
+    - name: Match the fleet token lifetime before any rotation
+      ansible.builtin.uri:
+        url: "{{ access_api }}/service_tokens/{{ tokens[0].id }}"
+        method: PUT
+        headers: *auth
+        body_format: json
+        body: {name: "{{ token_name }}", duration: forever}
+      register: lifetime
+      failed_when: lifetime.status != 200 or not lifetime.json.success
+      changed_when: true
+      no_log: true
+      when: tokens | length > 0 and tokens[0].duration != 'forever'
+
+    - name: Mint once or explicitly rotate the remote secret
+      ansible.builtin.uri:
+        url: "{{ access_api }}/service_tokens{{ '/' ~ tokens[0].id ~ '/rotate' if tokens else '' }}"
+        method: POST
+        headers: *auth
+        body_format: json
+        body: "{{ omit if tokens else {'name': token_name, 'duration': 'forever'} }}"
+        status_code: [200, 201]
+      register: minted
+      failed_when: minted.status not in [200, 201] or not minted.json.success or not minted.json.result.client_secret
+      changed_when: true
+      no_log: true
+      when: not tokens or replace_token | default(false) | bool
+
+    - name: Save the one-time secret as client headers on the controller
+      ansible.builtin.copy:
+        dest: "{{ token_file }}"
+        mode: '0600'
+        content: >-
+          {{ {'CF-Access-Client-Id': minted.json.result.client_id,
+              'CF-Access-Client-Secret': minted.json.result.client_secret} | to_nice_json }}
+      no_log: true
+      diff: false
+      when: minted is not skipped
+
+    - name: Identify the token for the policy
+      ansible.builtin.set_fact:
+        remote_id: "{{ minted.json.result.id if minted is not skipped else tokens[0].id | default(cf_unknown_id) }}"
+
+    - name: Read back the service token
+      ansible.builtin.uri:
+        url: "{{ access_api }}/service_tokens/{{ remote_id }}"
+        headers: *auth
+      register: verified
+      no_log: true
+      check_mode: false
+      when: remote_id != cf_unknown_id
+
+    - name: Require an enabled non-expiring remote token before admission
+      ansible.builtin.assert:
+        that:
+          - verified.json.success
+          - verified.json.result.id == remote_id
+          - verified.json.result.name == token_name
+          - verified.json.result.enabled | default(true)
+          - verified.json.result.duration == 'forever'
+          - verified.json.result.client_id == (lookup('file', token_file) | from_json)['CF-Access-Client-Id']
+      no_log: true
+      when: not ansible_check_mode
+
+    - name: Reconcile and verify Service Auth and browser login
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: access_app
+      vars:
+        acc_name: OpenCode
+        acc_domain: "{{ cf_hostname }}"
+        acc_existing: "{{ apps | first | default({}) }}"
+        acc_session: 24h
+        acc_decision: non_identity
+        acc_policy_name: "{{ token_name }}"
+        acc_include: [{service_token: {token_id: "{{ remote_id }}"}}]
+        acc_browser_rules: "{{ browser_rules }}"
+        acc_browser_name: opencode-browser
+        acc_if_refused: No new DNS record was published.
+
+    - name: Bind the connector to this application's audience
+      when: not ansible_check_mode
+      vars:
+        app: "{{ (acc_app_v if acc_app_w is not skipped else acc_app_r).json.result }}"
+      block:
+        - name: Require the verified Access audience and a final catch-all
+          ansible.builtin.assert:
+            that:
+              - app.domain == cf_hostname
+              - app.aud is match('^[a-zA-Z0-9_-]+$')
+              - (lookup('file', connector) | from_yaml).ingress[-1].service == 'http_status:404'
+
+        - name: Update the reviewed connector configuration with public Access identifiers
+          ansible.builtin.blockinfile:
+            path: "{{ connector }}"
+            marker: "  # {mark} OpenCode Access"
+            insertbefore: '^  - service: http_status:404$'
+            block: |2
+                - hostname: {{ cf_hostname }}
+                  service: http://127.0.0.1:4096
+                  originRequest:
+                    access:
+                      required: true
+                      teamName: "{{ team }}"
+                      audTag: ["{{ app.aud }}"]
+          register: ingress
+
+        - name: Require a single protected route before the fallback
+          vars:
+            rules: "{{ (lookup('file', connector) | from_yaml).ingress }}"
+            routes: "{{ rules | selectattr('hostname', 'defined') | selectattr('hostname', 'eq', cf_hostname) | list }}"
+          ansible.builtin.assert:
+            that:
+              - rules[-1].service == 'http_status:404'
+              - routes | length == 1
+              - routes[0].service == 'http://127.0.0.1:4096'
+              - routes[0].originRequest.access.required is sameas true
+              - routes[0].originRequest.access.teamName == team
+              - routes[0].originRequest.access.audTag == [app.aud]
+
+    - name: Publish only after Access verification
+      ansible.builtin.import_role:
+        name: cloudflare
+        tasks_from: dns
+      vars:
+        cf_dns_comment: OpenCode via dev — ansible/playbooks/cloudflare/opencode-access.yml
+
+    - name: Report the handoff without printing credentials
+      ansible.builtin.debug:
+        msg: >-
+          https://{{ cf_hostname }} uses {{ token_file }} plus the existing OpenCode password.
+          {{ 'Dry run only.' if ansible_check_mode else
+             'Review and commit dev/cloudflared.yml before deploying the connector.' if ingress.changed else
+             'Connector configuration matches this Access application.' }}
