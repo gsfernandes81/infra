@@ -20,6 +20,7 @@ old=/media/backup
 new=/media/immich-backup
 src=/media/immich
 backup=/etc/snapper/configs/received-immich
+updated=/usr/local/bin/rsync-3.5.3
 
 init() {
     for dev in "$disk" "$source_disk"; do
@@ -121,11 +122,9 @@ reverse() {
 
 pull() {
     local dest=$1 n=$2
-    if [[ $dest == "$old/immich" ]]; then
-        transfer "$dest/current" "$n" --inplace
-    else
-        transfer "$dest/current" "$n"
-    fi
+    local client=$updated
+    if [[ $dest == "$old/immich" ]]; then client=/usr/bin/rsync; fi
+    transfer "$dest/current" "$n" "$client" --inplace
     echo "$n 2027-01-02T00:00:00" >"$dest/state/pulled"
     chown backup:backup "$dest/state/pulled"
     snapper --no-dbus -c received-immich create --description "pulled $n" --print-number
@@ -134,35 +133,35 @@ pull() {
 }
 
 transfer() {
-    local dest=$1 n=$2
-    shift 2
-    runuser -u backup -- rsync -aHAX --numeric-ids --fake-super --munge-links \
+    local dest=$1 n=$2 client=$3
+    shift 3
+    runuser -u backup -- "$client" -aHAX --numeric-ids --fake-super --munge-links \
         --delete "$@" --exclude=/.snapshots --filter='P /.snapshots' \
         -e "$PWD/send" "fixture::snapshots/$n/snapshot/" "$dest/"
 }
 
 acl_control() {
     local dir saved
-    for variant in inplace replace; do
+    for variant in packaged updated; do
         dir=$new/$variant
         install -d -o backup -g backup "$dir"
-        transfer "$dir" 1
+        transfer "$dir" 1 /usr/bin/rsync --inplace
         saved=$(getfattr --only-values -n user.rsync.%aacl "$dir/marker" | base64)
         test -n "$saved"
-        if [[ $variant == inplace ]]; then
-            transfer "$dir" 2 --inplace
+        if [[ $variant == packaged ]]; then
+            transfer "$dir" 2 /usr/bin/rsync --inplace
         else
-            transfer "$dir" 2
+            transfer "$dir" 2 "$updated" --inplace
         fi
         cmp "$src/.snapshots/2/snapshot/marker" "$dir/marker"
         getfattr -d -m '^(security\.selinux|user\.)' "$dir/marker"
-        if [[ $variant == inplace ]]; then
+        if [[ $variant == packaged ]]; then
             getfattr -d -m '^user\.rsync\.%aacl$' "$dir/marker" >inplace.attrs
             test ! -s inplace.attrs
-            echo 'Negative control: --inplace lost the saved ACL'
+            echo 'Negative control: packaged rsync --inplace lost the saved ACL'
         else
             test "$(getfattr --only-values -n user.rsync.%aacl "$dir/marker" | base64)" = "$saved"
-            echo 'Replacement retained the saved ACL'
+            echo 'rsync 3.5.3 --inplace retained the saved ACL'
         fi
     done
 }

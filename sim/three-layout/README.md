@@ -29,9 +29,12 @@ The guest checks an expected exit 23 from removing `security.selinux` when
 the source has only a mount label. For the known uniform fixture it instead
 tests an explicit destination policy after transfer. For stored source labels
 it tests the daemon filter alone. The repeat-pull control expects Leap rsync
-3.4.1 to lose a saved named ACL with `--inplace`; replacement writes must
-retain it. Revisit the negative controls if package behaviour changes.
-Replacement can increase temporary space and snapshot usage for large files.
+3.4.1 to lose a saved named ACL with `--inplace`. The runner verifies the
+upstream 3.5.3 source digest and builds a separate binary in the guest.
+Only the pull client changes after the first snapshot. It must retain the
+ACL with `--inplace` against the packaged sender. Both restore endpoints
+still use the packaged version. Revisit the negative controls if package
+behaviour changes.
 The rehearsal does not measure that cost or exercise a real application,
 encrypted boot, physical hardware or the production SSH route.
 

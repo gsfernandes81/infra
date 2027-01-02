@@ -17,6 +17,9 @@ cleanup() {
     rm -rf -- "$work"
 }
 trap cleanup EXIT
+curl -fsSL --retry 3 https://download.samba.org/pub/rsync/src/rsync-3.5.3.tar.gz -o rsync.tar.gz
+# Published digest of the v3.5.3 release asset on github.com/RsyncProject/rsync.
+echo '5e7bf581746e89bceb8f07ee0737e8e507ce8502a939354a24da1411c4dc8446  rsync.tar.gz' | sha256sum -c -
 fetch_image
 qemu-img create -q -f qcow2 synthetic.qcow2 3G
 qemu-img create -q -f qcow2 sender.qcow2 2G
@@ -48,6 +51,17 @@ for _ in {1..180}; do
 done
 guest 'cat /etc/layout-rehearsal; getenforce; rpm -q rsync snapper btrfsprogs; uname -r' ||
     { tail -40 serial.log; exit 1; }
+guest 'set -e
+    grep -Fxq layout-rehearsal /etc/layout-rehearsal
+    install -d -o nobody -m700 /var/tmp/build-rsync
+    cd /var/tmp/build-rsync
+    runuser -u nobody -- tar -xzf - --strip-components=1
+    runuser -u nobody -- ./configure --disable-md2man --enable-acl-support --enable-xattr-support >configure.log ||
+        { tail -40 configure.log; exit 1; }
+    runuser -u nobody -- make -s -j2 rsync
+    install -m755 rsync /usr/local/bin/rsync-3.5.3
+    restorecon /usr/local/bin/rsync-3.5.3
+    /usr/local/bin/rsync-3.5.3 --version' <rsync.tar.gz
 tar -cf - -C "$here" guest.sh guest-units.sh send restore file_contexts.local primary.conf follow-backup.conf docker.conf \
     -C "$files/receiver" snapper-config-received-immich rsyncd-restore.conf \
     -C "$files/sender" rsyncd-backup.conf sudoers-backup |
