@@ -1,0 +1,6 @@
+/media/syncthing(/.*)? system_u:object_r:container_file_t:s0
+/media/samba(/.*)? system_u:object_r:container_file_t:s0
+/media/immich-backup system_u:object_r:mnt_t:s0
+/media/immich-backup/(state(/.*)?|last-pulled(\.new)?) system_u:object_r:mnt_t:s0
+/media/immich-backup/current(/(?!\.snapshots(/|$)).*)? system_u:object_r:mnt_t:s0
+/media/immich-backup/current/\.snapshots(/(?![0-9]+/snapshot(/|$)).*)? system_u:object_r:snapperd_data_t:s0

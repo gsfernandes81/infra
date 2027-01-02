@@ -1,0 +1,23 @@
+name: Three isolated restore
+on:
+  pull_request:
+    paths:
+      - sim/three-layout/**
+      - .github/workflows/three-rehearsal.yml
+permissions:
+  contents: read
+jobs:
+  leap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare KVM
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils acl
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+      - name: Rehearse with synthetic disks
+        run: bash sim/three-layout/run-leap.sh

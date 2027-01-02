@@ -1,0 +1,5 @@
+#!/bin/sh
+exec setpriv --reuid=restore --regid=restore --init-groups \
+    --inh-caps=+dac_read_search --ambient-caps=+dac_read_search \
+    --bounding-set=-all,+dac_read_search --no-new-privs \
+    /usr/bin/rsync --server --daemon --config=/etc/rsyncd-restore.conf .
