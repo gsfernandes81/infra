@@ -42,7 +42,7 @@ stat -c '%n %a %u:%g %C' snap/* snap/*/data
 cd /var/tmp
 mkdir -m755 image image/{input,proc,sys,dev,etc,run,tmp}
 bins=(/usr/bin/{bash,cat,stat,getfacl,getfattr,tar})
-mapfile -t libs < <(ldd "${bins[@]}" | awk '{for(i=1;i<=NF;i++) if ($i~/^\//) print $i}' | sort -u)
+mapfile -t libs < <(ldd "${bins[@]}" | awk '{for(i=1;i<=NF;i++) if ($i~/^\// && $i!~/:$/) print $i}' | sort -u)
 cp -L --parents "${bins[@]}" "${libs[@]}" image/
 opts=(--numeric-owner --acls --xattrs '--xattrs-include=user.*')
 manifest() (
@@ -63,13 +63,17 @@ reader() {
         -p "CapabilityBoundingSet=$1" -p "AmbientCapabilities=$1" \
         /usr/bin/tar "${opts[@]}" -C /input -cf - .
 }
-if reader '' >incomplete.tar 2>err; then exit 1; fi
-grep 'foreign.*Permission denied' err
-reader CAP_DAC_READ_SEARCH >snapshot.tar
-mkdir restored
-tar "${opts[@]}" -C restored -xpf snapshot.tar
-manifest restored | diff -u expected -
-echo 'Restricted reader: mixed metadata and contents restored'
+(
+    if reader '' >incomplete.tar 2>err; then exit 1; fi
+    cat err
+    grep 'foreign.*Permission denied' err
+    reader CAP_DAC_READ_SEARCH >snapshot.tar
+    mkdir restored
+    tar "${opts[@]}" -C restored -xpf snapshot.tar
+    manifest restored | diff -u expected -
+    echo 'Restricted reader: mixed metadata and contents restored'
+) </dev/null &
+reader_pid=$!
 
 loginctl enable-linger reader
 systemctl start user@"$uid".service
@@ -78,12 +82,12 @@ as_reader() {
         DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus "$@"
 }
 as_reader cat "$snap/own/data"
-if as_reader cat "$snap/foreign/data" 2>err; then exit 1; fi
-grep 'Permission denied' err
+if as_reader cat "$snap/foreign/data" 2>host.err; then exit 1; fi
+grep 'Permission denied' host.err
 as_reader podman info --format '{{.Host.Security.Rootless}} {{.Host.Security.SELinuxEnabled}}' | grep -Fx 'true true'
 tar -C image -cf - . | as_reader podman import - localhost/probe
 probe() {
-    as_reader podman run --rm --network=none --cap-drop=all --read-only \
+    as_reader podman run -i --rm --network=none --cap-drop=all --read-only \
         --security-opt=no-new-privileges -v "$snap:/input:ro" "$@" \
         localhost/probe /usr/bin/bash -se
 }
@@ -119,6 +123,7 @@ test "$(stat -c %u own/data)" = 3101
 test "$(cat own/data)" = live/own
 test "$(stat -c %u public)" = 65534
 EOF
+wait "$reader_pid"
 manifest "$snap" | diff -u expected -
 manifest /media/immich/live | diff -u expected -
 test "$(getenforce)" = Enforcing
