@@ -1,6 +1,7 @@
-name: Three isolated restore
+name: Rootless snapshot rehearsal
 on:
   pull_request:
+    branches: [test/restore-metadata]
     paths:
       - sim/three-layout/**
       - .github/workflows/three-rehearsal.yml
