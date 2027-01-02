@@ -87,7 +87,7 @@ ProtectSystem=strict
 CapabilityBoundingSet=$2
 AmbientCapabilities=$2
 StandardOutput=truncate:/run/reader-output/$1.tar
-StandardError=journal
+StandardError=truncate:/run/reader-output/$1.err
 ExecStart=/usr/bin/tar --numeric-owner --acls --xattrs --xattrs-include=user.* -C /input -cf - .
 EOF
 }
@@ -96,9 +96,11 @@ unit snapshot CAP_DAC_READ_SEARCH
 systemctl daemon-reload
 (
     if systemctl start incomplete.service; then exit 1; fi
-    journalctl -b -u incomplete.service --no-pager | tee err
+    journalctl -b -u incomplete.service --no-pager
+    cat /run/reader-output/incomplete.err
     systemctl start snapshot.service || {
         journalctl -b -u snapshot.service --no-pager
+        cat /run/reader-output/snapshot.err
         journalctl -b --no-pager -g 'avc:.*denied|AVC.*denied' | tail -30 || true
         if test -f /var/log/audit/audit.log; then
             grep 'avc:.*denied' /var/log/audit/audit.log | tail -30 || true
@@ -109,8 +111,8 @@ systemctl daemon-reload
     mkdir -m700 restored
     tar "${opts[@]}" -C restored -xpf /run/reader-output/snapshot.tar
     manifest restored | diff -u expected -
+    cat expected
     echo 'Restricted reader: mixed metadata and contents restored'
-    grep 'foreign.*Permission denied' err
 ) </dev/null &
 reader_pid=$!
 
@@ -165,8 +167,10 @@ EOF
 wait "$reader_pid"
 out=/run/reader-output
 # Give the rootless process only the prebuilt archive on stdin.
-as_reader podman run -i --rm --network=none --cap-drop=all --read-only \
-    --security-opt=no-new-privileges localhost/probe /usr/bin/cat <"$out/snapshot.tar" >"$out/relay.tar"
+dd if="$out/snapshot.tar" status=none |
+    as_reader podman run -i --rm --network=none --cap-drop=all --read-only \
+        --security-opt=no-new-privileges localhost/probe /usr/bin/cat |
+    dd of="$out/relay.tar" status=none
 cmp "$out/snapshot.tar" "$out/relay.tar"
 sha256sum "$out/snapshot.tar" "$out/relay.tar"
 echo 'Rootless local stdin/stdout relay matched the host archive'
@@ -174,6 +178,8 @@ mkdir -m700 relayed
 tar "${opts[@]}" -C relayed -xpf /run/reader-output/relay.tar
 manifest relayed | diff -u expected -
 echo 'Guest restore after rootless relay matched the source'
+grep 'foreign.*Permission denied' "$out/incomplete.err"
+grep 'admin.*Permission denied' "$out/incomplete.err"
 manifest "$snap" | diff -u expected -
 manifest /media/immich/live | diff -u expected -
 test "$(getenforce)" = Enforcing
