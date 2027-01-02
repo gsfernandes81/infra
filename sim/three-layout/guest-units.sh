@@ -1,6 +1,7 @@
 #!/bin/bash
 # Exercise unit conditions with harmless stand-ins for Docker and backup jobs.
 set -euo pipefail
+trap 'echo "failed: $BASH_COMMAND at line $LINENO" >&2' ERR
 cd /var/tmp/three-layout
 test "$(cat /etc/layout-rehearsal)" = layout-rehearsal
 case "$(systemd-detect-virt)" in qemu|kvm) ;; *) exit 1 ;; esac

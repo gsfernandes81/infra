@@ -10,4 +10,4 @@ systemctl enable sshd
 mkdir -p /media/{backup,immich,immich-backup,syncthing,samba}
 echo layout-rehearsal >/etc/layout-rehearsal
 zypper --non-interactive install --no-recommends rsync acl attr btrfsprogs snapper \
-    policycoreutils container-selinux diffutils
+    policycoreutils selinux-tools container-selinux diffutils tar

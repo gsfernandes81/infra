@@ -1,7 +1,7 @@
 #!/bin/bash
 # Disposable QEMU guest only. The host supplies synthetic
 # virtio disks and copies the fixtures to /var/tmp/three-layout.
-set -euo pipefail
+set -Eeuo pipefail
 trap 'echo "failed: $BASH_COMMAND at line $LINENO" >&2' ERR
 export LC_ALL=C
 cd /var/tmp/three-layout
@@ -93,8 +93,8 @@ labels() {
     restorecon -RF -e "$snaps/1/snapshot" "$snaps"
     for path in /media/samba/share /media/syncthing/config "$new" "$new/current/marker" \
             "$snaps" "$snaps/1/info.xml"; do
-        matchpathcon -V "$path"
         stat -c '%n %C' "$path"
+        matchpathcon -V "$path"
     done
     snapper --no-dbus -c received-immich list
 }
