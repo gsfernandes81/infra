@@ -50,6 +50,9 @@ init() {
     cp snapper-config-received-immich "$backup"
     cp rsyncd-backup.conf /etc/rsyncd-backup.conf
     cp rsyncd-restore.conf /etc/rsyncd-restore.conf
+    install -D -m440 sudoers-backup /etc/sudoers.d/60-backup
+    restorecon /etc/sudoers.d/60-backup
+    visudo -cf /etc/sudoers.d/60-backup
 }
 
 identity() {

@@ -50,6 +50,6 @@ guest 'cat /etc/layout-rehearsal; getenforce; rpm -q rsync snapper btrfsprogs; u
     { tail -40 serial.log; exit 1; }
 tar -cf - -C "$here" guest.sh guest-units.sh send restore file_contexts.local primary.conf follow-backup.conf docker.conf \
     -C "$files/receiver" snapper-config-received-immich rsyncd-restore.conf \
-    -C "$files/sender" rsyncd-backup.conf |
-    guest 'set -e; mkdir -m755 /var/tmp/three-layout; cd /var/tmp/three-layout; tar xf -; chmod 755 send restore guest.sh; restorecon -RF .'
+    -C "$files/sender" rsyncd-backup.conf sudoers-backup |
+    guest 'set -e; mkdir -m755 /var/tmp/three-layout; cd /var/tmp/three-layout; tar --no-same-owner -xf -; chmod 755 send restore guest.sh'
 guest 'cd /var/tmp/three-layout && bash -se' <"$here/rehearse.sh"
