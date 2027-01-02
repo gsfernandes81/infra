@@ -20,14 +20,24 @@ mkdir -p "$HOME/.config/cloudflare"
 echo sim-token > "$HOME/.config/cloudflare/api-token"
 echo 'browser@example.org' > "$HOME/.config/cloudflare/access-emails"
 chmod 600 "$HOME/.config/cloudflare/api-token"
-cp ../dev/cloudflared.yml "$HOME/connector.yml"
+git init -q -b main "$HOME/controller"
+mkdir "$HOME/controller/dev"
+cp ../dev/cloudflared.yml "$HOME/controller/dev/"
+mkdir -p "$HOME/controller/ansible/"{playbooks/cloudflare,playbooks/_shared,roles,host_vars,group_vars}
+cp ansible.cfg inventory "$HOME/controller/ansible/"
+cp host_vars/localhost.yml "$HOME/controller/ansible/host_vars/"
+cp group_vars/all.yml "$HOME/controller/ansible/group_vars/"
+cp playbooks/cloudflare/opencode-access.yml "$HOME/controller/ansible/playbooks/cloudflare/"
+cp playbooks/_shared/_assert-inventory.yml "$HOME/controller/ansible/playbooks/_shared/"
+cp -R roles/cloudflare "$HOME/controller/ansible/roles/"
+cd "$HOME/controller/ansible"
 token=$HOME/.config/cloudflare/opencode/opencode-remote.json
 control '{"plant_tunnel":{"id":"11111111-1111-1111-1111-111111111111","name":"dev"},
           "plant_cname":{"name":"dev.gsrpi.uk","content":"11111111-1111-1111-1111-111111111111.cfargotunnel.com"}}'
 play() {
     local result=0
     ansible-playbook playbooks/cloudflare/opencode-access.yml \
-        -e "cf_api=$base/client/v4" -e "connector=$HOME/connector.yml" "$@" > "$HOME/log" 2>&1 || result=$?
+        -e "cf_api=$base/client/v4" "$@" > "$HOME/log" 2>&1 || result=$?
     if grep -Eq 'sim-secret|sim-rotated|sim-token|browser@example.org' "$HOME/log"; then
         echo 'Credential leaked into Ansible output' >&2
         exit 1
@@ -46,7 +56,7 @@ if grep -q 'opencode.gsrpi.uk' "$HOME/state"; then exit 1; fi
 control '{"refuse_access":false}'
 play
 state
-python3 - "$HOME/state" "$HOME/connector.yml" "$token" <<'PY'
+python3 - "$HOME/state" ../dev/cloudflared.yml "$token" <<'PY'
 import json, os, sys, yaml
 state = json.load(open(sys.argv[1]))
 token, = state['service_tokens']
@@ -71,6 +81,11 @@ dev, remote = state['records'].values()
 assert remote['name'] == app['domain'] and remote['proxied'] and remote['content'] == dev['content']
 PY
 control '{"drop_browser":true}'
+play --check
+grep -q 'Would create the opencode-browser Allow policy' "$HOME/log"
+grep -q 'changed=1' "$HOME/log"
+state
+python3 -c 'import json,sys; app, = json.load(open(sys.argv[1]))["apps"].values(); assert [p["decision"] for p in app["policies"]] == ["non_identity"]' "$HOME/state"
 play
 state
 python3 - "$HOME/state" <<'PY'
@@ -80,6 +95,8 @@ app, = s['apps'].values()
 assert sorted(p['decision'] for p in app['policies']) == ['allow', 'non_identity']
 assert sum(r.startswith("POST ") and "/service_tokens" in r for r in s['requests']) == 1
 PY
+play --check
+grep -q 'changed=0' "$HOME/log"
 play
 grep -q 'changed=0' "$HOME/log"
 control '{"edit_app_policies":{"include":[{"everyone":{}}]}}'

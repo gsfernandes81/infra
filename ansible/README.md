@@ -331,7 +331,7 @@ local credential files before retrying.
 | [Create deployment tunnel](playbooks/cloudflare/deployment-tunnel.yml) | `-e deployment=calibre-web -K`. Reconciles tunnel, DNS and requested Access rules. For a new sidecar see [credential delivery](../docs/service-vault.md). |
 | [Create browser login](playbooks/cloudflare/browser-login.yml) | `-e host=three -e subdomain=syncthing-three`. Configures Access and DNS for a hostname on an existing host tunnel. |
 | [Create fleet SSH access](playbooks/cloudflare/fleet-ssh-access.yml) | `-e host=one`. Manages Cloudflare Access for that host. `-e remove=true` removes access; review the play first. |
-| [OpenCode remote access](playbooks/cloudflare/opencode-access.yml) | Run on the token-owning controller from a review branch. Updates Access, DNS and `dev/cloudflared.yml`. |
+| [OpenCode remote access](playbooks/cloudflare/opencode-access.yml) | Run on the controller holding the service token. Updates Access, DNS and `dev/cloudflared.yml`. |
 | [Create restore key](playbooks/storage/create-restore-key.yml) | `--limit zero -K`. Requires the tailnet. Creates a missing restore key and reports public details for three. |
 | [Store backup notification URL](playbooks/storage/store-backup-ntfy-url.yml) | `--limit zero -K` with the Vault password file. Delivers a root-only topic URL. Add `-e '{"ntfy_test":true}'` to post one test after delivery. No current backup-age check consumes it. |
 

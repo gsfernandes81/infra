@@ -353,6 +353,21 @@
     quiet: true
   when: acc_pol_w is not skipped
 
+- name: Preview browser login changes alongside Service Auth
+  ansible.builtin.debug:
+    msg: "Would {{ 'update' if acc_pol else 'create' }} the {{ acc_browser_name }} Allow policy on {{ acc_domain }}."
+  vars: &browser_policy
+    expected_name: "{{ acc_browser_name }}"
+    expected_decision: allow
+    expected_include: "{{ acc_browser_rules }}"
+    acc_pol: "{{ acc_pol_q.json.result | default([]) | selectattr('decision', 'eq', 'allow') | first | default({}) }}"
+    browser_diff: *acc_pol_compare
+  changed_when: true
+  when:
+    - acc_browser_rules is defined
+    - ansible_check_mode
+    - browser_diff | length > 0
+
 - name: Add or repair browser login alongside Service Auth
   ansible.builtin.uri:
     url: >-
@@ -369,12 +384,7 @@
       include: "{{ expected_include }}"
       exclude: []
       require: []
-  vars:
-    expected_name: "{{ acc_browser_name }}"
-    expected_decision: allow
-    expected_include: "{{ acc_browser_rules }}"
-    acc_pol: "{{ acc_pol_q.json.result | default([]) | selectattr('decision', 'eq', 'allow') | first | default({}) }}"
-    browser_diff: *acc_pol_compare
+  vars: *browser_policy
   register: browser_write
   delegate_to: localhost
   no_log: true
